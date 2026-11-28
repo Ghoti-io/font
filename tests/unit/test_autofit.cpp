@@ -340,6 +340,17 @@ TEST(Autofit, BothAxesGiveUpPartOfAZonesPullOnAStemFromThreePixels) {
   }
 }
 
+// A bottom zone other than the baseline does not pull so: an Arabic box from the descender (-300) to 450, whose
+// bottom the zone moves up 13/64 at 14 px, keeps its scaled 672/64 rounded to eleven pixels (top at 448, not 384).
+TEST(Autofit, BothAxesTakeNoPullFromADescenderZone) {
+  Fixture font("latin-greek-boxes.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted box = hinted(font.face, glyph_of(font.face, 0x62C), 14, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(box.points.size(), 4u);
+  EXPECT_EQ(box.points[0].second, -256);
+  EXPECT_EQ(box.points[1].second, 448);
+}
+
 // From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard
 // width's 187, not to 192.
 TEST(Autofit, BothAxesSnapAKeptBarFromThreePixels) {

@@ -222,6 +222,7 @@ typedef struct AfEdge {
   bool round;
   bool done;
   bool has_blue;
+  bool blue_pulls;   ///< Its zone is a top zone or one fitted at 0, the baseline: see ::af_zone_pull.
   int64_t blue;
   ptrdiff_t link;
   ptrdiff_t serif;
@@ -1349,7 +1350,9 @@ static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * base, int64_t d
  * of that move: all of it at 10 px, half at 20, none from 30. A move away changes nothing, nor does anything under
  * three pixels. Measured with a lone bar starting under the baseline (2 to 24/1000 em down, 8 to 34 px, three
  * standard widths, x-heights and units per em: the share follows the size alone) and a dot whose top is pulled
- * down into the ascender zone.
+ * down into the ascender zone. A bottom zone other than the baseline pulls less or not at all (a bar on the
+ * descender at 16 and 20 px; the Arabic boxes of latin-greek-boxes.ttf at 14 px, -300 to 450), by no rule found
+ * yet, and is left out.
  */
 static int64_t af_zone_pull(int64_t toward, uint32_t ppem) {
   if (toward <= 0 || ppem >= 30) {
@@ -1368,7 +1371,8 @@ static int64_t af_zone_pull(int64_t toward, uint32_t ppem) {
 static void af_align_linked(const AfGlyph * g, AfEdge * base, AfEdge * stem, bool snap, int64_t standard,
                             uint32_t ppem) {
   int64_t dist = stem->opos - base->opos;
-  int64_t toward = af_zone_pull(dist < 0 ? base->opos - base->pos : base->pos - base->opos, ppem);
+  int64_t move = dist < 0 ? base->opos - base->pos : base->pos - base->opos;
+  int64_t toward = base->blue_pulls ? af_zone_pull(move, ppem) : 0;
 
   if (snap) {
     dist = dist < 0 ? -af_fitted_width(g, base, -dist, standard, toward)
@@ -1422,6 +1426,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
         bd = d;
         e->has_blue = true;
         e->blue = zone->ref_fit;
+        e->blue_pulls = zone->top || zone->ref_fit == 0;
       }
       if (e->round && d != 0) {
         bool under = e->fpos < zone->ref;
@@ -1433,6 +1438,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
             bd = d;
             e->has_blue = true;
             e->blue = zone->shoot_fit;
+            e->blue_pulls = zone->top || zone->ref_fit == 0;
           }
         }
       }

@@ -58,6 +58,7 @@
 #include <ghoti.io/font/metrics.h>
 #include <ghoti.io/unicode/case.h>
 #include <ghoti.io/unicode/char.h>
+#include <stdint.h>
 #include <string.h>
 #include "plan.h"
 
@@ -158,51 +159,69 @@ static int32_t scaled(int32_t v, GFNT_F2Dot14 s) {
   return (int32_t)(p >= 0 ? (p + ONE / 2) / ONE : -((-p + ONE / 2) / ONE));
 }
 
-/* Whether every visible character of the text has a glyph the feature changed:
- * the run shaped without (@p plain) and with (@p varied) it, clusters compared. */
-static bool every_visible_varies(const uint32_t * codepoints, size_t count,
-    const GFNT_ShapedRun * plain, const GFNT_ShapedRun * varied) {
+/* The glyph indices of @p run in order of cluster (stable, so a cluster's own glyphs keep their order), and where each
+ * cluster's begin in that order: @p at holds count + 1 entries. A cluster beyond the text is left out. */
+static void by_cluster(const GFNT_ShapedRun * run, size_t count, size_t * at, size_t * order) {
   size_t i;
 
-  for (i = 0; i < count; i++) {
-    size_t a, b, na = 0, nb = 0;
-    bool same = true;
-
-    if (invisible(codepoints[i]) || is_mark(codepoints[i])) {
-      continue;
-    }
-    // The glyphs of cluster i in each, in order; a cluster that merged into
-    // an earlier one (a ligature) is that cluster's business.
-    for (a = 0; a < plain->count; a++) {
-      na += plain->glyphs[a].cluster == i;
-    }
-    for (b = 0; b < varied->count; b++) {
-      nb += varied->glyphs[b].cluster == i;
-    }
-    if (na == 0 && nb == 0) {
-      continue;
-    }
-    if (na != nb) {
-      continue;  // the feature rewrote the cluster
-    }
-    for (a = 0, b = 0; a < plain->count && b < varied->count;) {
-      if (plain->glyphs[a].cluster != i) {
-        a++;
-        continue;
-      }
-      if (varied->glyphs[b].cluster != i) {
-        b++;
-        continue;
-      }
-      same = same && plain->glyphs[a].glyph == varied->glyphs[b].glyph;
-      a++;
-      b++;
-    }
-    if (same) {
-      return false;
+  memset(at, 0, (count + 1) * sizeof *at);
+  for (i = 0; i < run->count; i++) {
+    if (run->glyphs[i].cluster < count) {
+      at[run->glyphs[i].cluster + 1]++;
     }
   }
-  return true;
+  for (i = 0; i < count; i++) {
+    at[i + 1] += at[i];
+  }
+  {
+    size_t * fill = order + run->count;  // scratch after the order, one per cluster
+    memcpy(fill, at, count * sizeof *fill);
+    for (i = 0; i < run->count; i++) {
+      if (run->glyphs[i].cluster < count) {
+        order[fill[run->glyphs[i].cluster]++] = i;
+      }
+    }
+  }
+}
+
+/* Whether every visible character of the text has a glyph the feature changed: the run shaped without (@p plain) and
+ * with (@p varied) it, clusters compared. A cluster that merged into an earlier one (a ligature) is that cluster's
+ * business, and one whose glyph count the feature changed was rewritten by it. Linear in the text and the runs.
+ * @return GFNT_OK with @p out_all set, or GFNT_ERR_OOM. */
+static GFNT_Result every_visible_varies(const uint32_t * codepoints, size_t count, const GFNT_ShapedRun * plain,
+    const GFNT_ShapedRun * varied, const GFNT_Allocator * allocator, bool * out_all) {
+  size_t * at_a = allocator->calloc_fn(allocator->ctx, count + 1, sizeof *at_a);
+  size_t * at_b = allocator->calloc_fn(allocator->ctx, count + 1, sizeof *at_b);
+  size_t * order_a = allocator->calloc_fn(allocator->ctx, plain->count + count + 1, sizeof *order_a);
+  size_t * order_b = allocator->calloc_fn(allocator->ctx, varied->count + count + 1, sizeof *order_b);
+  GFNT_Result r = GFNT_OK;
+  size_t i;
+
+  *out_all = true;
+  if (!at_a || !at_b || !order_a || !order_b) {
+    r = GFNT_ERR_OOM;
+  }
+  else {
+    by_cluster(plain, count, at_a, order_a);
+    by_cluster(varied, count, at_b, order_b);
+    for (i = 0; i < count && *out_all; i++) {
+      size_t na = at_a[i + 1] - at_a[i], nb = at_b[i + 1] - at_b[i], k;
+      bool same = true;
+
+      if (invisible(codepoints[i]) || is_mark(codepoints[i]) || na == 0 || na != nb) {
+        continue;
+      }
+      for (k = 0; k < na && same; k++) {
+        same = plain->glyphs[order_a[at_a[i] + k]].glyph == varied->glyphs[order_b[at_b[i] + k]].glyph;
+      }
+      *out_all = !same;
+    }
+  }
+  allocator->free_fn(allocator->ctx, at_a);
+  allocator->free_fn(allocator->ctx, at_b);
+  allocator->free_fn(allocator->ctx, order_a);
+  allocator->free_fn(allocator->ctx, order_b);
+  return r;
 }
 
 /* The features of @p options over the stretch [from, to) of the mapped text, as ranges of that stretch. @p orig gives
@@ -280,6 +299,10 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
     gfnt_error_clear(error);
     *out_run = run;
     return GFNT_OK;
+  }
+  // Every buffer below holds at most GUNI_CASE_MAX_EXPANSION entries per character, and one more.
+  if (count >= SIZE_MAX / GUNI_CASE_MAX_EXPANSION / sizeof(size_t)) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE, "a run too long to map its capitals");
   }
   o = *options;
   o.caps = GFNT_CAPS_NORMAL;
@@ -402,10 +425,17 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
         gfnt_shaped_run_free(&plain);
         return result;
       }
-      position_synthetic = !every_visible_varies(codepoints, count, &plain,
-          &varied);
+      {
+        bool all = true;
+
+        result = every_visible_varies(codepoints, count, &plain, &varied, allocator, &all);
+        position_synthetic = !all;
+      }
       gfnt_shaped_run_free(&plain);
       gfnt_shaped_run_free(&varied);
+      if (result != GFNT_OK) {
+        return gfnt_error_set(error, result, 0, 0, GFNT_GLYPH_NONE, "no memory to compare a run's positions");
+      }
     }
     if (!position_synthetic) {
       extra[extra_count++] = f;

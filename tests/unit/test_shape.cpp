@@ -7121,6 +7121,25 @@ TEST(ShapeSynthesis, ARunWithAnyVisibleCharacterTheFaceHasNoSuperscriptForIsSynt
   EXPECT_EQ(forbidden.glyphs[0].synthetic, 0u);
 }
 
+TEST(ShapeSynthesis, ALongRunIsSyntheticOnlyForTheOneCharacterWithoutAVariant) {
+  // Twenty thousand characters (each cluster compared once, not the whole run per character): A and B have
+  // superscripts, so a run of them takes the face's; one C at the end makes the whole run synthetic.
+  std::vector<uint8_t> font = caps_font({{"sups", {0}}}, {{1, 0, single_delta({1, 2}, 10)}});
+  std::vector<uint32_t> text(20000);
+  for (size_t i = 0; i < text.size(); ++i) {
+    text[i] = i % 2 ? 'B' : 'A';
+  }
+  SynthRun all = shape_synth(font, text, R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER));
+  ASSERT_EQ(all.glyphs.size(), text.size());
+  EXPECT_EQ(all.position_scale, 0);
+  EXPECT_EQ(all.glyphs.back().glyph, 12u);
+  text.back() = 'C';
+  SynthRun some = shape_synth(font, text, R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER));
+  ASSERT_EQ(some.glyphs.size(), text.size());
+  EXPECT_EQ(some.position_scale, 10923);
+  EXPECT_EQ(some.glyphs.front().synthetic, GFNT_SYNTHETIC_POSITION);
+}
+
 TEST(ShapeSynthesis, SmallTextIsReducedLessForASyntheticPosition) {
   // 0.82 up to 20 CSS pixels, two thirds from 45, on the line between.
   auto scale = [](GFNT_F26Dot6 px) {

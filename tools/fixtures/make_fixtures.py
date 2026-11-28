@@ -3623,7 +3623,7 @@ def build_cff_stems(out):
     fb.save(out)
 
 
-def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None):
+def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None, ring=None, extra=()):
     """The Latin letters the automatic hinter measures a face by, as boxes and ellipses.
 
     Capitals are boxes to the capital height, the ascenders and the dotted letters to the ascender height,
@@ -3656,6 +3656,33 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
         pen.closePath()
         return pen.glyph()
 
+    def ring_of(left, bottom, right, top, stroke):
+        # A clockwise ellipse with a counter-clockwise one `stroke` units inside it.
+        cx, cy = (left + right) // 2, (bottom + top) // 2
+        pen = TTGlyphPen(None)
+        pen.moveTo((cx, top))
+        pen.qCurveTo((right, top), (right, cy))
+        pen.qCurveTo((right, bottom), (cx, bottom))
+        pen.qCurveTo((left, bottom), (left, cy))
+        pen.qCurveTo((left, top), (cx, top))
+        pen.closePath()
+        l, b, r, t = left + stroke, bottom + stroke, right - stroke, top - stroke
+        pen.moveTo((cx, t))
+        pen.qCurveTo((l, t), (l, cy))
+        pen.qCurveTo((l, b), (cx, b))
+        pen.qCurveTo((r, b), (r, cy))
+        pen.qCurveTo((r, t), (cx, t))
+        pen.closePath()
+        return pen.glyph()
+
+    def polygon(points):
+        pen = TTGlyphPen(None)
+        pen.moveTo(points[0])
+        for p in points[1:]:
+            pen.lineTo(p)
+        pen.closePath()
+        return pen.glyph()
+
     for ch in "THEZQCSDGJBPRUVWXYAKLMNFI":
         name = {"I": "I"}.get(ch, ch)
         order.append(name)
@@ -3676,7 +3703,7 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
     for ch in "oesc":
         order.append(ch)
         cmap[ord(ch)] = ch
-        glyphs[ch] = ellipse(60, -over, 440, xh + over)
+        glyphs[ch] = ring_of(60, -over, 440, xh + over, ring) if ring and ch == "o" else ellipse(60, -over, 440, xh + over)
     for ch in "pqgjy":
         if ch in order:
             continue
@@ -3774,9 +3801,26 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
                 order.append("m" + ch)
                 cmap[ord(ch)] = "m" + ch
                 glyphs["m" + ch] = make()
+    for cp, points in extra:
+        name = "uni%04X" % cp
+        order.append(name)
+        cmap[cp] = name
+        glyphs[name] = polygon(points)
     fb = truetype(family, [subtable(4, 3, 1, cmap)], order=order, glyphs=glyphs,
         advances={name: 600 for name in order})
     fb.save(out)
+
+
+def build_latin_serifs(out):
+    """The Latin boxes with an `o` of a 60-unit stroke, so that the standard width is 60, and three L shapes
+    (stem 100..180, bar from the baseline) mapped from U+0250: bar 70 under a stem top at 600, bar 70 under a top at
+    633 and bar 70 under a top at 634. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
+    build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
+        (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
+        (0x251, [(100, 0), (100, 633), (180, 633), (180, 70), (500, 70), (500, 0)]),
+        (0x252, [(100, 0), (100, 634), (180, 634), (180, 70), (500, 70), (500, 0)]),
+    ])
 
 
 def build_latin_greek_boxes(out):
@@ -5629,6 +5673,9 @@ FIXTURES = {
     "latin-boxes-tall.ttf": (build_latin_boxes_tall,
         "glyf: the Latin boxes with a small x-height (150) under tall ascenders (1000), for the automatic hinter's "
         "scale correction that is skipped when it would move the tallest zone by two pixels"),
+    "latin-serifs.ttf": (build_latin_serifs,
+        "glyf: the Latin boxes with an o of a 60-unit stroke and three L shapes whose stem tops are 600, 633 and 634 "
+        "units above the bar, for the automatic hinter's serifs: a top lands on the bar within 169/16 standard widths"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

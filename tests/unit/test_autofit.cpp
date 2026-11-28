@@ -262,6 +262,50 @@ TEST(Autofit, BothAxesPutAWideStemOnAWholeNumberOfPixels) {
   }
 }
 
+// `latin-serifs.ttf`: a standard width of 60 and three L shapes (stem 100..180, bar 0..70, bar end at 500) whose stem
+// tops are 600, 633 and 634 units up, at U+0250..U+0252. Points: 0 (100, 0), 1 and 2 the stem top, 3 (180, 70), 4
+// (500, 70), 5 (500, 0). Every value below is FreeType's too (`make check-oracle-autohint`).
+
+// A stem top within 169/16 standard widths of the bar is a serif on it, and the bar keeps its height (105/64 at 24
+// px); 634 units up it is not, and the bar is snapped to the standard width.
+TEST(Autofit, BothAxesKeepABarsHeightOnlyUnderAStemTopWithinTenAndAHalfStandardWidths) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted near = hinted(font.face, glyph_of(font.face, 0x250), 24, GFNT_HINT_MODE_AUTO_XY);
+  Hinted edge = hinted(font.face, glyph_of(font.face, 0x251), 24, GFNT_HINT_MODE_AUTO_XY);
+  Hinted far = hinted(font.face, glyph_of(font.face, 0x252), 24, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(near.points.size(), 6u);
+  ASSERT_EQ(edge.points.size(), 6u);
+  ASSERT_EQ(far.points.size(), 6u);
+  EXPECT_EQ(near.points[3].second, 105);
+  EXPECT_EQ(edge.points[3].second, 105);
+  EXPECT_EQ(far.points[3].second, 90);
+}
+
+// From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard
+// width's 187, not to 192.
+TEST(Autofit, BothAxesSnapAKeptBarFromThreePixels) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted l = hinted(font.face, glyph_of(font.face, 0x250), 48, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(l.points.size(), 6u);
+  EXPECT_EQ(l.points[3].second, 187);
+}
+
+// In x the bar end is a serif of the stem with nothing placed beyond it. Fitted at most a pixel and a half tall in y it
+// moves with the stem (12 px: 246/64 right of the stem's right side, its scaled distance); taller, it is placed from the
+// stem's left side in half pixels (24 px).
+TEST(Autofit, BothAxesMoveAShortBarEndWithItsStemAndPutATallOneOnHalfPixels) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted small = hinted(font.face, glyph_of(font.face, 0x250), 12, GFNT_HINT_MODE_AUTO_XY);
+  Hinted large = hinted(font.face, glyph_of(font.face, 0x250), 24, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(small.points.size(), 6u);
+  ASSERT_EQ(large.points.size(), 6u);
+  EXPECT_EQ(small.points[4].first - small.points[3].first, 246);
+  EXPECT_EQ(large.points[4].first - large.points[0].first, 19 * 32);
+}
+
 TEST(Autofit, TheSameGlyphAskedTwiceGivesTheSameOutline) {
   Fixture font("latin-boxes.ttf");
   ASSERT_EQ(font.result, GFNT_OK);

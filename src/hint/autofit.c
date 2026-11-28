@@ -205,6 +205,7 @@ typedef struct AfSeg {
   bool round;
   bool top;
   bool shortseg;     ///< With AfGlyph::cross_fit: under a pixel long by that measure.
+  int64_t fitlen;    ///< With AfGlyph::cross_fit: its length by that measure.
   bool dead;         ///< Left out of the edges.
   ptrdiff_t link;
   ptrdiff_t serif;
@@ -481,7 +482,8 @@ static void af_segments(AfGlyph * g, int64_t up) {
           min_x = g->x[p] < min_x ? g->x[p] : min_x;
           max_x = g->x[p] > max_x ? g->x[p] : max_x;
         }
-        s->shortseg = g->cross_fit && af_cross_length(g, s) < 64;
+        s->fitlen = g->cross_fit ? af_cross_length(g, s) : 0;
+        s->shortseg = g->cross_fit && s->fitlen < 64;
         s->dead = false;
         if ((max_x - min_x) * AF_MIN_SEGMENT_DIV < up) {
           g->seg_point_count = s->first;
@@ -512,7 +514,13 @@ static int64_t af_link_score(int64_t dist, int64_t overlap, int64_t up) {
   return ((dist * 3000) << 16) / up + ((6000 * up) << 16) / (overlap * 2048);
 }
 
-static void af_link_segments(AfGlyph * g, int64_t up) {
+/**
+ * Pair each segment with the best one facing it. With a standard width @p stdw (font units; 0 while the standard
+ * width is itself being measured) a segment further than 169/16 of it away is no candidate: a stem's top 633 units
+ * above the bar it rises from, against a standard of 60, still lands on the bar as a serif, and 634 does not (the
+ * same ratio for standards from 30 to 96, at every size and any overlap; `autohint_probe.py` L shapes).
+ */
+static void af_link_segments(AfGlyph * g, int64_t up, int64_t stdw) {
   for (size_t i = 0; i < g->seg_count; ++i) {
     g->segs[i].link = -1;
     g->segs[i].serif = -1;
@@ -545,6 +553,9 @@ static void af_link_segments(AfGlyph * g, int64_t up) {
           continue;
         }
         dist = pass == 0 ? b->pos - a->pos : a->pos - b->pos;
+        if (stdw > 0 && dist * 16 > stdw * 169) {
+          continue;
+        }
         score = af_link_score(dist, overlap, up);
         if (best < 0 || score < best_score) {
           best = (ptrdiff_t)j;
@@ -794,7 +805,7 @@ static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * 
   }
   if (af_glyph_load(face->allocator, outline, rotate, &g) == GFNT_OK) {
     af_segments(&g, up);
-    af_link_segments(&g, up);
+    af_link_segments(&g, up, 0);
     for (size_t i = 0; i < g.seg_count; ++i) {
       if (g.segs[i].link >= 0) {
         int64_t d = g.segs[i].pos - g.segs[g.segs[i].link].pos;
@@ -1171,6 +1182,18 @@ static bool af_edges_overlap(const AfGlyph * g, ptrdiff_t a, ptrdiff_t b) {
   return false;
 }
 
+/** The longest of edge @p k's segments along the other axis, by AfGlyph::cross_fit. */
+static int64_t af_edge_fitlen(const AfGlyph * g, size_t k) {
+  int64_t best = 0;
+
+  for (size_t i = 0; i < g->seg_count; ++i) {
+    if (g->segs[i].edge == (ptrdiff_t)k && g->segs[i].fitlen > best) {
+      best = g->segs[i].fitlen;
+    }
+  }
+  return best;
+}
+
 static void af_clamp(AfGlyph * g, size_t k) {
   AfEdge * e = &g->edges[k];
 
@@ -1184,7 +1207,8 @@ static void af_clamp(AfGlyph * g, size_t k) {
  * links one way to it (a serif lands on it from above, as the stem top of an L on its bar or the apex of an A on its
  * crossbar). A serif from below onto the base (a Γ), or from above onto the other edge (a top bar with a stem rising
  * from it), leaves the snap in place, and in x no serif does (either sense loses glyphs). Found with
- * `autohint_probe.py` shapes; the width is then kept under three pixels and rounded above.
+ * `autohint_probe.py` shapes; the width is then kept under three pixels and snapped as any other from three (a
+ * bar of 203/64 within 40 of a standard of 195 is fitted at 195, not 192).
  */
 static bool af_keeps_width(const AfGlyph * g, const AfEdge * base) {
   ptrdiff_t k = base - g->edges;
@@ -1201,8 +1225,8 @@ static bool af_keeps_width(const AfGlyph * g, const AfEdge * base) {
 }
 
 static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * base, int64_t dist, int64_t standard) {
-  if (af_keeps_width(g, base)) {
-    return dist < 3 * 64 ? dist : af_pixround(dist);
+  if (af_keeps_width(g, base) && dist < 3 * 64) {
+    return dist;
   }
   return af_snap_width(dist, standard);
 }
@@ -1431,10 +1455,12 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
             ? before->pos
             : before->pos + af_muldiv(e->opos - before->opos, after->pos - before->pos, after->opos - before->opos);
       }
-      else if (x_axis && (before || after) && e->serif >= 0) {
-        // In x a serif edge with a placed neighbour on one side only moves with it; a lone edge that is no serif
-        // (the terminals of a C) is placed from the anchor in half pixels, as in y (DejaVu Sans C at 12, 14, 17
-        // and 24 px).
+      else if (x_axis && (before || after) && e->serif >= 0 && af_edge_fitlen(g, k) <= 96) {
+        // In x a serif edge with a placed neighbour on one side only moves with it while it is at most a pixel and a
+        // half long in the light target's fitted y; a longer one, and a lone edge that is no serif (the terminals of
+        // a C), is placed from the anchor in half pixels, as in y. An L's bar end with the bar fitted 95/64 tall
+        // moves with the stem, and at 97/64 goes to half pixels, at 24 and 32 px, for every bar length and stem
+        // width (`autohint_probe.py` shapes; DejaVu Sans L does the first at 12 to 17 px and the second at 24).
         const AfEdge * near = before ? before : after;
 
         e->pos = e->opos + (near->pos - near->opos);
@@ -1632,8 +1658,8 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     return gfnt_error_set(error, r, 0, 0, glyph, "no memory for a hinted outline");
   }
   af_segments(&g, af->upem);
-  af_link_segments(&g, af->upem);
   script = af_script_of(af, glyph);
+  af_link_segments(&g, af->upem, script->stdw);
   nonbase = af->nonbase && glyph < af->glyph_count && af->nonbase[glyph];
   af_edges(&g, script->yscale, script->stdw);
   if (af->xy) {
@@ -1662,7 +1688,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     gx.x_axis = true;
     gx.cross_fit = light_y;
     af_segments(&gx, af->upem);
-    af_link_segments(&gx, af->upem);
+    af_link_segments(&gx, af->upem, xaxis.stdw);
     af_edges(&gx, xaxis.yscale, xaxis.stdw);
     af_fit_edges(&gx, af, &xaxis, true, true, af_mulfix(xaxis.stdw, xaxis.yscale), true);
     af_fit_points(&gx, &xaxis);

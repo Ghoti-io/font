@@ -27,7 +27,7 @@ ROWS = [
     ("2C00-2C5F", "NotoSansGlagolitic-Regular.ttf", 0.450),
     ("10400-1044F", "NotoSansDeseret-Regular.ttf", 0.376),
     ("104B0-104FF", "NotoSansOsage-Regular.ttf", 0.274),
-    ("10330-1034F", "NotoSansGothic-Regular.ttf", 0.640),
+    ("10330-1034F", "NotoSansGothic-Regular.ttf", 0.636),
     ("A4D0-A4FF", "NotoSansLisu-Regular.ttf", 0.973),
     ("1E900-1E95F", "NotoSansAdlam-Regular.ttf", 0.302),
     ("0700-074F", "NotoSansSyriac-Regular.ttf", 0.140),

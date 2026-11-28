@@ -175,6 +175,19 @@ typedef struct GFNT_ShapeOptions {
    * @p ppem; with both 0, the scale of large text.
    */
   GFNT_F26Dot6 font_size_px;
+  /**
+   * Shape the run as one horizontal composition that takes the space of a
+   * single character in vertical text (CSS Writing Modes 4,
+   * `text-combine-upright`): left to right whatever @p direction says, and no
+   * wider than one em. When it would be wider, the face's width variants are
+   * used if the feature changes the glyph of every visible character (`hwid`
+   * for two characters, `twid` for three, `qwid` for four or more: "OpenType
+   * implementations must use width-specific variants ... in cases where those
+   * variants are available for all typographic character units"), and what is
+   * still too wide is compressed: ::GFNT_ShapedRun::combine_scale is the
+   * horizontal scale, already applied to the advances and offsets.
+   */
+  bool combine_upright;
 } GFNT_ShapeOptions;
 
 /**
@@ -222,6 +235,13 @@ typedef struct GFNT_ShapedRun {
   size_t gpos_lookups; ///< How many `GPOS` lookups ran.
   GFNT_F2Dot14 small_caps_scale; ///< The scale of the run's synthetic small capitals, or 0 when it has none.
   GFNT_F2Dot14 position_scale;   ///< The scale of its synthetic sub- or superscripts, or 0 when it has none.
+  /**
+   * For a run shaped with ::GFNT_ShapeOptions::combine_upright: the horizontal
+   * scale its glyphs are drawn at to fit one em, or 0 when they fit as they
+   * are. The advances and offsets are already scaled; the caller draws each
+   * outline narrower by this much.
+   */
+  GFNT_F2Dot14 combine_scale;
 } GFNT_ShapedRun;
 
 /**

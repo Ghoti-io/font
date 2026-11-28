@@ -639,3 +639,118 @@ done:
   allocator->free_fn(allocator->ctx, small);
   return result;
 }
+
+/* --- a horizontal composition in one em (CSS Writing Modes 4, `text-combine-upright`) --- */
+
+static int64_t run_width(const GFNT_ShapedRun * run) {
+  int64_t w = 0;
+  size_t i;
+
+  for (i = 0; i < run->count; i++) {
+    w += run->glyphs[i].x_advance;
+  }
+  return w;
+}
+
+GFNT_Result gfnt_shape_combine(const GFNT_Face * face,
+    const uint32_t * codepoints, size_t count,
+    const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
+    GFNT_ShapedRun * out_run, GFNT_Error * error) {
+  GFNT_ShapeOptions o = *options;
+  GFNT_ShapedRun run, varied;
+  GFNT_ShapeFeature * with = NULL;
+  uint16_t upem = 0;
+  size_t units = 0, i;
+  GFNT_Result result;
+
+  if (!face || !out_run || (count && !codepoints)) {
+    return GFNT_ERR_INVALID;
+  }
+  if (!allocator) {
+    allocator = gfnt_allocator_default();
+  }
+  if (gfnt_face_units_per_em(face, &upem, NULL) != GFNT_OK || upem == 0) {
+    upem = 1000;
+  }
+  // "composed horizontally (ignoring letter-spacing and any forced line breaks,
+  // but using the specified font settings)": left to right, capitals and
+  // positions as asked.
+  o.combine_upright = false;
+  o.direction = GFNT_DIRECTION_LTR;
+  memset(&run, 0, sizeof run);
+  result = gfnt_face_shape(face, codepoints, count, &o, allocator, &run, error);
+  if (result != GFNT_OK || run_width(&run) <= upem) {
+    if (result == GFNT_OK) {
+      *out_run = run;
+    }
+    return result;
+  }
+  // Too wide: the width variant for that many characters, if the face has it
+  // for every one of them.
+  for (i = 0; i < count; i++) {
+    units += !invisible(codepoints[i]) && !is_mark(codepoints[i]);
+  }
+  if (units >= 2) {
+    const GFNT_Tag tag = units == 2 ? GFNT_TAG('h', 'w', 'i', 'd')
+        : units == 3 ? GFNT_TAG('t', 'w', 'i', 'd') : GFNT_TAG('q', 'w', 'i', 'd');
+
+    with = allocator->calloc_fn(allocator->ctx, o.feature_count + 1, sizeof *with);
+    if (!with) {
+      gfnt_shaped_run_free(&run);
+      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+          "no memory for the features of a run");
+    }
+    with[0] = (GFNT_ShapeFeature){tag, 1, 0, GFNT_SHAPE_END};
+    if (o.feature_count) {
+      memcpy(with + 1, o.features, o.feature_count * sizeof *with);
+    }
+    o.features = with;
+    o.feature_count++;
+    memset(&varied, 0, sizeof varied);
+    result = gfnt_face_shape(face, codepoints, count, &o, allocator, &varied,
+        error);
+    allocator->free_fn(allocator->ctx, with);
+    if (result != GFNT_OK) {
+      gfnt_shaped_run_free(&run);
+      return result;
+    }
+    {
+      bool all = false;
+
+      result = every_visible_varies(codepoints, count, &run, &varied, allocator, &all);
+      if (result != GFNT_OK) {
+        gfnt_shaped_run_free(&run);
+        gfnt_shaped_run_free(&varied);
+        return gfnt_error_set(error, result, 0, 0, GFNT_GLYPH_NONE,
+            "no memory to compare a run's width variants");
+      }
+      if (all) {
+        gfnt_shaped_run_free(&run);
+        run = varied;
+      }
+      else {
+        gfnt_shaped_run_free(&varied);
+      }
+    }
+  }
+  // Whatever is still wider than the em is compressed to it.
+  {
+    const int64_t width = run_width(&run);
+
+    if (width > upem) {
+      const GFNT_F2Dot14 scale = (GFNT_F2Dot14)(((int64_t)upem * ONE) / width);
+
+      for (i = 0; i < run.count; i++) {
+        run.glyphs[i].x_advance = scaled(run.glyphs[i].x_advance, scale);
+        run.glyphs[i].x_offset = scaled(run.glyphs[i].x_offset, scale);
+      }
+      // Rounding each advance can leave the sum a unit or two over: the last takes it.
+      if (run.count && run_width(&run) > upem) {
+        run.glyphs[run.count - 1].x_advance -= (int32_t)(run_width(&run) - upem);
+      }
+      run.combine_scale = scale;
+    }
+  }
+  *out_run = run;
+  return GFNT_OK;
+}

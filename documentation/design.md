@@ -2063,6 +2063,16 @@ offsets already scaled (and a position's shift in its offset), and the run gives
 the scales (`small_caps_scale`, `position_scale`, 2.14): the caller draws the
 glyph's outline at that fraction of the size.
 
+`GFNT_ShapeOptions::combine_upright` shapes a run as CSS Writing Modes 4's
+`text-combine-upright` composition: left to right whatever the direction, with
+capitals and positions as asked, and no wider than one em. A composition that is
+wider takes the face's width variants (`hwid` for two characters, `twid` for
+three, `qwid` for four or more) when the feature changes every visible
+character's glyph, as the module requires of OpenType implementations, and what
+is still wider is compressed: `GFNT_ShapedRun::combine_scale` is the horizontal
+scale, already applied to the advances and offsets. Placing the em square in the
+line is the caller's.
+
 ### 9.6 What is built
 
 The engine of 9.1 and the default shaper of 9.2, in `src/layout_tables/` and

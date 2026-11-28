@@ -44,6 +44,12 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
     const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
     GFNT_ShapedRun * out_run, GFNT_Error * error);
 
+/** ::gfnt_face_shape() for a run whose options ask for a horizontal composition in one em. */
+GFNT_Result gfnt_shape_combine(const GFNT_Face * face,
+    const uint32_t * codepoints, size_t count,
+    const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
+    GFNT_ShapedRun * out_run, GFNT_Error * error);
+
 /** The scale of a synthetic small capital in @p face: its x-height over its cap height, or 0.7 when its `OS/2` gives neither. */
 GFNT_F2Dot14 gfnt_synthetic_small_caps_scale(const GFNT_Face * face);
 

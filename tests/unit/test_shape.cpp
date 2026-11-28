@@ -7175,3 +7175,45 @@ TEST(ShapeSynthesis, ShapingWithAListOfFacesCarriesTheCapitalsToEachStretch) {
   EXPECT_EQ(runs.runs[0].run.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
   gfnt_face_runs_free(&runs);
 }
+
+TEST(ShapeSynthesis, AHorizontalCompositionFitsOneEmWithTheFacesWidthVariantsOrCompressed) {
+  // CSS Writing Modes 4, `text-combine-upright`. Every glyph is 500 of a 1000 em.
+  auto combine = [](const std::vector<uint8_t> & font, const std::string & text, GFNT_ShapedRun * out) {
+    Font f(font);
+    EXPECT_EQ(f.result, GFNT_OK);
+    GFNT_ShapeOptions o{};
+    o.script = GFNT_TAG('l', 'a', 't', 'n');
+    o.direction = GFNT_DIRECTION_TTB;  // a vertical run: the composition is still left to right
+    o.combine_upright = true;
+    std::vector<uint32_t> cp = cps(text);
+    EXPECT_EQ(gfnt_face_shape(f.face, cp.data(), cp.size(), &o, nullptr, out, nullptr), GFNT_OK);
+  };
+  GFNT_ShapedRun two{}, three{}, variants{};
+  combine(caps_font(), "AB", &two);  // 1000: fits as it is
+  ASSERT_EQ(two.count, 2u);
+  EXPECT_EQ(two.glyphs[0].x_advance, 500);
+  EXPECT_EQ(two.glyphs[1].x_advance, 500);
+  EXPECT_EQ(two.glyphs[0].y_advance, 0);
+  EXPECT_EQ(two.combine_scale, 0);
+  gfnt_shaped_run_free(&two);
+  combine(caps_font(), "ABC", &three);  // 1500, no twid: compressed to the em
+  ASSERT_EQ(three.count, 3u);
+  EXPECT_EQ(three.combine_scale, 10922);
+  const int32_t width = three.glyphs[0].x_advance + three.glyphs[1].x_advance + three.glyphs[2].x_advance;
+  EXPECT_LE(width, 1000);  // within the em, a unit or two short of it from rounding
+  EXPECT_GE(width, 998);
+  gfnt_shaped_run_free(&three);
+  // twid gives A, B and C each another glyph (+10): the face's variants are taken, and since they are no narrower here, compressed too.
+  combine(caps_font({{"twid", {0}}}, {{1, 0, single_delta({1, 2, 3}, 10)}}), "ABC", &variants);
+  ASSERT_EQ(variants.count, 3u);
+  EXPECT_EQ(variants.glyphs[0].glyph, 11u);
+  EXPECT_EQ(variants.glyphs[2].glyph, 13u);
+  EXPECT_EQ(variants.combine_scale, 10922);
+  gfnt_shaped_run_free(&variants);
+  // A face whose twid covers only A and B: not every character has the variant, so none is used.
+  GFNT_ShapedRun partial{};
+  combine(caps_font({{"twid", {0}}}, {{1, 0, single_delta({1, 2}, 10)}}), "ABC", &partial);
+  ASSERT_EQ(partial.count, 3u);
+  EXPECT_EQ(partial.glyphs[0].glyph, 1u);
+  gfnt_shaped_run_free(&partial);
+}

@@ -367,6 +367,10 @@ GFNT_Result gfnt_face_shape(const GFNT_Face * face, const uint32_t * codepoints,
   // Capitals and positions are worked out first, since a face that lacks them
   // has the run shaped in pieces (synth.c); everything else goes straight to
   // the shaper.
+  if (options && options->combine_upright) {
+    return gfnt_shape_combine(face, codepoints, count, options, allocator,
+        out_run, error);
+  }
   if (options && (options->caps != GFNT_CAPS_NORMAL
                      || options->position != GFNT_POSITION_NORMAL)) {
     return gfnt_shape_synthesize(face, codepoints, count, options, allocator,

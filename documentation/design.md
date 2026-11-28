@@ -2411,7 +2411,11 @@ top-level track maps to an edge of its base range; range rectangles cover select
 base text and exclude annotation text, matching DOM Range selection geometry.
 Preset emphasis marks
 are emitted per eligible cluster, with defaults selected from each cluster's
-script and writing mode.
+script and writing mode. A cluster is eligible as CSS Text Decoration 4's
+`text-emphasis-style` says (`gfnt_emphasis_marks_unit`, public so that a caller
+that draws its own marks decides the same way): not a separator on its own,
+not punctuation that does not NFKD-normalize to one of the symbols the section
+lists, not a control, format or unassigned character.
 `merge=true` concatenates consecutive adjacent ruby siblings when both records
 request merging, have no children, and have identical style, position, alignment,
 overhang, and group-breaking descriptors. Inter-character positioning is supported only for

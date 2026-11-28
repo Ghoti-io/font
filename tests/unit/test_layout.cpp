@@ -628,6 +628,58 @@ TEST(LayoutAnnotation, EmphasisAddsOneMarkPerEligibleCluster) {
       << "larger emphasis glyphs must contribute to aggregate ink bounds";
 }
 
+TEST(LayoutAnnotation, EmphasisSkipsSeparatorsPunctuationAndControlsButNotTheSymbolsCSSLists) {
+  // CSS Text Decoration 4, `text-emphasis-style`.
+  auto marks = [](std::initializer_list<uint32_t> unit) {
+    std::vector<uint32_t> v(unit);
+    return gfnt_emphasis_marks_unit(v.data(), v.size());
+  };
+  EXPECT_TRUE(marks({'A'}));
+  EXPECT_TRUE(marks({0x4E00}));
+  EXPECT_TRUE(marks({'1'}));
+  EXPECT_TRUE(marks({'+'}));           // a symbol (Sm), not punctuation
+  EXPECT_FALSE(marks({' '}));
+  EXPECT_FALSE(marks({0x3000}));       // ideographic space
+  EXPECT_TRUE(marks({' ', 0x0301}));   // a space a combining character rests on
+  EXPECT_FALSE(marks({','}));
+  EXPECT_FALSE(marks({0x3002}));       // ideographic full stop
+  EXPECT_FALSE(marks({0x300C}));       // a corner bracket (Ps)
+  EXPECT_TRUE(marks({'#'}));
+  EXPECT_TRUE(marks({0xFF03}));        // fullwidth number sign: NFKD '#'
+  EXPECT_TRUE(marks({0x00A7}));
+  EXPECT_TRUE(marks({0x303D}));
+  EXPECT_FALSE(marks({'\t'}));
+  EXPECT_FALSE(marks({0x200B}));       // zero width space (Cf)
+  EXPECT_FALSE(marks({0x0378}));       // unassigned
+  EXPECT_FALSE(gfnt_emphasis_marks_unit(nullptr, 0));
+}
+
+TEST(LayoutAnnotation, AParagraphsEmphasisMarksNoPunctuation) {
+  Font font({'A', 'B', ',', '#', ' ', 0x2022}, true);
+  const GFNT_Face * faces[] = {font.face};
+  GFNT_Annotation emphasis{};
+  emphasis.base_start = 0;
+  emphasis.base_end = 5;
+  emphasis.kind = GFNT_ANNOTATION_EMPHASIS;
+  emphasis.position = GFNT_ANNOTATION_OVER;
+  emphasis.style.faces = faces;
+  emphasis.style.face_count = 1;
+  emphasis.style.size = kSize;
+  emphasis.mark_kind = GFNT_EMPHASIS_MARK_DOT;
+  emphasis.filled = true;
+  GFNT_ParagraphOptions options{};
+  options.annotations = &emphasis;
+  options.annotation_count = 1;
+  Para para("A, B#", {font.face}, options);
+  ASSERT_EQ(para.created, GFNT_OK);
+  ASSERT_EQ(para.lay(GFNT_LAYOUT_UNBOUNDED), GFNT_OK);
+  const GFNT_Line & line = para.layout.lines[0];
+  ASSERT_EQ(line.annotation_count, 3u);  // A, B and #: not the comma or the space
+  EXPECT_EQ(line.annotations[0].base_start, 0u);
+  EXPECT_EQ(line.annotations[1].base_start, 3u);
+  EXPECT_EQ(line.annotations[2].base_start, 4u);
+}
+
 TEST(LayoutAnnotation, DefaultEmphasisSelectsMarkPerVerticalScriptCluster) {
   Font font({'A', 0x4E00, 0x2022, 0xFE45});
   const GFNT_Face * faces[] = {font.face};

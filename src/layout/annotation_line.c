@@ -846,7 +846,8 @@ GFNT_Result gfnt_lay_add_line_annotations(const GFNT_Paragraph * p, GFNT_Line * 
         for (size_t u = annotation->unit_start; u < annotation->unit_end; u++) {
           const Unit * unit = &p->units[u];
           size_t start = p->cp_byte[unit->cp_start], end = p->cp_byte[unit->cp_end];
-          if (unit->space || unit->tab || gfnt_lay_is_newline(p->cps[unit->cp_start])
+          if (!gfnt_emphasis_marks_unit(p->cps + unit->cp_start, unit->cp_end - unit->cp_start)
+              || gfnt_lay_is_newline(p->cps[unit->cp_start])
               || start < line->start || start >= line->end) continue;
           const bool use_default = annotation->descriptor.mark_kind == GFNT_EMPHASIS_MARK_DEFAULT;
           const bool cjk_vertical = p->vertical && gfnt_lay_is_ideographic(p->cps[unit->cp_start]);

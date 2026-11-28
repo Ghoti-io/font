@@ -287,6 +287,23 @@ typedef enum GFNT_EmphasisMarkKind {
 } GFNT_EmphasisMarkKind;
 
 /**
+ * @brief Whether a typographic character unit takes an emphasis mark (CSS Text
+ * Decoration 4, `text-emphasis-style`: "The marks are drawn once for each
+ * typographic character unit. However, emphasis marks are not drawn for...").
+ *
+ * No mark for a separator (Unicode Z*) on its own, though a space that combines
+ * with a combining character takes one; for punctuation (P*) that does not
+ * NFKD-normalize to one of the symbols the section lists (`#`, `%`, `‰`, `‱`,
+ * `٪`, `؉`, `؊`, `&`, `⁊`, `@`, `§`, `¶`, `⁋`, `⁓`, `〽`); or for a control,
+ * format or unassigned character (Cc, Cf, Cn). The unit is decided by its first
+ * code point, and the rest only say whether a separator combines.
+ *
+ * @param codepoints The unit's code points, its base first.
+ * @param count How many; 0 takes no mark.
+ */
+GFNT_API bool gfnt_emphasis_marks_unit(const uint32_t * codepoints, size_t count);
+
+/**
  * @brief Ruby text or emphasis marks attached to a byte range in the paragraph.
  *
  * Ranges use UTF-8 byte offsets and must end on character boundaries. Siblings must be disjoint

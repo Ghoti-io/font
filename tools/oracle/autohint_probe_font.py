@@ -59,6 +59,37 @@ def greek_letters(upem, overshoot=12, heights=None):
     return out
 
 
+def cyrillic_letters(upem, overshoot=12, heights=None, o_stem=None):
+    """The Cyrillic letters FreeType reads the Cyrillic zones from, as boxes and round letters with the Latin proportions;
+    with `o_stem` the о is a ring of that stroke, for the standard width."""
+    u = upem / 1000.0
+    h = heights or {}
+    cap, xh, desc, over = (int(h.get("cap", 700) * u), int(h.get("xh", 500) * u), int(h.get("desc", -200) * u),
+                           int(overshoot * u))
+    w = int(500 * u)
+    out = []
+
+    def box(x0, y0, x1, y1):
+        return [[x0, y0, 1], [x0, y1, 1], [x1, y1, 1], [x1, y0, 1]]
+
+    for ch in "БВЕПЗОСЭШ":
+        if ch in "ЗОСЭ":
+            out.append((ord(ch), [ellipse(int(50 * u), -over, w, cap + over)]))
+        else:
+            out.append((ord(ch), [box(int(50 * u), 0, w, cap)]))
+    for ch in "хпншезос":
+        if ch in "езос":
+            if ch == "о" and o_stem:
+                out.append((ord(ch), ring(int(50 * u), -over, w, xh + over, int(o_stem * u))))
+            else:
+                out.append((ord(ch), [ellipse(int(50 * u), -over, w, xh + over)]))
+        else:
+            out.append((ord(ch), [box(int(50 * u), 0, w, xh)]))
+    for ch in "руф":
+        out.append((ord(ch), [box(int(50 * u), desc, w, xh)]))
+    return out
+
+
 def glyph_of(contours):
     from fontTools.ttLib.tables._g_l_y_f import Glyph
     g = Glyph()
@@ -142,18 +173,19 @@ def main():
     upem = spec.get("upem", 1000)
     n = len(spec["glyphs"])
     greek = spec.get("script") == "greek"
+    cyrillic = spec.get("script") == "cyrillic"
     codepoints = GREEK_CODEPOINTS if greek else CODEPOINTS
     # "codepoints" maps the glyphs to code points of the caller's choosing instead (for rules FreeType keys to a
     # character, not to a shape); a base letter at one of them is left out of the face.
     if spec.get("codepoints"):
         codepoints = spec["codepoints"]
-    letters = greek_letters if greek else base_letters
+    letters = greek_letters if greek else cyrillic_letters if cyrillic else base_letters
     names = [".notdef"] + ["g%d" % i for i in range(n)]
     assert n <= len(codepoints), "at most %d glyphs per font" % len(codepoints)
     cmap = {codepoints[i]: "g%d" % i for i in range(n)}
     base = spec.get("base", True)
     extra = {"o_stem": spec["o_stem"]} if spec.get("o_stem") and not greek else {}
-    if spec.get("rings") and not greek:
+    if spec.get("rings") and not greek and not cyrillic:
         extra["rings"] = spec["rings"]
     base_set = letters(upem, spec.get("overshoot", 12), spec.get("heights"), **extra) if base else []
     # "letters" replaces base letters by code point: {"o": contours}, for the letters a hinter measures a face by.

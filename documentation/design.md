@@ -1733,18 +1733,22 @@ fitted by the same steps on the outline turned a quarter, with no zones, the unc
 stem of the standard letter as the standard width. In both axes a stem's width is snapped rather than kept: at least
 56/64 px; the standard width when within 40/64 of it (and then at least 48/64); under three pixels the fraction kept below
 10/64, made 10/64 below a half, 54/64 below 54/64 and kept above; from three pixels a whole number of pixels. A face whose
-scaled standard width is under 40/64 is not snapped at all. In y a stem under three pixels keeps its scaled width when a
-serif from above lands on its lower edge (the bar of an L, the crossbar of an A). In x: a segment the light target fits
-under a pixel tall is no edge (unless it is round and pairs with a longer one), and one on an edge that is no stem keeps
-its scaled offset from the edge; a stem is placed from the last one when the two face each other across y; a serif edge
+scaled standard width is under 40/64 is not snapped at all. From three pixels, when a top zone or the baseline moves a
+stem's edge toward its other edge, the width is rounded as if the stem were shorter by (30 - ppem) / 20 of that move (all
+of it at 10 px, none from 30); other bottom zones, such as the descender, pull less by no rule found yet and are left out.
+In y a stem under three pixels keeps its scaled width when a serif from above lands on its lower edge (the bar of an L,
+the crossbar of an A). In x: a segment the light target fits under a pixel tall is no edge (unless it is round and pairs
+with a longer one), nor is a serif segment under a pixel and a half unless it lies exactly on an edge another segment
+starts (E's and r's arm ends of that size move with what is around them; a serif И's stem side joins the stem's edge),
+and every point of an edge takes its position; a stem is placed from the last one when the two face each other across y; a serif edge
 with a placed neighbour on one side only moves with it while it is at most a pixel and a half tall in the light target's
 y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. The outline is not moved, except
 right by whole pixels when its leftmost edge moved left by half a pixel or more; the advance ends at the rightmost point's
 fitted position plus its scaled bearing, rounded. Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 76% of the Latin glyphs exactly (90% of advances; DejaVu Sans and DejaVu Sans Bold 93%, Nimbus Sans 82%,
-Liberation Sans 79%, DejaVu Serif 76%, Liberation Sans Bold 74%, Liberation Serif 68%, the URW serif faces 60-67%), 67%
-of the Greek and 68% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+default set 81% of the Latin glyphs exactly (90% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
+91%, Liberation Sans Bold 88%, Nimbus Sans 87%, DejaVu Serif 78%, Nimbus Roman Bold 72%, Liberation Serif and Nimbus
+Roman 68%, C059 64%), 68% of the Greek and 70% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

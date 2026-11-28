@@ -1278,14 +1278,41 @@ static int64_t af_anchor_round(int64_t opos, bool x_axis) {
   return x_axis && pos <= 0 && opos > 0 ? 64 : pos;
 }
 
-/** Whether some segment of edge @p a and some segment of edge @p b overlap along the other axis. */
+/** The contour point @p p is on. */
+static size_t af_contour_of(const AfGlyph * g, size_t p) {
+  for (size_t c = 0; c + 1u < g->contours; ++c) {
+    if (p < g->first[c + 1u]) {
+      return c;
+    }
+  }
+  return g->contours > 0 ? g->contours - 1u : 0;
+}
+
+/**
+ * Whether edges @p a and @p b face each other across the other axis as two stems of one run: a segment of each on the
+ * same contour, overlapping along the other axis by at least nine tenths of the longer of the two (an m's stems, not
+ * an ω's short middle stem against the tall outer one, nor two stems that are contours of their own).
+ */
 static bool af_edges_overlap(const AfGlyph * g, ptrdiff_t a, ptrdiff_t b) {
   for (size_t i = 0; i < g->seg_count; ++i) {
-    if (g->segs[i].edge != a) {
+    const AfSeg * si = &g->segs[i];
+
+    if (si->edge != a) {
       continue;
     }
     for (size_t j = 0; j < g->seg_count; ++j) {
-      if (g->segs[j].edge == b && g->segs[i].min_x < g->segs[j].max_x && g->segs[j].min_x < g->segs[i].max_x) {
+      const AfSeg * sj = &g->segs[j];
+      int64_t lo;
+      int64_t hi;
+      int64_t longer;
+
+      if (sj->edge != b || af_contour_of(g, g->seg_points[si->first]) != af_contour_of(g, g->seg_points[sj->first])) {
+        continue;
+      }
+      lo = si->min_x > sj->min_x ? si->min_x : sj->min_x;
+      hi = si->max_x < sj->max_x ? si->max_x : sj->max_x;
+      longer = si->max_x - si->min_x > sj->max_x - sj->min_x ? si->max_x - si->min_x : sj->max_x - sj->min_x;
+      if (hi > lo && (hi - lo) * 10 >= longer * 9) {
         return true;
       }
     }

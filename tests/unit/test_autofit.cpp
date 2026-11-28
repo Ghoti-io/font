@@ -366,6 +366,16 @@ TEST(Autofit, BothAxesMoveAThinArmsEndWithTheStem) {
   EXPECT_EQ(e.points[10].first, 332);
 }
 
+// Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
+// beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
+TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x259), 11, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 12u);
+  EXPECT_EQ(s.points[8].first, 392);
+}
+
 // A bottom zone other than the baseline does not pull so: an Arabic box from the descender (-300) to 450, whose
 // bottom the zone moves up 13/64 at 14 px, keeps its scaled 672/64 rounded to eleven pixels (top at 448, not 384).
 TEST(Autofit, BothAxesTakeNoPullFromADescenderZone) {

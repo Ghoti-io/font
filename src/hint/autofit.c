@@ -1221,6 +1221,18 @@ static bool af_keeps_width(const AfGlyph * g, const AfEdge * base) {
       return true;
     }
   }
+  // A serif segment counts even where its edge is linked elsewhere as well, as long as that edge is not the stem's own
+  // other edge: the left stem top of a u lands on the bowl's bottom while the right stem links the same edge down, and
+  // the bowl keeps its width (DejaVu Sans Bold u and g, Cyrillic ы and ч, Greek χ). A slab's top on the stem it tops (a
+  // serif face's B and D) does not count.
+  for (size_t i = 0; i < g->seg_count; ++i) {
+    const AfSeg * s = &g->segs[i];
+
+    if (s->edge >= 0 && s->edge != k && s->edge != base->link && s->serif >= 0 && g->segs[s->serif].edge == k
+        && g->edges[s->edge].fpos > base->fpos) {
+      return true;
+    }
+  }
   return false;
 }
 

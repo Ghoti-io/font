@@ -262,7 +262,7 @@ TEST(Autofit, BothAxesPutAWideStemOnAWholeNumberOfPixels) {
   }
 }
 
-// `latin-serifs.ttf`: a standard width of 60 and three L shapes (stem 100..180, bar 0..70, bar end at 500) whose stem
+// `latin-serifs.ttf`: a standard width of 60, a u at U+0253 (below) and three L shapes (stem 100..180, bar 0..70, bar end at 500) whose stem
 // tops are 600, 633 and 634 units up, at U+0250..U+0252. Points: 0 (100, 0), 1 and 2 the stem top, 3 (180, 70), 4
 // (500, 70), 5 (500, 0). Every value below is FreeType's too (`make check-oracle-autohint`).
 
@@ -280,6 +280,17 @@ TEST(Autofit, BothAxesKeepABarsHeightOnlyUnderAStemTopWithinTenAndAHalfStandardW
   EXPECT_EQ(near.points[3].second, 105);
   EXPECT_EQ(edge.points[3].second, 105);
   EXPECT_EQ(far.points[3].second, 90);
+}
+
+// A u whose left stem top lands on the bowl's bottom as a serif, while the right stem (a contour of its own, U+0253)
+// links the same top edge down to its own bottom: the bowl keeps its height (105/64 at 24 px; snapped it would be 90).
+TEST(Autofit, BothAxesKeepABowlsHeightUnderASerifWhoseEdgeAlsoLinksElsewhere) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted u = hinted(font.face, glyph_of(font.face, 0x253), 24, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(u.points.size(), 10u);
+  EXPECT_EQ(u.points[3].second, 105);
+  EXPECT_EQ(u.points[4].second, 105);
 }
 
 // From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard

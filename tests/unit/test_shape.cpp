@@ -7210,6 +7210,26 @@ TEST(ShapeSynthesis, AHorizontalCompositionFitsOneEmWithTheFacesWidthVariantsOrC
   EXPECT_EQ(variants.glyphs[2].glyph, 13u);
   EXPECT_EQ(variants.combine_scale, 10922);
   gfnt_shaped_run_free(&variants);
+  // A mark after the last base keeps its zero advance: the rounding excess comes off a glyph with room for it.
+  GFNT_ShapedRun marked{};
+  {
+    Font f(caps_font());
+    ASSERT_EQ(f.result, GFNT_OK);
+    GFNT_ShapeOptions o{};
+    o.script = GFNT_TAG('l', 'a', 't', 'n');
+    o.combine_upright = true;
+    std::vector<uint32_t> text = {'A', 'B', 'C', 'D', 'E', 'F', 'G', 0x301};  // 3500 compressed: seven of 143 is 1001, one over
+    ASSERT_EQ(gfnt_face_shape(f.face, text.data(), text.size(), &o, nullptr, &marked, nullptr), GFNT_OK);
+  }
+  ASSERT_EQ(marked.count, 8u);
+  EXPECT_EQ(marked.glyphs[7].x_advance, 0) << "the mark";
+  int32_t marked_width = 0;
+  for (size_t i = 0; i < marked.count; ++i) {
+    EXPECT_GE(marked.glyphs[i].x_advance, 0) << i;
+    marked_width += marked.glyphs[i].x_advance;
+  }
+  EXPECT_LE(marked_width, 1000);
+  gfnt_shaped_run_free(&marked);
   // A face whose twid covers only A and B: not every character has the variant, so none is used.
   GFNT_ShapedRun partial{};
   combine(caps_font({{"twid", {0}}}, {{1, 0, single_delta({1, 2}, 10)}}), "ABC", &partial);

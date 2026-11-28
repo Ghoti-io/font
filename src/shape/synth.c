@@ -745,8 +745,17 @@ GFNT_Result gfnt_shape_combine(const GFNT_Face * face,
         run.glyphs[i].x_offset = scaled(run.glyphs[i].x_offset, scale);
       }
       // Rounding each advance can leave the sum a unit or two over: the last takes it.
+      // From the last glyph that has that much advance to give: a mark after the last base has none, and must not go negative.
       if (run.count && run_width(&run) > upem) {
-        run.glyphs[run.count - 1].x_advance -= (int32_t)(run_width(&run) - upem);
+        const int32_t excess = (int32_t)(run_width(&run) - upem);
+        size_t g = run.count;
+
+        while (g > 0 && run.glyphs[g - 1].x_advance < excess) {
+          g--;
+        }
+        if (g > 0) {
+          run.glyphs[g - 1].x_advance -= excess;
+        }
       }
       run.combine_scale = scale;
     }

@@ -116,7 +116,7 @@ def main(argv):
                     g = faces[os.path.basename(path)]["glyphs"][ch]
                     json.dump({"font": os.path.basename(path), "ppem": ppem, "ch": ch, "upem": faces[os.path.basename(path)]["upem"],
                                "pts": g["pts"], "ends": g["ends"], "ours": [list(p[:2]) for p in a[1]],
-                               "theirs": [list(p[:2]) for p in b[1]]}, records)
+                               "theirs": [list(p[:2]) for p in b[1]], "advance": [a[0], b[0]]}, records)
                     records.write("\n")
                 glyphs_total += 1
                 points_total += len(a[1])

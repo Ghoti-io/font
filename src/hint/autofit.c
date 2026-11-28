@@ -111,7 +111,9 @@ struct GFNT_Autofit {
   AfScript scripts[AF_SCRIPTS];
   uint8_t * script_of;  ///< The script of each glyph; absent for a face with no cmap letters of another script.
   uint32_t glyph_count;
-  uint8_t * nonbase;    ///< 1 for a glyph FreeType does not fit to the blue zones (a mark or an accent); absent when none.
+  /** Per glyph: AF_NONBASE for one FreeType does not fit to the blue zones (a mark or an accent), AF_ADJUST_UP and
+   *  AF_ADJUST_DOWN for a letter whose mark is kept a pixel clear of it (af_adjust_marks); absent when none. */
+  uint8_t * nonbase;
 };
 
 /** The letters each zone is named for, per script, and the letter the standard stem width comes from. */
@@ -1036,7 +1038,44 @@ static const uint32_t af_nonbase_ranges[][2] = {
   {0x1DC0, 0x1DFF}, {0x20D0, 0x20FF}, {0xFE20, 0xFE2F},
 };
 
-/** Which glyphs of the face are marks, through its cmap. */
+#define AF_NONBASE 1u
+#define AF_ADJUST_UP 2u
+#define AF_ADJUST_DOWN 4u
+
+/*
+ * The letters whose mark FreeType keeps at least a pixel clear of the rest of the glyph: above for these (a dot, an
+ * accent, a ring), below for the next table (a comma, a dot, a line, a ring below). Measured, not taken from FreeType:
+ * one i-shaped glyph, its dot a separate contour that the fitting puts under a pixel above its stem, placed at each
+ * code point of Basic Latin, Latin-1, Latin Extended-A and -B, Latin Extended Additional, -C and -D in turn
+ * (`autohint_probe.py` with code points of its own, FreeType 2.14.3); these are the code points where FreeType moves
+ * the dot up to a pixel above the stem, and, with a contour under a pixel below the baseline instead, down. The
+ * letters with a tilde are adjusted another way, not yet reproduced.
+ */
+static const uint32_t af_adjust_up_ranges[][2] = {
+  {0x0069, 0x006A}, {0x00A1, 0x00A1}, {0x00BF, 0x00C2}, {0x00C4, 0x00C5}, {0x00C8, 0x00CF}, {0x00D2, 0x00D4},
+  {0x00D6, 0x00D6}, {0x00D9, 0x00DD}, {0x00E0, 0x00E2}, {0x00E4, 0x00E5}, {0x00E8, 0x00EF}, {0x00F2, 0x00F4},
+  {0x00F6, 0x00F6}, {0x00F9, 0x00FD}, {0x00FF, 0x0103}, {0x0106, 0x010E}, {0x0112, 0x0117}, {0x011A, 0x0121},
+  {0x0123, 0x0125}, {0x012A, 0x012D}, {0x012F, 0x0130}, {0x0133, 0x0135}, {0x0139, 0x013A}, {0x0143, 0x0144},
+  {0x0147, 0x0148}, {0x014C, 0x0151}, {0x0154, 0x0155}, {0x0158, 0x015D}, {0x0160, 0x0161}, {0x0164, 0x0164},
+  {0x016A, 0x0171}, {0x0174, 0x017E}, {0x01C4, 0x01C4}, {0x01CC, 0x01D4}, {0x01E2, 0x01E3}, {0x01E6, 0x01E9},
+  {0x01EC, 0x01F0}, {0x01F4, 0x01F5}, {0x01F8, 0x01F9}, {0x01FC, 0x0217}, {0x021E, 0x021F}, {0x0226, 0x0227},
+  {0x022E, 0x022F}, {0x0232, 0x0233}, {0x0249, 0x0249}, {0x1E02, 0x1E03}, {0x1E08, 0x1E0B}, {0x1E1C, 0x1E23},
+  {0x1E26, 0x1E27}, {0x1E2D, 0x1E2D}, {0x1E30, 0x1E31}, {0x1E38, 0x1E39}, {0x1E3E, 0x1E41}, {0x1E44, 0x1E45},
+  {0x1E54, 0x1E59}, {0x1E5C, 0x1E5D}, {0x1E60, 0x1E61}, {0x1E64, 0x1E6B}, {0x1E80, 0x1E87}, {0x1E8A, 0x1E91},
+  {0x1E97, 0x1E9B}, {0x1EA2, 0x1EA3}, {0x1EAC, 0x1EAD}, {0x1EB6, 0x1EB7}, {0x1EBA, 0x1EBB}, {0x1EC6, 0x1EC9},
+  {0x1ECB, 0x1ECB}, {0x1ECE, 0x1ECF}, {0x1ED8, 0x1EDF}, {0x1EE6, 0x1EED}, {0x1EF2, 0x1EF3}, {0x1EF6, 0x1EF7},
+  {0x2C7C, 0x2C7C},
+};
+
+static const uint32_t af_adjust_down_ranges[][2] = {
+  {0x0122, 0x0122}, {0x0136, 0x0137}, {0x013B, 0x013C}, {0x0145, 0x0146}, {0x0156, 0x0157}, {0x0218, 0x021B},
+  {0x1E00, 0x1E01}, {0x1E04, 0x1E07}, {0x1E0C, 0x1E13}, {0x1E18, 0x1E1B}, {0x1E24, 0x1E25}, {0x1E2A, 0x1E2C},
+  {0x1E32, 0x1E37}, {0x1E3A, 0x1E3D}, {0x1E42, 0x1E43}, {0x1E46, 0x1E4B}, {0x1E5A, 0x1E5B}, {0x1E5E, 0x1E5F},
+  {0x1E62, 0x1E63}, {0x1E6C, 0x1E77}, {0x1E7E, 0x1E7F}, {0x1E88, 0x1E89}, {0x1E92, 0x1E96}, {0x1EA0, 0x1EA1},
+  {0x1EB8, 0x1EB9}, {0x1ECA, 0x1ECA}, {0x1ECC, 0x1ECD}, {0x1EE2, 0x1EE5}, {0x1EF0, 0x1EF1}, {0x1EF4, 0x1EF5},
+};
+
+/** Which glyphs of the face are marks, and which letters keep their marks clear, through its cmap. */
 static GFNT_Result af_nonbase_map(const GFNT_Face * face, GFNT_Autofit * af) {
   size_t count = 0;
   const GFNT_Allocator * a = face->allocator;
@@ -1054,7 +1093,22 @@ static GFNT_Result af_nonbase_map(const GFNT_Face * face, GFNT_Autofit * af) {
       uint32_t glyph = 0;
 
       if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
-        af->nonbase[glyph] = 1;
+        af->nonbase[glyph] |= AF_NONBASE;
+      }
+    }
+  }
+  for (int t = 0; t < 2; ++t) {
+    const uint32_t (*ranges)[2] = t == 0 ? af_adjust_up_ranges : af_adjust_down_ranges;
+    size_t n = t == 0 ? sizeof af_adjust_up_ranges / sizeof af_adjust_up_ranges[0]
+                      : sizeof af_adjust_down_ranges / sizeof af_adjust_down_ranges[0];
+
+    for (size_t r = 0; r < n; ++r) {
+      for (uint32_t cp = ranges[r][0]; cp <= ranges[r][1]; ++cp) {
+        uint32_t glyph = 0;
+
+        if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
+          af->nonbase[glyph] |= t == 0 ? AF_ADJUST_UP : AF_ADJUST_DOWN;
+        }
       }
     }
   }
@@ -1665,6 +1719,109 @@ static void af_fit_points(AfGlyph * g, const AfScript * script) {
   }
 }
 
+/** The lowest and highest original y of contour @p c. */
+static void af_contour_extent(const AfGlyph * g, size_t c, int64_t * lo, int64_t * hi) {
+  *lo = INT64_MAX;
+  *hi = INT64_MIN;
+  for (size_t i = g->first[c]; i < g->first[c] + g->count[c]; ++i) {
+    *lo = g->y[i] < *lo ? g->y[i] : *lo;
+    *hi = g->y[i] > *hi ? g->y[i] : *hi;
+  }
+}
+
+/**
+ * A letter's mark kept a pixel clear of the rest (AF_ADJUST_UP, AF_ADJUST_DOWN): the contours wholly above every other
+ * one (the dot of an i, both dots of an a with dieresis) are moved up, after the fitting, until their lowest point is
+ * at least a pixel above the highest of the rest, and for a mark below the contours wholly below, down. FreeType's dot
+ * of DejaVu Sans i lands at 384, 448 and 512 at 9, 11 and 12 px, a pixel above the stem each time, and is left where
+ * the fitting put it from 13 px, where it is clear already.
+ */
+static void af_adjust_marks(AfGlyph * g, unsigned adjust) {
+  // A glyph of more contours than this keeps its marks where the fitting put them.
+  enum { AF_MARK_CONTOURS = 64 };
+  bool in_mark[AF_MARK_CONTOURS];
+  size_t nc = g->contours;
+
+  if (nc < 2 || nc > AF_MARK_CONTOURS) {
+    return;
+  }
+  for (int down = 0; down < 2; ++down) {
+    int64_t mark_edge = down ? INT64_MIN : INT64_MAX;
+    int64_t rest_edge = down ? INT64_MAX : INT64_MIN;
+    bool any_mark = false;
+    bool any_rest = false;
+
+    if (!(adjust & (down ? AF_ADJUST_DOWN : AF_ADJUST_UP))) {
+      continue;
+    }
+    for (size_t c = 0; c < nc; ++c) {
+      in_mark[c] = false;
+    }
+    // The mark grows from the outermost contour while the next outermost lies wholly beyond all that are left.
+    for (;;) {
+      size_t best = nc;
+      int64_t best_key = 0;
+      int64_t rest = down ? INT64_MAX : INT64_MIN;
+      bool others = false;
+
+      for (size_t c = 0; c < nc; ++c) {
+        int64_t lo;
+        int64_t hi;
+
+        if (in_mark[c]) {
+          continue;
+        }
+        af_contour_extent(g, c, &lo, &hi);
+        if (best == nc || (down ? hi < best_key : lo > best_key)) {
+          best = c;
+          best_key = down ? hi : lo;
+        }
+      }
+      if (best == nc) {
+        break;
+      }
+      for (size_t c = 0; c < nc; ++c) {
+        int64_t lo;
+        int64_t hi;
+
+        if (in_mark[c] || c == best) {
+          continue;
+        }
+        af_contour_extent(g, c, &lo, &hi);
+        rest = down ? (lo < rest ? lo : rest) : (hi > rest ? hi : rest);
+        others = true;
+      }
+      if (!others || (down ? best_key >= rest : best_key <= rest)) {
+        break;
+      }
+      in_mark[best] = true;
+    }
+    for (size_t c = 0; c < nc; ++c) {
+      for (size_t i = g->first[c]; i < g->first[c] + g->count[c]; ++i) {
+        int64_t y = g->out_y[i];
+
+        if (in_mark[c]) {
+          mark_edge = down ? (y > mark_edge ? y : mark_edge) : (y < mark_edge ? y : mark_edge);
+          any_mark = true;
+        }
+        else {
+          rest_edge = down ? (y < rest_edge ? y : rest_edge) : (y > rest_edge ? y : rest_edge);
+          any_rest = true;
+        }
+      }
+    }
+    if (any_mark && any_rest && (down ? rest_edge - mark_edge : mark_edge - rest_edge) < 64) {
+      int64_t shift = down ? rest_edge - 64 - mark_edge : rest_edge + 64 - mark_edge;
+
+      for (size_t c = 0; c < nc; ++c) {
+        for (size_t i = g->first[c]; in_mark[c] && i < g->first[c] + g->count[c]; ++i) {
+          g->out_y[i] += shift;
+        }
+      }
+    }
+  }
+}
+
 GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofit * af, uint32_t glyph,
     const GFNT_Allocator * allocator, GFNT_Outline ** out_outline, GFNT_HintStatus * out_status,
     int32_t * out_advance, GFNT_Error * error) {
@@ -1680,6 +1837,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   int64_t xshift = 0;
   int64_t * light_y = NULL;
   bool nonbase;
+  unsigned adjust;
 
   gfnt_error_clear(error);
   if (!face || !af || !out_outline || !out_status) {
@@ -1704,12 +1862,14 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   af_segments(&g, af->upem);
   script = af_script_of(af, glyph);
   af_link_segments(&g, af->upem, script->stdw);
-  nonbase = af->nonbase && glyph < af->glyph_count && af->nonbase[glyph];
+  nonbase = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NONBASE);
+  adjust = af->nonbase && glyph < af->glyph_count ? af->nonbase[glyph] & (AF_ADJUST_UP | AF_ADJUST_DOWN) : 0;
   af_edges(&g, script->yscale, script->stdw);
   if (af->xy) {
     // The light target's y, kept for the x segments' lengths, then the snapped one.
     af_fit_edges(&g, af, script, nonbase, false, af_mulfix(script->stdw, script->yscale), false);
     af_fit_points(&g, script);
+    af_adjust_marks(&g, adjust);
     light_y = face->allocator->calloc_fn(face->allocator->ctx, g.n ? g.n : 1u, sizeof *light_y);
     if (!light_y) {
       af_glyph_free(face->allocator, &g);
@@ -1722,6 +1882,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   }
   af_fit_edges(&g, af, script, nonbase, af->xy, af_mulfix(script->stdw, script->yscale), false);
   af_fit_points(&g, script);
+  af_adjust_marks(&g, adjust);
   if (af->xy) {
     // x is fitted by the same code on the outline turned a quarter: no blue zones, the uncorrected scale and the
     // vertical standard width.

@@ -28,11 +28,13 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRATCH = os.path.join(ROOT, "build", "scratch", "probe")
 
 
-def build(glyphs, upem=1000, name="probe", overshoot=12, script="latin", heights=None, o_stem=None, rings=None, letters=None):
+def build(glyphs, upem=1000, name="probe", overshoot=12, script="latin", heights=None, o_stem=None, rings=None, letters=None,
+          codepoints=None):
     os.makedirs(SCRATCH, exist_ok=True)
     spec = os.path.join(SCRATCH, name + ".json")
     out = os.path.join(SCRATCH, name + ".ttf")
     json.dump({"upem": upem, "overshoot": overshoot, "script": script, "heights": heights or {}, "o_stem": o_stem, "rings": rings or {}, "letters": letters or {},
+               "codepoints": codepoints or [],
                "glyphs": [{"contours": g} for g in glyphs]}, open(spec, "w"))
     command = oracle_env.command("fonttools", ["python3", os.path.join(HERE, "autohint_probe_font.py"), spec, out],
                                  scratch=SCRATCH)

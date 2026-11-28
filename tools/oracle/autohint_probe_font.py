@@ -9,7 +9,7 @@
     autohint_probe_font.py <spec.json> <out.ttf>
 
 The spec is {"upem": 1000, "glyphs": [{"contours": [[[x, y, on], ...], ...]}, ...]}. Glyph n (from 0) is
-mapped to the nth code point of CODEPOINTS: Latin letters with no accent, because a hinter may treat an accented
+mapped to the nth code point of CODEPOINTS (or of the spec's "codepoints"): Latin letters with no accent, because a hinter may treat an accented
 letter's top edge on its own and a shape under test must meet the plain rules. Unless the spec says "base": false the
 font also has the plain letters A-Z and a-z as boxes, which a hinter reads its zones and standard width from; without
 them it leaves the glyphs unhinted. There are no instructions. Run inside the fontTools image.
@@ -143,6 +143,10 @@ def main():
     n = len(spec["glyphs"])
     greek = spec.get("script") == "greek"
     codepoints = GREEK_CODEPOINTS if greek else CODEPOINTS
+    # "codepoints" maps the glyphs to code points of the caller's choosing instead (for rules FreeType keys to a
+    # character, not to a shape); a base letter at one of them is left out of the face.
+    if spec.get("codepoints"):
+        codepoints = spec["codepoints"]
     letters = greek_letters if greek else base_letters
     names = [".notdef"] + ["g%d" % i for i in range(n)]
     assert n <= len(codepoints), "at most %d glyphs per font" % len(codepoints)
@@ -154,7 +158,7 @@ def main():
     base_set = letters(upem, spec.get("overshoot", 12), spec.get("heights"), **extra) if base else []
     # "letters" replaces base letters by code point: {"o": contours}, for the letters a hinter measures a face by.
     replace = {ord(k): v for k, v in spec.get("letters", {}).items()}
-    base_set = [(cp, replace.get(cp, contours)) for cp, contours in base_set]
+    base_set = [(cp, replace.get(cp, contours)) for cp, contours in base_set if cp not in cmap]
     if base:
         for cp, contours in base_set:
             name = "u%04X" % cp

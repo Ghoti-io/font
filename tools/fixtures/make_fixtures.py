@@ -3826,7 +3826,9 @@ def build_latin_serifs(out):
     (stem 100..180, bar from the baseline) mapped from U+0250: bar 70 under a stem top at 600, bar 70 under a top at
     633 and bar 70 under a top at 634; and at U+0253 a u of two contours whose left stem top lands on the
     bowl's bottom as a serif while the right stem, a box of its own, links the same edges. U+0254 and U+0255 are a V whose
-    vertex follows a control point 8 units away (near, so the vertex is weak) or 24 (not near). The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    vertex follows a control point 8 units away (near, so the vertex is weak) or 24 (not near). U+0256 and
+    U+00EC are one i, its dot 80 units above the stem: FreeType keeps the mark of U+00EC (i with grave) a pixel clear of
+    the stem, and leaves U+0256's where the fitting puts it. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3836,6 +3838,8 @@ def build_latin_serifs(out):
                  [(410, 0), (410, 500), (500, 500), (500, 0)]]),
         (0x254, [(0, 500), (100, 500), (248, 126, 0), (250, 120), (400, 500), (500, 500), (300, 0), (200, 0)]),
         (0x255, [(0, 500), (100, 500), (244, 138, 0), (250, 120), (400, 500), (500, 500), (300, 0), (200, 0)]),
+        (0x256, [[(100, 0), (100, 500), (180, 500), (180, 0)], [(100, 580), (100, 760), (180, 760), (180, 580)]]),
+        (0xEC, [[(100, 0), (100, 500), (180, 500), (180, 0)], [(100, 580), (100, 760), (180, 760), (180, 580)]]),
     ])
 
 
@@ -5693,7 +5697,8 @@ FIXTURES = {
         "glyf: the Latin boxes with an o of a 60-unit stroke and three L shapes whose stem tops are 600, 633 and 634 "
         "units above the bar, and a u whose bowl keeps its height under a serif its edge also links past, for the automatic "
         "hinter's serifs: a top lands on the bar within 169/16 standard widths; and two Vs whose vertex follows a control point "
-        "8 or 24 units away, for which points are near"),
+        "8 or 24 units away, for which points are near; and one i at U+0256 and U+00EC, whose mark only the second keeps a "
+        "pixel clear"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

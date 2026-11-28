@@ -309,6 +309,23 @@ TEST(Autofit, APointNearTheOneBeforeItIsInterpolatedAlongItsContour) {
   }
 }
 
+// A letter whose mark FreeType keeps a pixel clear of the rest: one i, its dot 80 units above its stem, at U+00EC (i
+// with grave) and at U+0256 (not such a letter). At 9 px the fitting leaves the dot's bottom at 335, 15/64 above the
+// stem's top at 320; U+00EC's dot is moved up to 384, a pixel above it, and U+0256's stays. FreeType agrees on both.
+TEST(Autofit, ALettersMarkIsKeptAPixelClearOfTheRestOfIt) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted marked = hinted(font.face, glyph_of(font.face, 0xEC), 9, mode);
+    Hinted plain = hinted(font.face, glyph_of(font.face, 0x256), 9, mode);
+    ASSERT_EQ(marked.points.size(), 8u);
+    ASSERT_EQ(plain.points.size(), 8u);
+    EXPECT_EQ(marked.points[1].second, 320) << mode;
+    EXPECT_EQ(marked.points[4].second, 384) << mode;
+    EXPECT_EQ(plain.points[4].second, 335) << mode;
+  }
+}
+
 // From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard
 // width's 187, not to 192.
 TEST(Autofit, BothAxesSnapAKeptBarFromThreePixels) {

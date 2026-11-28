@@ -109,6 +109,36 @@ typedef struct GFNT_ShapeFeature {
   size_t end;      ///< One past the last, or ::GFNT_SHAPE_END.
 } GFNT_ShapeFeature;
 
+/**
+ * @brief Which capitals a run asks for: CSS Fonts 4, 6.5, `font-variant-caps`.
+ *
+ * Each value turns on the features CSS names for it. Where the face lacks one,
+ * the shaper falls back as that section says: petite capitals to small ones,
+ * unicase to small capitals of the uppercase letters only, titling capitals to
+ * nothing, and small capitals to *synthetic* ones (see ::GFNT_ShapeOptions).
+ */
+typedef enum GFNT_ShapeCaps {
+  GFNT_CAPS_NORMAL = 0,     ///< No capitals feature.
+  GFNT_CAPS_SMALL,          ///< `small-caps`: `smcp`.
+  GFNT_CAPS_ALL_SMALL,      ///< `all-small-caps`: `c2sc` and `smcp`.
+  GFNT_CAPS_PETITE,         ///< `petite-caps`: `pcap`.
+  GFNT_CAPS_ALL_PETITE,     ///< `all-petite-caps`: `c2pc` and `pcap`.
+  GFNT_CAPS_UNICASE,        ///< `unicase`: `unic`.
+  GFNT_CAPS_TITLING         ///< `titling-caps`: `titl`.
+} GFNT_ShapeCaps;
+
+/** @brief Which position a run asks for: CSS Fonts 4, 6.4, `font-variant-position`. */
+typedef enum GFNT_ShapePosition {
+  GFNT_POSITION_NORMAL = 0, ///< No position feature.
+  GFNT_POSITION_SUB,        ///< `sub`: `subs`.
+  GFNT_POSITION_SUPER       ///< `super`: `sups`.
+} GFNT_ShapePosition;
+
+/** @brief ::GFNT_ShapeOptions::forbid_synthesis: no synthetic small capitals (CSS `font-synthesis-small-caps: none`). */
+#define GFNT_SYNTHESIS_NO_SMALL_CAPS 1u
+/** @brief ::GFNT_ShapeOptions::forbid_synthesis: no synthetic sub- and superscripts (CSS `font-synthesis-position: none`). */
+#define GFNT_SYNTHESIS_NO_POSITION 2u
+
 /** @brief What a run is shaped as. A zeroed one is valid. */
 typedef struct GFNT_ShapeOptions {
   GFNT_Tag script;    ///< The OpenType script tag ('latn'), or 0 for the default.
@@ -119,6 +149,32 @@ typedef struct GFNT_ShapeOptions {
   const GFNT_Variation * variation;   ///< The location in the design space, or NULL.
   float point_size;                   ///< The size in points, or 0 for none: Apple's `trak` tracks by it.
   uint32_t ppem;                      ///< The size in pixels per em, or 0 for none: a hinting `Device` table is read for it.
+  /**
+   * The capitals asked for. A face that lacks small capitals (no `smcp`, or for
+   * the uppercase letters of `all-small-caps` no `c2sc`, in the feature list of
+   * the run's script) gets synthetic ones, unless @p forbid_synthesis says
+   * otherwise: the letters that would have been small capitals are mapped to
+   * uppercase with the full case mappings of the language's tailoring (the
+   * ones `text-transform` uses), shaped on their own and drawn smaller. Caseless
+   * characters are never synthesized. A feature the caller turns off in
+   * @p features is off, and a face that has it then shows no small capitals at
+   * all (CSS Fonts 4, 6.5's example).
+   */
+  GFNT_ShapeCaps caps;
+  /**
+   * The position asked for. When the face has no `sups` (or `subs`) glyph for
+   * some visible character of the run, the whole run is synthesized, unless
+   * @p forbid_synthesis says otherwise: the default glyphs, drawn smaller and
+   * moved up (or down) from the baseline (CSS Fonts 4, 6.4).
+   */
+  GFNT_ShapePosition position;
+  unsigned forbid_synthesis;          ///< GFNT_SYNTHESIS_NO_SMALL_CAPS and GFNT_SYNTHESIS_NO_POSITION, or 0.
+  /**
+   * The font size in CSS pixels, in 26.6, which the scale of a synthetic sub-
+   * or superscript depends on (smaller text is reduced less), or 0 to use
+   * @p ppem; with both 0, the scale of large text.
+   */
+  GFNT_F26Dot6 font_size_px;
 } GFNT_ShapeOptions;
 
 /**
@@ -134,7 +190,20 @@ typedef struct GFNT_ShapedGlyph {
   int32_t y_advance;  ///< How far the pen moves vertically after this glyph.
   int32_t x_offset;   ///< Horizontal displacement of the drawn glyph from the pen.
   int32_t y_offset;   ///< Vertical displacement of the drawn glyph from the pen.
+  /**
+   * GFNT_SYNTHETIC_SMALL_CAP and GFNT_SYNTHETIC_POSITION, or 0: the glyph is a
+   * synthetic form, to be drawn at the run's ::GFNT_ShapedRun::small_caps_scale
+   * or ::GFNT_ShapedRun::position_scale (both, when both are set) of the size.
+   * Its advance and offsets are already scaled, and a synthetic sub- or
+   * superscript's offset already holds its shift.
+   */
+  uint8_t synthetic;
 } GFNT_ShapedGlyph;
+
+/** @brief ::GFNT_ShapedGlyph::synthetic: a synthetic small capital. */
+#define GFNT_SYNTHETIC_SMALL_CAP 1u
+/** @brief ::GFNT_ShapedGlyph::synthetic: a synthetic sub- or superscript. */
+#define GFNT_SYNTHETIC_POSITION 2u
 
 /**
  * @brief The result of shaping a run. Free with ::gfnt_shaped_run_free().
@@ -151,6 +220,8 @@ typedef struct GFNT_ShapedRun {
   GFNT_Tag language;  ///< The language system, or 0 for the script's default.
   size_t gsub_lookups; ///< How many `GSUB` lookups ran.
   size_t gpos_lookups; ///< How many `GPOS` lookups ran.
+  GFNT_F2Dot14 small_caps_scale; ///< The scale of the run's synthetic small capitals, or 0 when it has none.
+  GFNT_F2Dot14 position_scale;   ///< The scale of its synthetic sub- or superscripts, or 0 when it has none.
 } GFNT_ShapedRun;
 
 /**

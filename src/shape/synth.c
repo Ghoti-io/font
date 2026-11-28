@@ -1,0 +1,611 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Font.
+ *
+ * Ghoti.io Font is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * Ghoti.io Font is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public
+ * License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file
+ *
+ * Capitals and positions, and their synthetic forms (CSS Fonts 4, 6.4
+ * `font-variant-position` and 6.5 `font-variant-caps`; `font-synthesis-small-caps`
+ * and `font-synthesis-position`, in the same module, say when synthesis is allowed).
+ *
+ * Small capitals. Each kind of letter a value turns into small capitals (the
+ * lowercase letters, and for `all-*` the uppercase ones) takes the face's feature
+ * for it when the feature list of the run's script has it ("The availability of
+ * these glyphs is based on whether a given feature is defined or not in the
+ * feature list of the font"), the fallback the section gives when it does not
+ * (petite capitals to small ones, unicase to small capitals of the uppercase
+ * letters), and otherwise synthetic small capitals: the letter mapped to
+ * uppercase with the full case mappings `text-transform` uses (the language's
+ * tailoring from the run's OpenType language), shaped as a stretch of its own
+ * and drawn at a smaller size. A caseless character is never synthesized, and a
+ * mark stays with the letter before it. The size is the face's x-height over its
+ * cap height ("reduced to the size of lowercase letters"), or 0.7 where `OS/2`
+ * does not give them. (Measured on a face with neither feature: Firefox draws
+ * 0.8 of the size and Chromium 0.7, whatever the face; the section fixes no
+ * number.)
+ *
+ * Positions. "if a variant glyph is not available for all the characters in the
+ * run, simulated glyphs should be synthesized for all characters": the run is
+ * shaped with and without `sups` (or `subs`), and a visible character whose
+ * glyphs the feature leaves as they were has no variant. Then every glyph of the
+ * run is drawn smaller and moved up by 0.34 em (or down by 0.20 em). The section
+ * says how much smaller is for the user agent, "Because font-size: smaller is
+ * often used ... the reduction can be much less" for small text: the scale is
+ * 0.82 of the size up to 20 CSS pixels, two thirds from 45, and in between on the
+ * line that joins them, which is what Firefox was measured to draw (Chromium
+ * synthesizes none).
+ */
+
+#include "synth.h"
+
+#include <ghoti.io/font/metrics.h>
+#include <ghoti.io/unicode/case.h>
+#include <ghoti.io/unicode/char.h>
+#include <string.h>
+#include "plan.h"
+
+/* What happens to one character. */
+enum {
+  SYNTH_KEEP = 0,   // as it is
+  SYNTH_SMALL = 1,  // a synthetic small capital
+  SYNTH_LOWER = 2   // lowercased, for the face's small capitals (unicase's fallback)
+};
+
+/* Whether the face has @p tag for the run's script and language. */
+static bool face_has(const GFNT_Face * face, const GFNT_ShapeOptions * options,
+    GFNT_Tag tag, const GFNT_Allocator * allocator) {
+  GFNT_ShapeOptions o = *options;
+  GFNT_ShapeFeature f = {tag, 1, 0, GFNT_SHAPE_END};
+  GFNT_Plan plan;
+  const GFNT_PlanFeature * pf;
+  bool found;
+
+  o.caps = GFNT_CAPS_NORMAL;
+  o.position = GFNT_POSITION_NORMAL;
+  o.features = &f;
+  o.feature_count = 1;
+  if (gfnt_plan_build(face, &o, 1, &plan, allocator, NULL) != GFNT_OK) {
+    return false;
+  }
+  pf = gfnt_plan_find(&plan, tag);
+  found = pf && pf->found;
+  gfnt_plan_free(&plan);
+  return found;
+}
+
+/* Scales are 2.14 fixed point, as the library's other fractions of a size are: 1.0 is 16384. */
+#define ONE 16384
+
+GFNT_F2Dot14 gfnt_synthetic_small_caps_scale(const GFNT_Face * face) {
+  const GFNT_Os2 * os2 = NULL;
+
+  if (gfnt_face_os2(face, &os2, NULL) == GFNT_OK && os2 && os2->version >= 2
+      && os2->x_height > 0 && os2->cap_height > 0
+      && os2->x_height <= os2->cap_height) {
+    return (GFNT_F2Dot14)(((int32_t)os2->x_height * ONE
+                              + os2->cap_height / 2)
+        / os2->cap_height);
+  }
+  return 11469;  // 0.7
+}
+
+GFNT_F2Dot14 gfnt_synthetic_position_scale(GFNT_F26Dot6 px) {
+  const int32_t small = 13435;  // 0.82
+  const int32_t large = 10923;  // two thirds
+  const int32_t from = 20 * 64, to = 45 * 64;
+
+  if (px <= 0) {
+    return (GFNT_F2Dot14)large;
+  }
+  if (px <= from) {
+    return (GFNT_F2Dot14)small;
+  }
+  if (px >= to) {
+    return (GFNT_F2Dot14)large;
+  }
+  return (GFNT_F2Dot14)(small
+      - ((small - large) * (int32_t)(px - from) + (to - from) / 2)
+          / (to - from));
+}
+
+static GUNI_CaseTailoring tailoring_of(GFNT_Tag language) {
+  if (language == GFNT_TAG('T', 'R', 'K', ' ')
+      || language == GFNT_TAG('A', 'Z', 'E', ' ')) {
+    return GUNI_LANG_TURKIC;
+  }
+  if (language == GFNT_TAG('L', 'T', 'H', ' ')) {
+    return GUNI_LANG_LITHUANIAN;
+  }
+  return GUNI_LANG_NONE;
+}
+
+static bool is_mark(uint32_t cp) {
+  GUNI_GeneralCategory gc = guni_general_category(cp);
+
+  return gc == GUNI_GC_MN || gc == GUNI_GC_MC || gc == GUNI_GC_ME;
+}
+
+/* A character that has no glyph of its own to be a variant of. */
+static bool invisible(uint32_t cp) {
+  GUNI_GeneralCategory gc = guni_general_category(cp);
+
+  return guni_has_property(cp, GUNI_PROP_WHITE_SPACE)
+      || guni_has_property(cp, GUNI_PROP_DEFAULT_IGNORABLE_CODE_POINT)
+      || gc == GUNI_GC_CC || gc == GUNI_GC_CF;
+}
+
+/* v times a 2.14 scale, rounded half away from zero. */
+static int32_t scaled(int32_t v, GFNT_F2Dot14 s) {
+  int64_t p = (int64_t)v * s;
+
+  return (int32_t)(p >= 0 ? (p + ONE / 2) / ONE : -((-p + ONE / 2) / ONE));
+}
+
+/* Whether every visible character of the text has a glyph the feature changed:
+ * the run shaped without (@p plain) and with (@p varied) it, clusters compared. */
+static bool every_visible_varies(const uint32_t * codepoints, size_t count,
+    const GFNT_ShapedRun * plain, const GFNT_ShapedRun * varied) {
+  size_t i;
+
+  for (i = 0; i < count; i++) {
+    size_t a, b, na = 0, nb = 0;
+    bool same = true;
+
+    if (invisible(codepoints[i]) || is_mark(codepoints[i])) {
+      continue;
+    }
+    // The glyphs of cluster i in each, in order; a cluster that merged into
+    // an earlier one (a ligature) is that cluster's business.
+    for (a = 0; a < plain->count; a++) {
+      na += plain->glyphs[a].cluster == i;
+    }
+    for (b = 0; b < varied->count; b++) {
+      nb += varied->glyphs[b].cluster == i;
+    }
+    if (na == 0 && nb == 0) {
+      continue;
+    }
+    if (na != nb) {
+      continue;  // the feature rewrote the cluster
+    }
+    for (a = 0, b = 0; a < plain->count && b < varied->count;) {
+      if (plain->glyphs[a].cluster != i) {
+        a++;
+        continue;
+      }
+      if (varied->glyphs[b].cluster != i) {
+        b++;
+        continue;
+      }
+      same = same && plain->glyphs[a].glyph == varied->glyphs[b].glyph;
+      a++;
+      b++;
+    }
+    if (same) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/* The features of @p options over the stretch [from, to) of the mapped text, as ranges of that stretch. @p orig gives
+ * each mapped character's index in the caller's text, @p extra the features this file adds, which come first so that
+ * the caller's own can turn them off. */
+static GFNT_ShapeFeature * stretch_features(const GFNT_ShapeOptions * options,
+    const GFNT_ShapeFeature * extra, size_t extra_count, const size_t * orig,
+    size_t from, size_t to, size_t * out_count,
+    const GFNT_Allocator * allocator) {
+  size_t n = extra_count + options->feature_count, k = 0, i;
+  GFNT_ShapeFeature * out;
+
+  *out_count = 0;
+  if (n == 0) {
+    return NULL;
+  }
+  out = allocator->calloc_fn(allocator->ctx, n, sizeof *out);
+  if (!out) {
+    return NULL;
+  }
+  for (i = 0; i < extra_count; i++) {
+    out[k++] = extra[i];
+  }
+  for (i = 0; i < options->feature_count; i++) {
+    const GFNT_ShapeFeature * f = &options->features[i];
+    size_t s = from, e = from;
+
+    while (s < to && orig[s] < f->start) {
+      s++;
+    }
+    e = s;
+    while (e < to && (f->end == GFNT_SHAPE_END || orig[e] < f->end)) {
+      e++;
+    }
+    if (s == e) {
+      continue;
+    }
+    out[k] = *f;
+    out[k].start = s - from;
+    out[k].end = e == to ? GFNT_SHAPE_END : e - from;
+    k++;
+  }
+  *out_count = k;
+  return out;
+}
+
+GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
+    const uint32_t * codepoints, size_t count,
+    const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
+    GFNT_ShapedRun * out_run, GFNT_Error * error) {
+  GFNT_ShapeOptions o;
+  GFNT_ShapeFeature extra[4];
+  size_t extra_count = 0;
+  uint8_t lower_action = SYNTH_KEEP, upper_action = SYNTH_KEEP;
+  bool position_synthetic = false;
+  GFNT_Tag position_tag = 0;
+  uint32_t * mapped = NULL;
+  size_t * orig = NULL;
+  uint8_t * small = NULL;
+  size_t mapped_count = 0;
+  GFNT_ShapedRun run;
+  GFNT_Result result = GFNT_OK;
+  bool rtl;
+  size_t i;
+
+  if (!face || !out_run || (count && !codepoints)) {
+    return GFNT_ERR_INVALID;
+  }
+  if (!allocator) {
+    allocator = gfnt_allocator_default();
+  }
+  memset(&run, 0, sizeof run);
+  run.allocator = allocator;
+  if (count == 0) {
+    gfnt_error_clear(error);
+    *out_run = run;
+    return GFNT_OK;
+  }
+  o = *options;
+  o.caps = GFNT_CAPS_NORMAL;
+  o.position = GFNT_POSITION_NORMAL;
+  if (!o.script) {
+    o.script = gfnt_shape_script_of(codepoints, count);
+  }
+  rtl = o.direction == GFNT_DIRECTION_RTL || o.direction == GFNT_DIRECTION_BTT;
+
+  // Capitals: the feature each kind of letter takes, or what stands in for it.
+  {
+    const bool may = !(options->forbid_synthesis & GFNT_SYNTHESIS_NO_SMALL_CAPS);
+    const GFNT_Tag smcp = GFNT_TAG('s', 'm', 'c', 'p');
+    const GFNT_Tag c2sc = GFNT_TAG('c', '2', 's', 'c');
+    const GFNT_Tag pcap = GFNT_TAG('p', 'c', 'a', 'p');
+    const GFNT_Tag c2pc = GFNT_TAG('c', '2', 'p', 'c');
+    const GFNT_Tag unic = GFNT_TAG('u', 'n', 'i', 'c');
+    const GFNT_Tag titl = GFNT_TAG('t', 'i', 't', 'l');
+    const uint8_t synth = may ? SYNTH_SMALL : SYNTH_KEEP;
+    GFNT_Tag lower_tag = 0, upper_tag = 0;
+
+    switch (options->caps) {
+    case GFNT_CAPS_SMALL:
+    case GFNT_CAPS_ALL_SMALL:
+    case GFNT_CAPS_PETITE:
+    case GFNT_CAPS_ALL_PETITE: {
+      const bool petite = options->caps == GFNT_CAPS_PETITE
+          || options->caps == GFNT_CAPS_ALL_PETITE;
+      const bool all = options->caps == GFNT_CAPS_ALL_SMALL
+          || options->caps == GFNT_CAPS_ALL_PETITE;
+
+      if (petite && face_has(face, &o, pcap, allocator)) {
+        lower_tag = pcap;
+      }
+      else if (face_has(face, &o, smcp, allocator)) {
+        lower_tag = smcp;
+      }
+      else {
+        lower_action = synth;
+      }
+      if (all) {
+        if (petite && face_has(face, &o, c2pc, allocator)) {
+          upper_tag = c2pc;
+        }
+        else if (face_has(face, &o, c2sc, allocator)) {
+          upper_tag = c2sc;
+        }
+        else {
+          upper_action = synth;
+        }
+      }
+      break;
+    }
+    case GFNT_CAPS_UNICASE:
+      if (face_has(face, &o, unic, allocator)) {
+        lower_tag = unic;
+      }
+      else if (face_has(face, &o, smcp, allocator)) {
+        // "as if small-caps was applied only to lowercased uppercase letters"
+        upper_action = SYNTH_LOWER;
+        lower_tag = smcp;
+      }
+      else {
+        upper_action = synth;
+      }
+      break;
+    case GFNT_CAPS_TITLING:
+      if (face_has(face, &o, titl, allocator)) {
+        lower_tag = titl;
+      }
+      break;
+    case GFNT_CAPS_NORMAL:
+    default:
+      break;
+    }
+    if (lower_tag) {
+      extra[extra_count++] = (GFNT_ShapeFeature){lower_tag, 1, 0, GFNT_SHAPE_END};
+    }
+    if (upper_tag) {
+      extra[extra_count++] = (GFNT_ShapeFeature){upper_tag, 1, 0, GFNT_SHAPE_END};
+    }
+  }
+
+  // Positions: the variant glyphs, if the face has one for every visible
+  // character, else (when allowed) the synthetic forms for all of them.
+  if (options->position != GFNT_POSITION_NORMAL) {
+    GFNT_ShapeFeature f;
+    GFNT_ShapeOptions p = o;
+    GFNT_ShapedRun plain, varied;
+    GFNT_ShapeFeature * both;
+
+    position_tag = options->position == GFNT_POSITION_SUPER
+        ? GFNT_TAG('s', 'u', 'p', 's') : GFNT_TAG('s', 'u', 'b', 's');
+    f = (GFNT_ShapeFeature){position_tag, 1, 0, GFNT_SHAPE_END};
+    if (!(options->forbid_synthesis & GFNT_SYNTHESIS_NO_POSITION)) {
+      memset(&plain, 0, sizeof plain);
+      memset(&varied, 0, sizeof varied);
+      result = gfnt_face_shape_core(face, codepoints, count, &o, allocator,
+          &plain, error);
+      if (result != GFNT_OK) {
+        return result;
+      }
+      both = allocator->calloc_fn(allocator->ctx, o.feature_count + 1,
+          sizeof *both);
+      if (!both) {
+        gfnt_shaped_run_free(&plain);
+        return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+            "no memory for the features of a run");
+      }
+      both[0] = f;
+      if (o.feature_count) {
+        memcpy(both + 1, o.features, o.feature_count * sizeof *both);
+      }
+      p.features = both;
+      p.feature_count = o.feature_count + 1;
+      result = gfnt_face_shape_core(face, codepoints, count, &p, allocator,
+          &varied, error);
+      allocator->free_fn(allocator->ctx, both);
+      if (result != GFNT_OK) {
+        gfnt_shaped_run_free(&plain);
+        return result;
+      }
+      position_synthetic = !every_visible_varies(codepoints, count, &plain,
+          &varied);
+      gfnt_shaped_run_free(&plain);
+      gfnt_shaped_run_free(&varied);
+    }
+    if (!position_synthetic) {
+      extra[extra_count++] = f;
+    }
+  }
+
+  // The text as the shaper sees it: each character, mapped where it is a
+  // synthetic small capital (or lowercased), with where it came from.
+  mapped = allocator->calloc_fn(allocator->ctx,
+      count * GUNI_CASE_MAX_EXPANSION, sizeof *mapped);
+  orig = allocator->calloc_fn(allocator->ctx,
+      count * GUNI_CASE_MAX_EXPANSION, sizeof *orig);
+  small = allocator->calloc_fn(allocator->ctx,
+      count * GUNI_CASE_MAX_EXPANSION, sizeof *small);
+  if (!mapped || !orig || !small) {
+    result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+        "no memory for the capitals of a run");
+    goto done;
+  }
+  {
+    const GUNI_CaseTailoring tailoring = tailoring_of(o.language);
+    uint8_t last = SYNTH_KEEP;
+
+    for (i = 0; i < count; i++) {
+      const uint32_t cp = codepoints[i];
+      uint8_t action = SYNTH_KEEP;
+      uint32_t out[GUNI_CASE_MAX_EXPANSION];
+      size_t n = 1, k;
+
+      out[0] = cp;
+      if (i > 0 && is_mark(cp)) {
+        action = last == SYNTH_SMALL ? SYNTH_SMALL : SYNTH_KEEP;
+      }
+      else if (guni_has_property(cp, GUNI_PROP_CHANGES_WHEN_UPPERCASED)) {
+        action = lower_action;
+        if (action == SYNTH_SMALL
+            && guni_to_upper_at(codepoints, count, i, tailoring, out,
+                   GUNI_CASE_MAX_EXPANSION, &n) != GUNI_OK) {
+          out[0] = cp;
+          n = 1;
+        }
+      }
+      else if (guni_has_property(cp, GUNI_PROP_UPPERCASE)
+          && guni_has_property(cp, GUNI_PROP_CASED)) {
+        action = upper_action;
+        if (action == SYNTH_LOWER
+            && guni_to_lower_at(codepoints, count, i, tailoring, out,
+                   GUNI_CASE_MAX_EXPANSION, &n) != GUNI_OK) {
+          out[0] = cp;
+          n = 1;
+        }
+      }
+      last = action;
+      for (k = 0; k < n; k++) {
+        mapped[mapped_count] = out[k];
+        orig[mapped_count] = i;
+        small[mapped_count] = action == SYNTH_SMALL;
+        mapped_count++;
+      }
+    }
+  }
+
+  // Shape each stretch of synthetic small capitals, and each stretch between
+  // them, on its own, and put the glyphs together in the order they are drawn.
+  {
+    const GFNT_F2Dot14 sc_scale = gfnt_synthetic_small_caps_scale(face);
+    size_t from = 0, total = 0, at = 0, parts = 0, p;
+    GFNT_ShapedRun * pieces;
+    size_t * starts;
+    bool any_small = false;
+
+    for (i = 0; i < mapped_count; i++) {
+      parts += i == 0 || small[i] != small[i - 1];
+    }
+    pieces = allocator->calloc_fn(allocator->ctx, parts, sizeof *pieces);
+    starts = allocator->calloc_fn(allocator->ctx, parts, sizeof *starts);
+    if (!pieces || !starts) {
+      allocator->free_fn(allocator->ctx, pieces);
+      allocator->free_fn(allocator->ctx, starts);
+      result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+          "no memory for the stretches of a run");
+      goto done;
+    }
+    for (p = 0; p < parts; p++) {
+      size_t to = from + 1, fc = 0;
+      GFNT_ShapeOptions s = o;
+      GFNT_ShapeFeature * fs;
+
+      while (to < mapped_count && small[to] == small[from]) {
+        to++;
+      }
+      fs = stretch_features(options, extra, extra_count, orig, from, to, &fc,
+          allocator);
+      if (fc && !fs) {
+        result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+            "no memory for the features of a run");
+      }
+      else {
+        s.features = fs;
+        s.feature_count = fc;
+        result = gfnt_face_shape_core(face, mapped + from, to - from, &s,
+            allocator, &pieces[p], error);
+      }
+      allocator->free_fn(allocator->ctx, fs);
+      if (result != GFNT_OK) {
+        break;
+      }
+      starts[p] = from;
+      total += pieces[p].count;
+      from = to;
+    }
+    if (result == GFNT_OK) {
+      run.glyphs = allocator->calloc_fn(allocator->ctx, total ? total : 1,
+          sizeof *run.glyphs);
+      if (!run.glyphs) {
+        result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+            "no memory for the shaped run");
+      }
+    }
+    if (result == GFNT_OK) {
+      for (p = 0; p < parts; p++) {
+        // Right to left (and bottom to top), the last stretch is drawn first.
+        const size_t q = rtl ? parts - 1 - p : p;
+        const GFNT_ShapedRun * r = &pieces[q];
+        size_t g;
+
+        for (g = 0; g < r->count; g++) {
+          GFNT_ShapedGlyph sg = r->glyphs[g];
+
+          sg.cluster = (uint32_t)orig[starts[q] + sg.cluster];
+          if (small[starts[q]]) {
+            sg.x_advance = scaled(sg.x_advance, sc_scale);
+            sg.y_advance = scaled(sg.y_advance, sc_scale);
+            sg.x_offset = scaled(sg.x_offset, sc_scale);
+            sg.y_offset = scaled(sg.y_offset, sc_scale);
+            sg.synthetic |= GFNT_SYNTHETIC_SMALL_CAP;
+            any_small = true;
+          }
+          run.glyphs[at++] = sg;
+        }
+        run.gsub_lookups += r->gsub_lookups;
+        run.gpos_lookups += r->gpos_lookups;
+      }
+      run.count = at;
+      run.script = parts ? pieces[0].script : 0;
+      run.language = parts ? pieces[0].language : 0;
+      run.small_caps_scale = any_small ? sc_scale : 0;
+    }
+    for (p = 0; p < parts; p++) {
+      gfnt_shaped_run_free(&pieces[p]);
+    }
+    allocator->free_fn(allocator->ctx, pieces);
+    allocator->free_fn(allocator->ctx, starts);
+    if (result != GFNT_OK) {
+      gfnt_shaped_run_free(&run);
+      goto done;
+    }
+  }
+
+  // Synthetic sub- and superscripts: every glyph smaller, and moved off the baseline.
+  if (position_synthetic) {
+    const GFNT_F26Dot6 px = options->font_size_px > 0
+        ? options->font_size_px
+        : (GFNT_F26Dot6)((int64_t)options->ppem * 64);
+    const GFNT_F2Dot14 scale = gfnt_synthetic_position_scale(px);
+    uint16_t upem = 0;
+    int32_t shift;
+    const bool vertical = o.direction == GFNT_DIRECTION_TTB
+        || o.direction == GFNT_DIRECTION_BTT;
+
+    if (gfnt_face_units_per_em(face, &upem, NULL) != GFNT_OK || upem == 0) {
+      upem = 1000;
+    }
+    shift = options->position == GFNT_POSITION_SUPER
+        ? (34 * (int32_t)upem + 50) / 100
+        : -((20 * (int32_t)upem + 50) / 100);
+    for (i = 0; i < run.count; i++) {
+      GFNT_ShapedGlyph * sg = &run.glyphs[i];
+
+      sg->x_advance = scaled(sg->x_advance, scale);
+      sg->y_advance = scaled(sg->y_advance, scale);
+      sg->x_offset = scaled(sg->x_offset, scale);
+      sg->y_offset = scaled(sg->y_offset, scale);
+      if (vertical) {
+        sg->x_offset += shift;
+      }
+      else {
+        sg->y_offset += shift;
+      }
+      sg->synthetic |= GFNT_SYNTHETIC_POSITION;
+    }
+    run.position_scale = scale;
+  }
+  gfnt_error_clear(error);
+  *out_run = run;
+  result = GFNT_OK;
+
+done:
+  allocator->free_fn(allocator->ctx, mapped);
+  allocator->free_fn(allocator->ctx, orig);
+  allocator->free_fn(allocator->ctx, small);
+  return result;
+}

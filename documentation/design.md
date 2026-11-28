@@ -2032,6 +2032,37 @@ falls back to the script's default language system and the run says so.
 `likelySubtags`, which would resolve `zh` to `zh-Hans`, is CLDR and is not
 here; the caller supplies a full tag or accepts the default.
 
+### 9.5.1 Capitals and positions, and their synthetic forms
+
+`GFNT_ShapeOptions::caps` and `::position` are CSS Fonts 4's `font-variant-caps`
+(6.5) and `font-variant-position` (6.4), and the shaper, not its caller, decides
+what stands in for a feature the face lacks, so that every caller (the paragraph
+layout here, a vector library that sets its own text) falls back the same way.
+For each kind of letter a value turns into small capitals, the face's feature is
+used when the feature list of the run's script has it; petite capitals fall back
+to small ones and unicase to small capitals of the uppercase letters, as 6.5
+says; and what is left becomes a *synthetic* small capital, unless
+`forbid_synthesis` says no (`font-synthesis-small-caps: none`, which leaves the
+letter as it is). A synthetic small capital is the letter's full uppercase
+mapping in the language's tailoring (the mapping `text-transform` uses, from
+`unicode`; the OpenType language `TRK `/`AZE ` is Turkic, `LTH ` Lithuanian),
+shaped as a stretch of its own and drawn at the face's x-height over its cap
+height (0.7 when `OS/2` gives neither). Caseless characters are never
+synthesized, and a mark goes with the letter before it. A run that asks for a
+position takes the face's `sups` or `subs` when the feature changes the glyph of
+every visible character; otherwise every glyph of the run is synthetic: drawn at
+0.82 of the size up to 20 CSS pixels and two thirds from 45 (in between on the
+line joining them; 6.4 asks that small text be reduced less), and moved up 0.34
+em or down 0.20 em. The section fixes none of these numbers. Firefox was measured
+to draw small capitals at 0.8 and Chromium at 0.7 whatever the face, and Firefox's
+sub- and superscripts are the curve above (Chromium synthesizes none).
+
+A synthetic glyph carries `GFNT_SYNTHETIC_SMALL_CAP` or
+`GFNT_SYNTHETIC_POSITION` in `GFNT_ShapedGlyph::synthetic`, its advance and
+offsets already scaled (and a position's shift in its offset), and the run gives
+the scales (`small_caps_scale`, `position_scale`, 2.14): the caller draws the
+glyph's outline at that fraction of the size.
+
 ### 9.6 What is built
 
 The engine of 9.1 and the default shaper of 9.2, in `src/layout_tables/` and

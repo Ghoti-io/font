@@ -42,6 +42,7 @@
 #include "plan.h"
 #include "vertical.h"
 #include "script_tags.h"
+#include "synth.h"
 #include "uprops.h"
 
 /* --- the pipeline -------------------------------------------------------- */
@@ -363,6 +364,22 @@ GFNT_Result gfnt_face_shape(const GFNT_Face * face, const uint32_t * codepoints,
     size_t count, const GFNT_ShapeOptions * options,
     const GFNT_Allocator * allocator, GFNT_ShapedRun * out_run,
     GFNT_Error * error) {
+  // Capitals and positions are worked out first, since a face that lacks them
+  // has the run shaped in pieces (synth.c); everything else goes straight to
+  // the shaper.
+  if (options && (options->caps != GFNT_CAPS_NORMAL
+                     || options->position != GFNT_POSITION_NORMAL)) {
+    return gfnt_shape_synthesize(face, codepoints, count, options, allocator,
+        out_run, error);
+  }
+  return gfnt_face_shape_core(face, codepoints, count, options, allocator,
+      out_run, error);
+}
+
+GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
+    const uint32_t * codepoints, size_t count,
+    const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
+    GFNT_ShapedRun * out_run, GFNT_Error * error) {
   static const GFNT_ShapeOptions defaults;
   GFNT_Plan plan;
   GFNT_ShapeCtx ctx;
@@ -859,7 +876,7 @@ GFNT_Result gfnt_face_shape(const GFNT_Face * face, const uint32_t * codepoints,
   for (i = 0; i < buf.len; i++) {
     run.glyphs[i] = (GFNT_ShapedGlyph){buf.info[i].glyph, buf.info[i].cluster,
         buf.pos[i].x_advance, buf.pos[i].y_advance, buf.pos[i].x_offset,
-        buf.pos[i].y_offset};
+        buf.pos[i].y_offset, 0};
   }
   run.count = buf.len;
   run.script = plan.tables[0].present ? plan.tables[0].script

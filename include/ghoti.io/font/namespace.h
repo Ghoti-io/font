@@ -280,6 +280,8 @@
 #define GFNT_Direction GHOTIIO_FONT(GFNT_Direction)
 #define GFNT_ShapeFeature GHOTIIO_FONT(GFNT_ShapeFeature)
 #define GFNT_ShapeOptions GHOTIIO_FONT(GFNT_ShapeOptions)
+#define GFNT_ShapeCaps GHOTIIO_FONT(GFNT_ShapeCaps)
+#define GFNT_ShapePosition GHOTIIO_FONT(GFNT_ShapePosition)
 #define GFNT_ShapedGlyph GHOTIIO_FONT(GFNT_ShapedGlyph)
 #define GFNT_ShapedRun GHOTIIO_FONT(GFNT_ShapedRun)
 #define gfnt_face_baseline GHOTIIO_FONT(gfnt_face_baseline)

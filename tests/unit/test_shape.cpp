@@ -6913,3 +6913,246 @@ TEST(Bcp47Language, AMalformedTagIsRefused) {
   EXPECT_EQ(gfnt_language_from_bcp47(buf, 2, &s, &g, &f), GFNT_OK);
   EXPECT_EQ(g, GFNT_TAG('T', 'R', 'K', ' '));
 }
+
+// --- capitals and positions, and their synthetic forms (CSS Fonts 4, 6.4 and 6.5) --------
+
+namespace {
+
+struct Synth {
+  uint32_t glyph, cluster;
+  int32_t x_advance, x_offset, y_offset;
+  uint8_t synthetic;
+};
+
+struct SynthRun {
+  std::vector<Synth> glyphs;
+  GFNT_F2Dot14 small_caps_scale = 0, position_scale = 0;
+};
+
+struct SynthRequest {
+  GFNT_ShapeCaps caps = GFNT_CAPS_NORMAL;
+  GFNT_ShapePosition position = GFNT_POSITION_NORMAL;
+  unsigned forbid = 0;
+  GFNT_F26Dot6 px = 0;
+  const char * language = nullptr;
+  std::vector<GFNT_ShapeFeature> features;
+  GFNT_Direction direction = GFNT_DIRECTION_LTR;
+};
+
+SynthRun shape_synth(const std::vector<uint8_t> & bytes, const std::vector<uint32_t> & text, const SynthRequest & r) {
+  Font font(bytes);
+  EXPECT_EQ(font.result, GFNT_OK);
+  GFNT_ShapeOptions o{};
+  o.script = GFNT_TAG('l', 'a', 't', 'n');
+  o.language = r.language ? tag4(r.language) : 0;
+  o.direction = r.direction;
+  o.features = r.features.empty() ? nullptr : r.features.data();
+  o.feature_count = r.features.size();
+  o.caps = r.caps;
+  o.position = r.position;
+  o.forbid_synthesis = r.forbid;
+  o.font_size_px = r.px;
+  GFNT_ShapedRun run{};
+  SynthRun out;
+  EXPECT_EQ(gfnt_face_shape(font.face, text.data(), text.size(), &o, nullptr, &run, nullptr), GFNT_OK);
+  for (size_t i = 0; i < run.count; ++i) {
+    const GFNT_ShapedGlyph & g = run.glyphs[i];
+    out.glyphs.push_back({g.glyph, g.cluster, g.x_advance, g.x_offset, g.y_offset, g.synthetic});
+  }
+  out.small_caps_scale = run.small_caps_scale;
+  out.position_scale = run.position_scale;
+  gfnt_shaped_run_free(&run);
+  return out;
+}
+
+// Glyphs 1 to 19 are A to S, each 500 wide; `a` is glyph 20, `b` 21, U+0130 (capital I with dot) 22, U+00DF (sharp s) 23, `1` 24, U+0301
+// (combining acute) 25, space 26.
+std::vector<uint8_t> caps_font(const std::vector<HandFeature> & features = {}, const std::vector<HandLookup> & lookups = {},
+    bool os2 = false) {
+  std::vector<gfnttest::Table> extra;
+  if (!features.empty()) {
+    extra.push_back({kGSUB, layout_table("latn", -1, features, lookups)});
+  }
+  if (os2) {
+    extra.push_back({GFNT_TAG('O', 'S', '/', '2'), gfnttest::build_os2()});  // x-height 500, cap height 700
+  }
+  return small_font(extra, 30, {{'a', 20}, {'b', 21}, {0x130, 22}, {0xDF, 23}, {'1', 24}, {0x301, 25}, {' ', 26}});
+}
+
+SynthRequest R(GFNT_ShapeCaps caps, GFNT_ShapePosition position = GFNT_POSITION_NORMAL, unsigned forbid = 0) {
+  SynthRequest r;
+  r.caps = caps;
+  r.position = position;
+  r.forbid = forbid;
+  return r;
+}
+
+std::vector<uint32_t> u32(std::initializer_list<uint32_t> l) {
+  return std::vector<uint32_t>(l);
+}
+
+}  // namespace
+
+TEST(ShapeSynthesis, AFaceWithNoSmallCapitalsHasItsLowercaseLettersMappedToUppercaseAndDrawnSmaller) {
+  // No OS/2: the scale is 0.7 (11469 in 2.14), and a 500 advance is 350.
+  SynthRun r = shape_synth(caps_font(), cps("Aab1"), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(r.glyphs.size(), 4u);
+  EXPECT_EQ(r.glyphs[0].glyph, 1u);   // A, as it was
+  EXPECT_EQ(r.glyphs[0].synthetic, 0u);
+  EXPECT_EQ(r.glyphs[0].x_advance, 500);
+  EXPECT_EQ(r.glyphs[1].glyph, 1u);   // a: A, smaller
+  EXPECT_EQ(r.glyphs[1].cluster, 1u);
+  EXPECT_EQ(r.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+  EXPECT_EQ(r.glyphs[1].x_advance, 350);
+  EXPECT_EQ(r.glyphs[2].glyph, 2u);   // b: B
+  EXPECT_EQ(r.glyphs[2].cluster, 2u);
+  EXPECT_EQ(r.glyphs[3].glyph, 24u);  // 1 is caseless: never synthesized
+  EXPECT_EQ(r.glyphs[3].synthetic, 0u);
+  EXPECT_EQ(r.small_caps_scale, 11469);
+}
+
+TEST(ShapeSynthesis, TheScaleOfASyntheticSmallCapitalIsTheFacesXHeightOverItsCapHeight) {
+  SynthRun r = shape_synth(caps_font({}, {}, true), cps("a"), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(r.glyphs.size(), 1u);
+  EXPECT_EQ(r.small_caps_scale, 11703);  // 500 / 700 in 2.14
+  EXPECT_EQ(r.glyphs[0].x_advance, 357);
+}
+
+TEST(ShapeSynthesis, AFaceWithSmallCapitalsUsesThem) {
+  // smcp: a (20) -> 27. all-small-caps on a face with smcp and no c2sc: the lowercase letters take the face's, the uppercase ones are synthetic.
+  std::vector<uint8_t> font = caps_font({{"smcp", {0}}}, {{1, 0, single_delta({20}, 7)}});
+  SynthRun small = shape_synth(font, cps("Aa"), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(small.glyphs.size(), 2u);
+  EXPECT_EQ(small.glyphs[1].glyph, 27u);
+  EXPECT_EQ(small.glyphs[1].synthetic, 0u);
+  EXPECT_EQ(small.small_caps_scale, 0);
+  SynthRun all = shape_synth(font, cps("Aa"), R(GFNT_CAPS_ALL_SMALL));
+  ASSERT_EQ(all.glyphs.size(), 2u);
+  EXPECT_EQ(all.glyphs[0].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+  EXPECT_EQ(all.glyphs[0].x_advance, 350);
+  EXPECT_EQ(all.glyphs[1].glyph, 27u);
+  EXPECT_EQ(all.glyphs[1].synthetic, 0u);
+  // petite-caps on a face without pcap is small-caps
+  SynthRun petite = shape_synth(font, cps("a"), R(GFNT_CAPS_PETITE));
+  ASSERT_EQ(petite.glyphs.size(), 1u);
+  EXPECT_EQ(petite.glyphs[0].glyph, 27u);
+}
+
+TEST(ShapeSynthesis, TurningTheFeatureOffLeavesAFaceThatHasItWithoutSmallCapitalsAndOneThatLacksItSynthetic) {
+  // CSS Fonts 4, 6.5's example: `small-caps` with `'smcp' 0`.
+  SynthRequest off = R(GFNT_CAPS_SMALL);
+  off.features.push_back({GFNT_TAG('s', 'm', 'c', 'p'), 0, 0, GFNT_SHAPE_END});
+  SynthRun has = shape_synth(caps_font({{"smcp", {0}}}, {{1, 0, single_delta({20}, 7)}}), cps("a"), off);
+  ASSERT_EQ(has.glyphs.size(), 1u);
+  EXPECT_EQ(has.glyphs[0].glyph, 20u);
+  EXPECT_EQ(has.glyphs[0].synthetic, 0u);
+  SynthRun lacks = shape_synth(caps_font(), cps("a"), off);
+  ASSERT_EQ(lacks.glyphs.size(), 1u);
+  EXPECT_EQ(lacks.glyphs[0].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+}
+
+TEST(ShapeSynthesis, ForbiddenSynthesisLeavesTheLowercaseLettersAsTheyAre) {
+  SynthRun r = shape_synth(caps_font(), cps("a"), R(GFNT_CAPS_SMALL, GFNT_POSITION_NORMAL, GFNT_SYNTHESIS_NO_SMALL_CAPS));
+  ASSERT_EQ(r.glyphs.size(), 1u);
+  EXPECT_EQ(r.glyphs[0].glyph, 20u);
+  EXPECT_EQ(r.glyphs[0].synthetic, 0u);
+}
+
+TEST(ShapeSynthesis, TheCaseMappingIsTheFullOneOfTheLanguage) {
+  // Sharp s is two capital S, both of its cluster; a Turkish i is the capital I with a dot; a mark stays with its letter.
+  SynthRun sharp = shape_synth(caps_font(), u32({0xDF}), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(sharp.glyphs.size(), 2u);
+  EXPECT_EQ(sharp.glyphs[0].glyph, 19u);
+  EXPECT_EQ(sharp.glyphs[1].glyph, 19u);
+  EXPECT_EQ(sharp.glyphs[1].cluster, 0u);
+  EXPECT_EQ(sharp.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+  SynthRequest turkish = R(GFNT_CAPS_SMALL);
+  turkish.language = "TRK";
+  SynthRun i_tr = shape_synth(caps_font(), cps("i"), turkish);
+  SynthRun i = shape_synth(caps_font(), cps("i"), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(i_tr.glyphs.size(), 1u);
+  ASSERT_EQ(i.glyphs.size(), 1u);
+  EXPECT_EQ(i_tr.glyphs[0].glyph, 22u);
+  EXPECT_EQ(i.glyphs[0].glyph, 9u);
+  SynthRun mark = shape_synth(caps_font(), u32({'a', 0x301, 'A'}), R(GFNT_CAPS_SMALL));
+  ASSERT_EQ(mark.glyphs.size(), 3u);
+  EXPECT_EQ(mark.glyphs[1].glyph, 25u);
+  EXPECT_EQ(mark.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+  EXPECT_EQ(mark.glyphs[2].synthetic, 0u);
+}
+
+TEST(ShapeSynthesis, RightToLeftTheStretchesAreInTheOrderTheyAreDrawn) {
+  SynthRequest rtl = R(GFNT_CAPS_SMALL);
+  rtl.direction = GFNT_DIRECTION_RTL;
+  SynthRun r = shape_synth(caps_font(), cps("aB"), rtl);
+  ASSERT_EQ(r.glyphs.size(), 2u);
+  EXPECT_EQ(r.glyphs[0].cluster, 1u);
+  EXPECT_EQ(r.glyphs[0].synthetic, 0u);
+  EXPECT_EQ(r.glyphs[1].cluster, 0u);
+  EXPECT_EQ(r.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+}
+
+TEST(ShapeSynthesis, ARunWithAnyVisibleCharacterTheFaceHasNoSuperscriptForIsSyntheticThroughout) {
+  // sups covers A and B (-> +10); a run of A, space and B has them all; A and C does not, and the A is synthetic too.
+  std::vector<uint8_t> font = caps_font({{"sups", {0}}}, {{1, 0, single_delta({1, 2}, 10)}});
+  SynthRun all = shape_synth(font, cps("A B"), R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER));
+  ASSERT_EQ(all.glyphs.size(), 3u);
+  EXPECT_EQ(all.glyphs[0].glyph, 11u);
+  EXPECT_EQ(all.glyphs[2].glyph, 12u);
+  EXPECT_EQ(all.glyphs[0].synthetic, 0u);
+  EXPECT_EQ(all.position_scale, 0);
+  SynthRun some = shape_synth(font, cps("AC"), R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER));
+  ASSERT_EQ(some.glyphs.size(), 2u);
+  EXPECT_EQ(some.glyphs[0].glyph, 1u);
+  EXPECT_EQ(some.glyphs[0].synthetic, GFNT_SYNTHETIC_POSITION);
+  EXPECT_EQ(some.glyphs[1].glyph, 3u);
+  // Large text (no size given): two thirds, and up by 0.34 em; a subscript down by 0.20 em.
+  EXPECT_EQ(some.position_scale, 10923);
+  EXPECT_EQ(some.glyphs[0].x_advance, 333);
+  EXPECT_EQ(some.glyphs[0].y_offset, 340);
+  SynthRun sub = shape_synth(caps_font(), cps("A"), R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUB));
+  ASSERT_EQ(sub.glyphs.size(), 1u);
+  EXPECT_EQ(sub.glyphs[0].y_offset, -200);
+  // Forbidden: the face's variants where it has them, nothing where it does not.
+  SynthRun forbidden = shape_synth(font, cps("AC"), R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER, GFNT_SYNTHESIS_NO_POSITION));
+  ASSERT_EQ(forbidden.glyphs.size(), 2u);
+  EXPECT_EQ(forbidden.glyphs[0].glyph, 11u);
+  EXPECT_EQ(forbidden.glyphs[1].glyph, 3u);
+  EXPECT_EQ(forbidden.glyphs[0].synthetic, 0u);
+}
+
+TEST(ShapeSynthesis, SmallTextIsReducedLessForASyntheticPosition) {
+  // 0.82 up to 20 CSS pixels, two thirds from 45, on the line between.
+  auto scale = [](GFNT_F26Dot6 px) {
+    SynthRequest r = R(GFNT_CAPS_NORMAL, GFNT_POSITION_SUPER);
+    r.px = px;
+    return shape_synth(caps_font(), cps("A"), r).position_scale;
+  };
+  EXPECT_EQ(scale(12 * 64), 13435);
+  EXPECT_EQ(scale(20 * 64), 13435);
+  EXPECT_EQ(scale(45 * 64), 10923);
+  EXPECT_EQ(scale(100 * 64), 10923);
+  EXPECT_EQ(scale(30 * 64), 12430);  // 13435 - 2512 * 10 / 25
+}
+
+TEST(ShapeSynthesis, SmallCapitalsInASyntheticSuperscriptAreBothSmaller) {
+  SynthRun r = shape_synth(caps_font(), cps("a"), R(GFNT_CAPS_SMALL, GFNT_POSITION_SUPER));
+  ASSERT_EQ(r.glyphs.size(), 1u);
+  EXPECT_EQ(r.glyphs[0].synthetic, GFNT_SYNTHETIC_SMALL_CAP | GFNT_SYNTHETIC_POSITION);
+  EXPECT_EQ(r.glyphs[0].x_advance, 233);  // 500 * 0.7 = 350, then two thirds
+}
+
+TEST(ShapeSynthesis, ShapingWithAListOfFacesCarriesTheCapitalsToEachStretch) {
+  Font font(caps_font());
+  ASSERT_EQ(font.result, GFNT_OK);
+  const GFNT_Face * faces[] = {font.face};
+  GFNT_ShapeOptions o{};
+  o.caps = GFNT_CAPS_SMALL;
+  std::vector<uint32_t> text = cps("Aa");
+  GFNT_FaceRuns runs{};
+  ASSERT_EQ(gfnt_faces_shape(faces, 1, text.data(), text.size(), &o, nullptr, &runs, nullptr), GFNT_OK);
+  ASSERT_EQ(runs.count, 1u);
+  ASSERT_EQ(runs.runs[0].run.count, 2u);
+  EXPECT_EQ(runs.runs[0].run.glyphs[1].synthetic, GFNT_SYNTHETIC_SMALL_CAP);
+  gfnt_face_runs_free(&runs);
+}

@@ -1222,8 +1222,11 @@ static int64_t af_stem_center(int64_t org_center, int64_t cur_len) {
  * the standard width when within 40 of it (and then at least 48); under three pixels, the fraction of a pixel kept
  * below 10, made 10 below a half, 54 below 54 and kept above; from three pixels, a whole number of pixels.
  * Measured with one bar against a range of standard widths and sizes (`autohint_probe.py`, `xy_width`).
+ *
+ * @p toward is the part of a zone's pull on the stem's edge that the width gives up (::af_zone_pull); from three
+ * pixels the width is rounded from @p dist less it.
  */
-static int64_t af_snap_width(int64_t dist, int64_t standard) {
+static int64_t af_snap_width(int64_t dist, int64_t standard, int64_t toward) {
   int64_t delta;
   int64_t frac;
 
@@ -1235,7 +1238,7 @@ static int64_t af_snap_width(int64_t dist, int64_t standard) {
     return standard < 48 ? 48 : standard;
   }
   if (dist >= 3 * 64) {
-    return af_pixround(dist);
+    return af_pixround(dist - toward);
   }
   frac = dist & 63;
   dist &= ~(int64_t)63;
@@ -1332,19 +1335,44 @@ static bool af_keeps_width(const AfGlyph * g, const AfEdge * base) {
   return false;
 }
 
-static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * base, int64_t dist, int64_t standard) {
+static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * base, int64_t dist, int64_t standard,
+                                int64_t toward) {
   if (af_keeps_width(g, base) && dist < 3 * 64) {
     return dist;
   }
-  return af_snap_width(dist, standard);
+  return af_snap_width(dist, standard, toward);
 }
 
-/** Place @p stem from its linked @p base: at the scaled distance, or with @p snap at its fitted width. */
-static void af_align_linked(const AfGlyph * g, AfEdge * base, AfEdge * stem, bool snap, int64_t standard) {
+/**
+ * How much of a zone's pull on a stem's edge its fitted width gives up, 26.6. When the zone moves the edge toward the
+ * stem's other edge by @p toward, a width from three pixels is rounded as if the stem were shorter by (30 - ppem) / 20
+ * of that move: all of it at 10 px, half at 20, none from 30. A move away changes nothing, nor does anything under
+ * three pixels. Measured with a lone bar starting under the baseline (2 to 24/1000 em down, 8 to 34 px, three
+ * standard widths, x-heights and units per em: the share follows the size alone) and a dot whose top is pulled
+ * down into the ascender zone.
+ */
+static int64_t af_zone_pull(int64_t toward, uint32_t ppem) {
+  if (toward <= 0 || ppem >= 30) {
+    return 0;
+  }
+  if (ppem <= 10) {
+    return toward;
+  }
+  return toward * (int64_t)(30 - ppem) / 20;
+}
+
+/**
+ * Place @p stem from its linked @p base, which a zone placed: at the scaled distance, or with @p snap at its fitted
+ * width.
+ */
+static void af_align_linked(const AfGlyph * g, AfEdge * base, AfEdge * stem, bool snap, int64_t standard,
+                            uint32_t ppem) {
   int64_t dist = stem->opos - base->opos;
+  int64_t toward = af_zone_pull(dist < 0 ? base->opos - base->pos : base->pos - base->opos, ppem);
 
   if (snap) {
-    dist = dist < 0 ? -af_fitted_width(g, base, -dist, standard) : af_fitted_width(g, base, dist, standard);
+    dist = dist < 0 ? -af_fitted_width(g, base, -dist, standard, toward)
+                    : af_fitted_width(g, base, dist, standard, toward);
   }
   stem->pos = base->pos + dist;
   stem->done = true;
@@ -1432,7 +1460,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
     edge1->pos = blue;
     edge1->done = true;
     if (edge2 && !edge2->has_blue) {
-      af_align_linked(g, edge1, edge2, snap, standard);
+      af_align_linked(g, edge1, edge2, snap, standard, af->ppem);
     }
     if (!have_anchor) {
       anchor = (ptrdiff_t)k;
@@ -1468,11 +1496,11 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
     }
     l = &g->edges[e->link];
     if (l->has_blue) {
-      af_align_linked(g, l, e, snap, standard);
+      af_align_linked(g, l, e, snap, standard, af->ppem);
       continue;
     }
     org_len = l->opos - e->opos;
-    cur_len = snap ? af_fitted_width(g, e, org_len, standard) : org_len;
+    cur_len = snap ? af_fitted_width(g, e, org_len, standard, 0) : org_len;
     if (!have_anchor) {
       // Centred on the original edge plus half the fitted width (the same as half the original in the light
       // target, whose widths are not changed): DejaVu Sans h at 14 px, centre 123 and not 121, goes to 154.

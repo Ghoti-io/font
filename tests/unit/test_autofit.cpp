@@ -326,6 +326,20 @@ TEST(Autofit, ALettersMarkIsKeptAPixelClearOfTheRestOfIt) {
   }
 }
 
+// A bar from 14 units under the baseline, 182 tall (U+0257): the baseline zone pulls its bottom up about 17/64 at 20
+// px, and from three pixels its width is rounded as if it were shorter by (30 - 20) / 20 of that pull, so its scaled
+// 227/64 goes to three pixels and not four; at 19 px the same. FreeType agrees.
+TEST(Autofit, BothAxesGiveUpPartOfAZonesPullOnAStemFromThreePixels) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (uint32_t ppem : {19u, 20u}) {
+    Hinted bar = hinted(font.face, glyph_of(font.face, 0x257), ppem, GFNT_HINT_MODE_AUTO_XY);
+    ASSERT_EQ(bar.points.size(), 4u);
+    EXPECT_EQ(bar.points[0].second, 0) << ppem;
+    EXPECT_EQ(bar.points[1].second, 192) << ppem;
+  }
+}
+
 // From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard
 // width's 187, not to 192.
 TEST(Autofit, BothAxesSnapAKeptBarFromThreePixels) {

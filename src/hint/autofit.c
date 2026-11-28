@@ -615,60 +615,65 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
   g->edge_count = 0;
   // A short segment (AfGlyph::cross_fit) is left out, unless it is round and links to one that is not short: the
   // inner curve of an s, under a pixel tall, is a stem with the long outer one in FreeType's fitting, while a round
-  // dot (both its sides short) and a serif slab's flat ends are no edges at all. So is a serif segment under a pixel
-  // and a half by that measure: E's and r's arm ends of that size move with what is around them rather than as edges
-  // (a stem with an arm 40 to 140 units thick along its top, 11 to 24 px: an edge from 96/64); a lone segment, with
-  // no stem to be a serif of, stays (c's terminal).
+  // dot (both its sides short) and a serif slab's flat ends are no edges at all.
   for (size_t i = 0; i < g->seg_count; ++i) {
     AfSeg * s = &g->segs[i];
     ptrdiff_t partner = s->link >= 0 ? s->link : s->serif;
 
     s->dead = s->shortseg && (!s->round || partner < 0 || g->segs[partner].shortseg);
-    if (g->cross_fit && s->link < 0 && s->serif >= 0 && s->fitlen < 96) {
-      s->dead = true;
-    }
+    s->edge = -1;
   }
-  for (size_t i = 0; i < g->seg_count; ++i) {
-    AfSeg * s = &g->segs[i];
-    ptrdiff_t found = -1;
+  // The segments that start edges first. Then a serif segment under a pixel and a half by the same measure starts
+  // none: E's and r's arm ends of that size move with what is around them rather than as edges (a stem with an arm 40
+  // to 140 units thick along its top, 11 to 24 px: an edge from 96/64). It joins an edge only at that edge's very
+  // position (a serif И's stem side above the diagonal, on the stem's own edge); a lone segment, with no stem to be
+  // a serif of, is an edge as before (c's terminal).
+  for (int pass = 0; pass < 2; ++pass) {
+    for (size_t i = 0; i < g->seg_count; ++i) {
+      AfSeg * s = &g->segs[i];
+      ptrdiff_t found = -1;
+      bool joins = g->cross_fit && s->link < 0 && s->serif >= 0 && s->fitlen < 96;
 
-    if (s->dead) {
-      s->edge = -1;
-      continue;
-    }
-
-    for (size_t e = 0; e < g->edge_count; ++e) {
-      int64_t d = af_mulfix(g->edges[e].fpos - s->pos, yscale);
-
-      if (g->edges[e].top == s->top && (d < 0 ? -d : d) < threshold) {
-        found = (ptrdiff_t)e;
-        break;
+      if (s->dead || joins != (pass == 1)) {
+        continue;
       }
-    }
-    if (found >= 0) {
-      s->edge = found;
-      continue;
-    }
-    {
-      // Insert in order of position, after any edge at the same one.
-      size_t at = g->edge_count;
+      for (size_t e = 0; e < g->edge_count; ++e) {
+        int64_t d = af_mulfix(g->edges[e].fpos - s->pos, yscale);
 
-      while (at > 0 && g->edges[at - 1u].fpos > s->pos) {
-        --at;
-      }
-      memmove(&g->edges[at + 1u], &g->edges[at], (g->edge_count - at) * sizeof g->edges[0]);
-      for (size_t k = 0; k < i; ++k) {
-        if (g->segs[k].edge >= (ptrdiff_t)at) {
-          g->segs[k].edge += 1;
+        if (g->edges[e].top == s->top && (joins ? g->edges[e].fpos == s->pos : (d < 0 ? -d : d) < threshold)) {
+          found = (ptrdiff_t)e;
+          break;
         }
       }
-      memset(&g->edges[at], 0, sizeof g->edges[0]);
-      g->edges[at].fpos = s->pos;
-      g->edges[at].top = s->top;
-      g->edges[at].link = -1;
-      g->edges[at].serif = -1;
-      s->edge = (ptrdiff_t)at;
-      g->edge_count += 1u;
+      if (found >= 0) {
+        s->edge = found;
+        continue;
+      }
+      if (joins) {
+        s->dead = true;
+        continue;
+      }
+      {
+        // Insert in order of position, after any edge at the same one.
+        size_t at = g->edge_count;
+
+        while (at > 0 && g->edges[at - 1u].fpos > s->pos) {
+          --at;
+        }
+        memmove(&g->edges[at + 1u], &g->edges[at], (g->edge_count - at) * sizeof g->edges[0]);
+        for (size_t k = 0; k < g->seg_count; ++k) {
+          if (g->segs[k].edge >= (ptrdiff_t)at) {
+            g->segs[k].edge += 1;
+          }
+        }
+        memset(&g->edges[at], 0, sizeof g->edges[0]);
+        g->edges[at].fpos = s->pos;
+        g->edges[at].top = s->top;
+        g->edges[at].link = -1;
+        g->edges[at].serif = -1;
+        s->edge = (ptrdiff_t)at;
+        g->edge_count += 1u;
+      }
     }
   }
   for (size_t e = 0; e < g->edge_count; ++e) {

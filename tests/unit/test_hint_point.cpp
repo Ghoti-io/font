@@ -138,11 +138,11 @@ TEST(HintPoint, MdapRoundsOrOnlyTouches) {
 
 TEST(HintPoint, MiapUsesTheControlValueWhenItIsCloseEnough) {
   // The cut-in is 68 (17/16 pixel). A control value of 150 is 50 from the point.
-  Hinted near({{0, 100}}, {0}, cat({op({SVTCA_Y}), push({0, 0}), op({MIAP1})}), {150});
-  EXPECT_EQ(near.y(0), 128);   // round(150) = 128
+  Hinted close_one({{0, 100}}, {0}, cat({op({SVTCA_Y}), push({0, 0}), op({MIAP1})}), {150});
+  EXPECT_EQ(close_one.y(0), 128);   // round(150) = 128
   // 300 is 200 away, so the original position is rounded instead.
-  Hinted far({{0, 100}}, {0}, cat({op({SVTCA_Y}), push({0, 0}), op({MIAP1})}), {300});
-  EXPECT_EQ(far.y(0), 128);    // round(100) = 128
+  Hinted distant({{0, 100}}, {0}, cat({op({SVTCA_Y}), push({0, 0}), op({MIAP1})}), {300});
+  EXPECT_EQ(distant.y(0), 128);    // round(100) = 128
   // Without rounding the control value is taken as it stands.
   Hinted raw({{0, 100}}, {0}, cat({op({SVTCA_Y}), push({0, 0}), op({MIAP0})}), {300});
   EXPECT_EQ(raw.y(0), 300);
@@ -190,9 +190,9 @@ TEST(HintPoint, MirpUsesAndMayFlipTheControlValue) {
       push({1, 0}), op({MIRP_BASE})}), {-150});
   EXPECT_EQ(unflipped.y(1), -150);
   // Too far from the outline: the original distance is rounded instead.
-  Hinted far({{0, 0}, {0, 100}}, {1}, cat({setup, push({0}), op({SRP0}), push({1, 0}),
+  Hinted distant({{0, 0}, {0, 100}}, {1}, cat({setup, push({0}), op({SRP0}), push({1, 0}),
       op({MIRP_BASE + 4})}), {400});
-  EXPECT_EQ(far.y(1), 128);
+  EXPECT_EQ(distant.y(1), 128);
 }
 
 TEST(HintPoint, MsirpAlignrpAndAlignptsMoveByTheMeasuredDistance) {

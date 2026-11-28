@@ -271,15 +271,15 @@ TEST(Autofit, BothAxesPutAWideStemOnAWholeNumberOfPixels) {
 TEST(Autofit, BothAxesKeepABarsHeightOnlyUnderAStemTopWithinTenAndAHalfStandardWidths) {
   Fixture font("latin-serifs.ttf");
   ASSERT_EQ(font.result, GFNT_OK);
-  Hinted near = hinted(font.face, glyph_of(font.face, 0x250), 24, GFNT_HINT_MODE_AUTO_XY);
+  Hinted close_one = hinted(font.face, glyph_of(font.face, 0x250), 24, GFNT_HINT_MODE_AUTO_XY);
   Hinted edge = hinted(font.face, glyph_of(font.face, 0x251), 24, GFNT_HINT_MODE_AUTO_XY);
-  Hinted far = hinted(font.face, glyph_of(font.face, 0x252), 24, GFNT_HINT_MODE_AUTO_XY);
-  ASSERT_EQ(near.points.size(), 6u);
+  Hinted distant = hinted(font.face, glyph_of(font.face, 0x252), 24, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(close_one.points.size(), 6u);
   ASSERT_EQ(edge.points.size(), 6u);
-  ASSERT_EQ(far.points.size(), 6u);
-  EXPECT_EQ(near.points[3].second, 105);
+  ASSERT_EQ(distant.points.size(), 6u);
+  EXPECT_EQ(close_one.points[3].second, 105);
   EXPECT_EQ(edge.points[3].second, 105);
-  EXPECT_EQ(far.points[3].second, 90);
+  EXPECT_EQ(distant.points[3].second, 90);
 }
 
 // A u whose left stem top lands on the bowl's bottom as a serif, while the right stem (a contour of its own, U+0253)

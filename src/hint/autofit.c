@@ -1641,9 +1641,9 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
         // a C), is placed from the anchor in half pixels, as in y. An L's bar end with the bar fitted 95/64 tall
         // moves with the stem, and at 97/64 goes to half pixels, at 24 and 32 px, for every bar length and stem
         // width (`autohint_probe.py` shapes; DejaVu Sans L does the first at 12 to 17 px and the second at 24).
-        const AfEdge * near = before ? before : after;
+        const AfEdge * nearest = before ? before : after;
 
-        e->pos = e->opos + (near->pos - near->opos);
+        e->pos = e->opos + (nearest->pos - nearest->opos);
       }
       else {
         e->pos = g->edges[anchor].pos + ((e->opos - g->edges[anchor].opos + 16) & ~(int64_t)31);

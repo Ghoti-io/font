@@ -1700,7 +1700,8 @@ agrees:
    and the y scale corrected to put it there, unless that moves the tallest zone by two pixels. A zone more than three
    quarters of a pixel tall is inactive; the overshoot of an active one is kept in steps of half a pixel.
 3. **Segments** are runs of points whose outgoing vectors are horizontal (within 14 to 1), linked across a stem to the
-   overlapping opposite segment above or below; **edges** group the segments of one direction within a fifth of the standard
+   overlapping opposite segment above or below and no further than 169/16 standard widths away (a stem top 633 units
+   above a bar, against a standard of 60, still lands on it as a serif, and 634 does not); **edges** group the segments of one direction within a fifth of the standard
    width, with the link or serif of their segments.
 4. **Fitting**: an edge near a zone (within a fortieth of an em) is aligned to its fitted position and its stem partner
    follows at its scaled width; the first remaining stem is the anchor and stems under a pixel and a half are centred on a
@@ -1711,11 +1712,11 @@ agrees:
 
 **What it reproduces.** Against FreeType (`make check-oracle-autohint`): the zones and scale in 578 of 578 heights (ten
 faces, fifteen sizes to 64 ppem); a generated face of boxes and ellipses (`latin-boxes.ttf`) at eleven sizes point for
-point; the Latin letters of ten faces at six sizes **81% of 2,946 glyphs exactly and 96% of points** (70% of Noto Sans's and Noto Sans Bold's Latin letters), every advance and
+point; the Latin letters of ten faces at six sizes **90% of 2,946 glyphs exactly and 98% of points** (82% of Noto Sans's and Noto Sans Bold's Latin letters), every advance and
 every x. **What it does not match:** the remaining letters (diagonals' vertices that FreeType treats as weak, the dots of
-`i` and `j` at some sizes, serif tips); the normal target (x fitting); scripts with no zones of their own (the twenty in `src/hint/autofit_scripts.h` have zones generated from FreeType's answers for one Noto face each, which put a third to nine tenths of their points where FreeType's are - Lisu 96%, Ethiopic 72%, Sinhala 70%, Tamil 65%, Khmer 44%, Cherokee 35% - and almost no glyph exactly, because the interior of a complex letter is the part of the placement rules not reproduced; the rest, and every script not listed, are fitted with the Latin zones)
-and are fitted with the Latin ones (Greek matches FreeType exactly on 71% of the default set's glyphs and Cyrillic on
-79%; Hebrew, which has a top zone, the baseline and a descender zone and no x-height, on 92% of the three sans faces
+`i` and `j` at some sizes, serif tips); the normal target's remaining glyphs (below); scripts with no zones of their own (the twenty in `src/hint/autofit_scripts.h` have zones generated from FreeType's answers for one Noto face each, which put a third to nine tenths of their points where FreeType's are - Lisu 96%, Ethiopic 72%, Sinhala 70%, Tamil 65%, Khmer 44%, Cherokee 35% - and almost no glyph exactly, because the interior of a complex letter is the part of the placement rules not reproduced; the rest, and every script not listed, are fitted with the Latin zones)
+and are fitted with the Latin ones (Greek matches FreeType exactly on 81% of the default set's glyphs and Cyrillic on
+85%; Hebrew, which has a top zone, the baseline and a descender zone and no x-height, on 92% of the three sans faces
 that have it, and on none of a serif face whose letters end in hooks, whose top FreeType does not align the way it
 does a sans face's; Arabic, which has a top zone for its tall letters, the baseline and a descender zone, on 50% of the two DejaVu faces' glyphs; Georgian, which has an x-height of its own, a tall zone, the baseline and a descender zone, on 86% of the two DejaVu faces' glyphs; a generated Greek, Hebrew, Arabic, Georgian and Armenian face point for point). Armenian, which has capitals, tall letters, small letters and descenders of its own, matches on 54% of the glyphs of two Noto and two DejaVu faces (a face with no Latin letters is where Latin zones fail it altogether: 0% before). The scene provider serves the mode
 (`GSHSCENE_HINT_AUTO`, which does not read `gasp`, as the direct render does not).
@@ -1723,14 +1724,22 @@ does a sans face's; Arabic, which has a top zone for its tall letters, the basel
 **Both axes** (`GFNT_HINT_MODE_AUTO_XY`, FreeType's normal target, compared with `autohint_diff.py --target normal`): x is
 fitted by the same steps on the outline turned a quarter, with no zones, the uncorrected scale and the thinnest vertical
 stem of the standard letter as the standard width. In both axes a stem's width is snapped rather than kept: at least
-56/64 px; the standard width when within 40/64 of it; under three pixels the fraction kept below 10/64, made 10/64 below a
-half, 54/64 below 54/64 and kept above; from three pixels a whole number of pixels. In y a stem keeps its scaled width
-when a serif from above lands on its lower edge (the bar of an L, the crossbar of an A). In x an edge with a fitted
-neighbour on one side only moves with it, and the origin and the advance follow the outermost x edges (the left one's
-change, rounded, moves the origin; the advance ends at the right one plus its scaled bearing, rounded). It reproduces both
-generated faces at every size point for point, and 36.8% of the default set's glyphs (DejaVu Sans 80%, Nimbus Sans 68%,
-Liberation Sans 54%, the serif faces 1-20%: serifs in x are not yet placed as FreeType places them). The scene provider
-does not offer it yet.
+56/64 px; the standard width when within 40/64 of it (and then at least 48/64); under three pixels the fraction kept below
+10/64, made 10/64 below a half, 54/64 below 54/64 and kept above; from three pixels a whole number of pixels. A face whose
+scaled standard width is under 40/64 is not snapped at all. In y a stem under three pixels keeps its scaled width when a
+serif from above lands on its lower edge (the bar of an L, the crossbar of an A). In x: a segment the light target fits
+under a pixel tall is no edge (unless it is round and pairs with a longer one), and one on an edge that is no stem keeps
+its scaled offset from the edge; a stem is placed from the last one when the two face each other across y; a serif edge
+with a placed neighbour on one side only moves with it while it is at most a pixel and a half tall in the light target's
+y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. The outline is not moved, except
+right by whole pixels when its leftmost edge moved left by half a pixel or more; the advance ends at the rightmost point's
+fitted position plus its scaled bearing, rounded. Each rule was found on probe shapes (`autohint_probe.py`) and kept only
+where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
+default set 71% of the Latin glyphs exactly (90% of advances; DejaVu Sans 93%, DejaVu Sans Bold 87%, Nimbus Sans 81%,
+DejaVu Serif 74%, Liberation Sans 71%, Liberation Serif 67%, the URW serif faces 45-63%), 62% of the Greek and 62% of the
+Cyrillic. Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
+Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
+serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.
 
 ### 8.6 The one unhinted rounding
 

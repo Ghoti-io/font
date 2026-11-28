@@ -3678,10 +3678,18 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
     def polygon(points):
         # One contour, or a list of them.
         pen = TTGlyphPen(None)
+        # A point (x, y, 0) is a quadratic control point before the next one.
         for contour in points if isinstance(points[0], list) else [points]:
-            pen.moveTo(contour[0])
+            pen.moveTo(contour[0][:2])
+            control = None
             for p in contour[1:]:
-                pen.lineTo(p)
+                if len(p) == 3 and not p[2]:
+                    control = p[:2]
+                elif control:
+                    pen.qCurveTo(control, p[:2])
+                    control = None
+                else:
+                    pen.lineTo(p[:2])
             pen.closePath()
         return pen.glyph()
 
@@ -3817,7 +3825,8 @@ def build_latin_serifs(out):
     """The Latin boxes with an `o` of a 60-unit stroke, so that the standard width is 60, and three L shapes
     (stem 100..180, bar from the baseline) mapped from U+0250: bar 70 under a stem top at 600, bar 70 under a top at
     633 and bar 70 under a top at 634; and at U+0253 a u of two contours whose left stem top lands on the
-    bowl's bottom as a serif while the right stem, a box of its own, links the same edges. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    bowl's bottom as a serif while the right stem, a box of its own, links the same edges. U+0254 and U+0255 are a V whose
+    vertex follows a control point 8 units away (near, so the vertex is weak) or 24 (not near). The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3825,6 +3834,8 @@ def build_latin_serifs(out):
         (0x252, [(100, 0), (100, 634), (180, 634), (180, 70), (500, 70), (500, 0)]),
         (0x253, [[(100, 0), (100, 500), (200, 500), (200, 70), (300, 70), (300, 0)],
                  [(410, 0), (410, 500), (500, 500), (500, 0)]]),
+        (0x254, [(0, 500), (100, 500), (248, 126, 0), (250, 120), (400, 500), (500, 500), (300, 0), (200, 0)]),
+        (0x255, [(0, 500), (100, 500), (244, 138, 0), (250, 120), (400, 500), (500, 500), (300, 0), (200, 0)]),
     ])
 
 
@@ -5681,7 +5692,8 @@ FIXTURES = {
     "latin-serifs.ttf": (build_latin_serifs,
         "glyf: the Latin boxes with an o of a 60-unit stroke and three L shapes whose stem tops are 600, 633 and 634 "
         "units above the bar, and a u whose bowl keeps its height under a serif its edge also links past, for the automatic "
-        "hinter's serifs: a top lands on the bar within 169/16 standard widths"),
+        "hinter's serifs: a top lands on the bar within 169/16 standard widths; and two Vs whose vertex follows a control point "
+        "8 or 24 units away, for which points are near"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

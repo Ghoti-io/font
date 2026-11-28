@@ -248,6 +248,7 @@ typedef struct AfGlyph {
    *  exactly when its top is fitted 64/64 or more above its bottom (63 is not), whatever its scaled height; at the
    *  snapped (normal) height, or the scaled one, no single threshold fits all three sizes. */
   const int64_t * cross_fit;
+  int64_t up;          ///< Font units per em.
   AfSeg * segs;
   size_t seg_count;
   size_t * seg_points;
@@ -256,6 +257,8 @@ typedef struct AfGlyph {
   size_t edge_count;
   int64_t * out_y;     ///< The hinted y, 26.6.
   bool * touched;
+  /** Near the last point before it, along its contour, that is not near its own: weak (see af_weak). */
+  bool * near_prev;
   void * block;
 } AfGlyph;
 
@@ -278,7 +281,7 @@ static GFNT_Result af_glyph_load(const GFNT_Allocator * a, const GFNT_Outline * 
   memset(g, 0, sizeof *g);
   g->n = n;
   g->contours = contours;
-  bytes = cap * (sizeof(int64_t) * 3u + sizeof(bool) * 2u + sizeof(int8_t) * 2u + sizeof(size_t) * 4u)
+  bytes = cap * (sizeof(int64_t) * 3u + sizeof(bool) * 3u + sizeof(int8_t) * 2u + sizeof(size_t) * 4u)
       + (contours ? contours : 1u) * sizeof(size_t) * 2u
       + cap * (sizeof(AfSeg) + sizeof(AfEdge)) + (cap * 2u + 4u) * sizeof(size_t) + 64u;
   block = a->calloc_fn(a->ctx, 1, bytes);
@@ -303,6 +306,7 @@ static GFNT_Result af_glyph_load(const GFNT_Allocator * a, const GFNT_Outline * 
   AF_TAKE(seg_points, size_t, cap * 2u + 4u);
   AF_TAKE(on, bool, cap);
   AF_TAKE(touched, bool, cap);
+  AF_TAKE(near_prev, bool, cap);
   AF_TAKE(in_dir, int8_t, cap);
   AF_TAKE(out_dir, int8_t, cap);
 #undef AF_TAKE
@@ -358,17 +362,20 @@ static bool af_horizontal(int d) {
 
 /** Horizontal segments: maximal runs of consecutive points whose outgoing vector has one horizontal direction.
  *  Runs shorter than a hundredth of an em, `up` units per em, are left out. */
-/* Two points are near each other when neither coordinate differs by more than this many 2048ths of an em. The
- * direction of a vector that ends on a near point is taken to the point after it, and a flat run goes across them. */
-#define AF_NEAR_NUM 16
+/* Two points are near each other when their coordinates differ by less than this many 2048ths of an em in all, the
+ * two differences added, in whole font units. The direction of a vector that ends on a near point is taken to the
+ * point after it, a flat run goes across them, and a point near the one before it is weak. Measured with the crotch of
+ * Liberation Sans y, whose off-curve point before the vertex FreeType skips when it is |dx| + |dy| = 19 units away and
+ * not at 20 (2048 units), at 8 and not 9 (1000 units), at every size and in every direction tried. */
+#define AF_NEAR_NUM 20
 #define AF_NEAR_DEN 2048
 
-/** Whether a vector is shorter than the near limit along both axes. */
+/** Whether a vector is shorter than the near limit. */
 static bool af_near(int64_t dx, int64_t dy, int64_t up) {
   int64_t ax = dx < 0 ? -dx : dx;
   int64_t ay = dy < 0 ? -dy : dy;
 
-  return (ax > ay ? ax : ay) * AF_NEAR_DEN < up * AF_NEAR_NUM;
+  return ax + ay < up * AF_NEAR_NUM / AF_NEAR_DEN;
 }
 
 /** The first point after p, along its contour, that is not near it; the next one when every other point is. */
@@ -423,7 +430,27 @@ static int64_t af_cross_length(const AfGlyph * g, const AfSeg * s) {
 }
 
 static void af_segments(AfGlyph * g, int64_t up) {
+  g->up = up;
   af_near_directions(g, up);
+  // A run of points near each other is measured from the point it starts at: Liberation Sans p's stem joins the bowl
+  // through three points 19 and 4 units apart, and only the middle one is near (the third is 23 from the first).
+  for (size_t c = 0; c < g->contours; ++c) {
+    size_t start = g->first[c];
+    size_t n = g->count[c];
+    size_t anchor = start + (n ? n - 1u : 0u);
+
+    for (size_t k = 0; k < n; ++k) {
+      size_t i = start + k;
+
+      g->near_prev[i] = k > 0 && af_near(g->x[i] - g->x[anchor], g->y[i] - g->y[anchor], up);
+      if (k == 0) {
+        g->near_prev[i] = af_near(g->x[i] - g->x[g->prev[i]], g->y[i] - g->y[g->prev[i]], up);
+      }
+      if (!g->near_prev[i]) {
+        anchor = i;
+      }
+    }
+  }
   g->seg_count = 0;
   g->seg_point_count = 0;
   for (size_t c = 0; c < g->contours; ++c) {
@@ -711,6 +738,11 @@ static int64_t af_hypot(int64_t x, int64_t y) {
 /** Off the curve, or on it with the same direction in and out. */
 static bool af_weak(const AfGlyph * g, size_t i) {
   if (!g->on[i]) {
+    return true;
+  }
+  // A point near the one before it, on the curve or off it, is weak: the vertex of Liberation Sans y's crotch, an
+  // off-curve point 13 units before it, is interpolated along the contour, not between edges.
+  if (g->near_prev[i]) {
     return true;
   }
   if (g->in_dir[i] == g->out_dir[i] && g->out_dir[i] != 0) {

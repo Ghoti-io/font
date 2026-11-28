@@ -293,6 +293,22 @@ TEST(Autofit, BothAxesKeepABowlsHeightUnderASerifWhoseEdgeAlsoLinksElsewhere) {
   EXPECT_EQ(u.points[4].second, 105);
 }
 
+// A point less than 20/2048 em (|dx| + |dy|) after the one before it is weak, interpolated along its contour rather than
+// between edges: the vertex of a V that follows a control point 8 units away (U+0254) is placed with its neighbours, at
+// 99/64 at 12 px; 24 units away (U+0255) it is a strong point between the edges, at 92/64. FreeType agrees on both.
+TEST(Autofit, APointNearTheOneBeforeItIsInterpolatedAlongItsContour) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted nearv = hinted(font.face, glyph_of(font.face, 0x254), 12, mode);
+    Hinted farv = hinted(font.face, glyph_of(font.face, 0x255), 12, mode);
+    ASSERT_EQ(nearv.points.size(), 8u);
+    ASSERT_EQ(farv.points.size(), 8u);
+    EXPECT_EQ(nearv.points[3].second, 99) << mode;
+    EXPECT_EQ(farv.points[3].second, 92) << mode;
+  }
+}
+
 // From three pixels a bar with such a serif is snapped like any other: at 48 px the 215/64 bar goes to the standard
 // width's 187, not to 192.
 TEST(Autofit, BothAxesSnapAKeptBarFromThreePixels) {

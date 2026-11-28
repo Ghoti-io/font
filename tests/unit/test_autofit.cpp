@@ -340,6 +340,32 @@ TEST(Autofit, BothAxesGiveUpPartOfAZonesPullOnAStemFromThreePixels) {
   }
 }
 
+// An E whose arm ends are at 599, 580 and 610, its arms 142 units thick (U+0258). At 16 px an arm is fitted more
+// than a pixel and a half thick, so its end is an edge; the top and bottom ends, 11 units apart, are grouped as one,
+// and every point on it takes the edge's place, 512, rather than keeping its own 11 units from the other. FreeType
+// agrees, and puts the middle end there too.
+TEST(Autofit, BothAxesPutEveryPointOfAnArmEndEdgeOnTheEdge) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted e = hinted(font.face, glyph_of(font.face, 0x258), 16, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(e.points.size(), 12u);
+  EXPECT_EQ(e.points[2].first, 512);
+  EXPECT_EQ(e.points[6].first, 512);
+  EXPECT_EQ(e.points[10].first, 512);
+}
+
+// The same E at 10 px, where an arm is fitted under a pixel and a half thick: its ends are no edges, and each moves
+// with the stem by its own scaled place (324, 312, 332), rather than the bottom one being grouped with the top.
+TEST(Autofit, BothAxesMoveAThinArmsEndWithTheStem) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted e = hinted(font.face, glyph_of(font.face, 0x258), 10, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(e.points.size(), 12u);
+  EXPECT_EQ(e.points[2].first, 324);
+  EXPECT_EQ(e.points[6].first, 312);
+  EXPECT_EQ(e.points[10].first, 332);
+}
+
 // A bottom zone other than the baseline does not pull so: an Arabic box from the descender (-300) to 450, whose
 // bottom the zone moves up 13/64 at 14 px, keeps its scaled 672/64 rounded to eleven pixels (top at 448, not 384).
 TEST(Autofit, BothAxesTakeNoPullFromADescenderZone) {

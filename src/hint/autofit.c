@@ -615,12 +615,18 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
   g->edge_count = 0;
   // A short segment (AfGlyph::cross_fit) is left out, unless it is round and links to one that is not short: the
   // inner curve of an s, under a pixel tall, is a stem with the long outer one in FreeType's fitting, while a round
-  // dot (both its sides short) and a serif slab's flat ends are no edges at all.
+  // dot (both its sides short) and a serif slab's flat ends are no edges at all. So is a serif segment under a pixel
+  // and a half by that measure: E's and r's arm ends of that size move with what is around them rather than as edges
+  // (a stem with an arm 40 to 140 units thick along its top, 11 to 24 px: an edge from 96/64); a lone segment, with
+  // no stem to be a serif of, stays (c's terminal).
   for (size_t i = 0; i < g->seg_count; ++i) {
     AfSeg * s = &g->segs[i];
     ptrdiff_t partner = s->link >= 0 ? s->link : s->serif;
 
     s->dead = s->shortseg && (!s->round || partner < 0 || g->segs[partner].shortseg);
+    if (g->cross_fit && s->link < 0 && s->serif >= 0 && s->fitlen < 96) {
+      s->dead = true;
+    }
   }
   for (size_t i = 0; i < g->seg_count; ++i) {
     AfSeg * s = &g->segs[i];
@@ -1635,12 +1641,6 @@ static void af_fit_points(AfGlyph * g, const AfScript * script) {
       const AfEdge * ed = &g->edges[seg->edge];
 
       g->out_y[p] = ed->pos;
-      // In x, a segment on an edge that is no stem keeps its own scaled offset from the edge: E's three arm ends,
-      // grouped as one edge 31 and 18 units apart, are fitted apart by those distances (in y, and on a stem's edge,
-      // every point takes the edge's position).
-      if (g->x_axis && ed->link < 0) {
-        g->out_y[p] = ed->pos + af_mulfix(seg->pos - ed->fpos, yscale);
-      }
       g->touched[p] = true;
     }
   }

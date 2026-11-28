@@ -3830,7 +3830,8 @@ def build_latin_serifs(out):
     U+00EC are one i, its dot 80 units above the stem: FreeType keeps the mark of U+00EC (i with grave) a pixel clear of
     the stem, and leaves U+0256's where the fitting puts it. U+0257 is a lone bar from 14 units under the baseline, 182
     tall: the baseline zone pulls its bottom up into it, which makes it round its height from three pixels as if half
-    that move shorter. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    that move shorter. U+0258 is an E with arm ends at 599, 580 and 610 and arms 142 thick: an arm end is an x edge
+    only from a pixel and a half thick, and every point of an edge takes its place. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3843,6 +3844,8 @@ def build_latin_serifs(out):
         (0x256, [[(100, 0), (100, 500), (180, 500), (180, 0)], [(100, 580), (100, 760), (180, 760), (180, 580)]]),
         (0xEC, [[(100, 0), (100, 500), (180, 500), (180, 0)], [(100, 580), (100, 760), (180, 760), (180, 580)]]),
         (0x257, [(100, -14), (100, 168), (180, 168), (180, -14)]),
+        (0x258, [(92, 0), (92, 729), (599, 729), (599, 587), (280, 587), (280, 451), (580, 451), (580, 309), (280, 309),
+                 (280, 142), (610, 142), (610, 0)]),
     ])
 
 
@@ -5702,7 +5705,7 @@ FIXTURES = {
         "hinter's serifs: a top lands on the bar within 169/16 standard widths; and two Vs whose vertex follows a control point "
         "8 or 24 units away, for which points are near; and one i at U+0256 and U+00EC, whose mark only the second keeps a "
         "pixel clear; and a bar from under the baseline at U+0257, whose width gives up part of the zone's pull from "
-        "three pixels"),
+        "three pixels; and an E at U+0258 whose arm ends are x edges only from a pixel and a half thick"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

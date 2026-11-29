@@ -632,14 +632,17 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
   }
   threshold = yscale ? af_divfix(threshold, yscale) : 0;
   g->edge_count = 0;
-  // A short segment (AfGlyph::cross_fit) is left out, unless it is round and links to one that is not short: the
-  // inner curve of an s, under a pixel tall, is a stem with the long outer one in FreeType's fitting, while a round
-  // dot (both its sides short) and a serif slab's flat ends are no edges at all.
+  // A short segment (AfGlyph::cross_fit) is left out, unless it is round, at least 44/64 of a pixel long by that
+  // measure, and links to one that is not short: the inner curve of an s, under a pixel tall, is a stem with the long
+  // outer one in FreeType's fitting, while a round dot (both its sides short), a serif slab's flat ends and the small
+  // round end of a hook or terminal (C059's J, c and r, Nimbus Roman's a and з, 11 to 40/64 long) are no edges at all.
+  // The 44 is measured: over the round short segments of ten faces, each kept and dropped in turn, it agrees with
+  // FreeType on 469 of 540 where one choice matched and the other did not, against 362 for keeping them all.
   for (size_t i = 0; i < g->seg_count; ++i) {
     AfSeg * s = &g->segs[i];
     ptrdiff_t partner = s->link >= 0 ? s->link : s->serif;
 
-    s->dead = s->shortseg && (!s->round || partner < 0 || g->segs[partner].shortseg);
+    s->dead = s->shortseg && (!s->round || partner < 0 || g->segs[partner].shortseg || s->fitlen < 44);
     s->edge = -1;
   }
   // The segments that start edges first. Then a serif segment under a pixel and a half by the same measure starts

@@ -1432,9 +1432,9 @@ check-oracle-autohint: $(EXAMPLES)
 		python3 $(ORACLE)/hint_cff_diff.py --autoxy --pool sfnt --files tests/data/fonts/latin-greek-boxes.ttf \
 		--ppem 8,9,10,11,12,13,14,16,17,20,24,32 --stride 1 --floor 1.0 --advance-floor 1.0
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --floor 0.967 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --floor 0.845 --advance-floor 0.959 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script greek --floor 0.728 --advance-floor 0.923 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script cyrillic --floor 0.778 --advance-floor 0.952 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --floor 0.856 --advance-floor 0.960 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script greek --floor 0.733 --advance-floor 0.923 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script cyrillic --floor 0.792 --advance-floor 0.957 --show 0
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script greek --floor 0.883 --show 0
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script cyrillic --floor 0.952 --show 0
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script latin --floor 0.982 --show 0 \

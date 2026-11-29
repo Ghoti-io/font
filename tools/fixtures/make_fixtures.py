@@ -3851,7 +3851,9 @@ def build_latin_serifs(out):
     underside is at 440 between the stems and 451 under the flags outside them: 11 units, under a fifth of the
     standard width, so one edge, though at 8 px both 11 and the limit round to the same 64ths. U+0260 is a bar
     150 tall whose underside is two segments, at 0 across the contour's first point and at 10: the edge they make
-    takes its position from the one that holds the first point, so the bar is 150 units tall. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    takes its position from the one that holds the first point, so the bar is 150 units tall. U+0261 is a small D
+    whose counter's right side is a curve 60 units tall, a round segment the normal target's x leaves out under
+    44/64 of a pixel. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3876,6 +3878,8 @@ def build_latin_serifs(out):
         (0x25F, [(100, 0), (100, 451), (60, 451), (60, 500), (520, 500), (520, 451), (480, 451), (480, 0), (400, 0),
                  (400, 440), (180, 440), (180, 0)]),
         (0x260, [(250, 0), (100, 0), (100, 150), (550, 150), (550, 10), (400, 10), (400, 0)]),
+        (0x261, [[(0, 0, 1), (0, 200, 1), (200, 200, 1), (260, 200, 0), (260, 100, 1), (260, 0, 0), (200, 0, 1)],
+                 [(100, 30, 1), (150, 30, 1), (200, 70, 0), (200, 100, 1), (200, 130, 0), (150, 170, 1), (100, 170, 1)]]),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5743,7 +5747,8 @@ FIXTURES = {
         "and one box from just above the descender zone at U+025C and U+00C7, the second fitted without that zone; "
         "and at U+025D and U+025E a corner between two diagonals, weak within one quadrant and strong where it turns back; "
         "and at U+025F a bar whose underside is 11 units higher under its flags than between its stems, one edge; "
-        "and at U+0260 a bar whose underside steps 10 units, the edge placed by the segment holding the first point"),
+        "and at U+0260 a bar whose underside steps 10 units, the edge placed by the segment holding the first point; "
+        "and at U+0261 a D whose counter side is a short round segment, no x edge"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

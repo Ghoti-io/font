@@ -444,6 +444,18 @@ TEST(Autofit, BothTargetsPlaceAnEdgeByTheSegmentHoldingTheFirstPoint) {
   }
 }
 
+// In x a round segment under 44/64 of a pixel tall (by the light target's y) is no edge, though it links to a long
+// one: U+0261's counter side is a curve 60 units tall at 200, which at 9 px the outer bowl's edge does not pair with,
+// so the bowl's right side goes to 126 (as an edge with that side it went to 136). FreeType agrees.
+TEST(Autofit, BothAxesDropAShortRoundSegmentUnderFortyFourSixtyFourths) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x261), 9, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 14u);
+  EXPECT_EQ(s.points[2].first, 126);
+  EXPECT_EQ(s.points[10].first, 122);
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

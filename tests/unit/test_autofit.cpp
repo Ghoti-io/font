@@ -382,6 +382,22 @@ TEST(Autofit, BothAxesKeepALeftBearingAStemBeganWith) {
   EXPECT_EQ(further.points[4].first, 53);
 }
 
+// One box from 200 units under the baseline, 10 above the descender zone, at U+025C and at U+00C7 (C with cedilla),
+// which FreeType fits without the descender zone: at 13 px the first box's bottom goes to the zone, -192, and the
+// second's keeps its stem's own place, -160. In both targets. FreeType agrees.
+TEST(Autofit, BothTargetsFitACedillaLetterWithoutTheDescenderZone) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted zone = hinted(font.face, glyph_of(font.face, 0x25C), 13, mode);
+    Hinted cedilla = hinted(font.face, glyph_of(font.face, 0xC7), 13, mode);
+    ASSERT_EQ(zone.points.size(), 4u);
+    ASSERT_EQ(cedilla.points.size(), 4u);
+    EXPECT_EQ(zone.points[0].second, -192);
+    EXPECT_EQ(cedilla.points[0].second, -160);
+  }
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

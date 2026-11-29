@@ -112,7 +112,8 @@ struct GFNT_Autofit {
   uint8_t * script_of;  ///< The script of each glyph; absent for a face with no cmap letters of another script.
   uint32_t glyph_count;
   /** Per glyph: AF_NONBASE for one FreeType does not fit to the blue zones (a mark or an accent), AF_ADJUST_UP and
-   *  AF_ADJUST_DOWN for a letter whose mark is kept a pixel clear of it (af_adjust_marks); absent when none. */
+   *  AF_ADJUST_DOWN for a letter whose mark is kept a pixel clear of it (af_adjust_marks), AF_NO_DESCENDER for one
+   *  fitted without the descender zone; absent when none. */
   uint8_t * nonbase;
 };
 
@@ -251,6 +252,7 @@ typedef struct AfGlyph {
    *  exactly when its top is fitted 64/64 or more above its bottom (63 is not), whatever its scaled height; at the
    *  snapped (normal) height, or the scaled one, no single threshold fits all three sizes. */
   const int64_t * cross_fit;
+  bool no_descender;   ///< A letter FreeType fits without the descender zone (see af_no_descender_ranges).
   int64_t up;          ///< Font units per em.
   AfSeg * segs;
   size_t seg_count;
@@ -1053,6 +1055,7 @@ static const uint32_t af_nonbase_ranges[][2] = {
 #define AF_NONBASE 1u
 #define AF_ADJUST_UP 2u
 #define AF_ADJUST_DOWN 4u
+#define AF_NO_DESCENDER 8u
 
 /*
  * The letters whose mark FreeType keeps at least a pixel clear of the rest of the glyph: above for these (a dot, an
@@ -1087,6 +1090,31 @@ static const uint32_t af_adjust_up_ranges[][2] = {
   {0x1FE0, 0x1FE1}, {0x1FE4, 0x1FE5}, {0x1FE8, 0x1FE9}, {0x1FF2, 0x1FF2}, {0x1FF4, 0x1FF4}, {0x2C7C, 0x2C7C},
 };
 
+/*
+ * The letters FreeType fits without the descender zone: the Latin ones with a cedilla, an ogonek, a hook or a tail
+ * below (Ç, Ą, Ş, Ų, Ø), the Cyrillic capitals with a descender (Ц, Щ, Џ, Қ), and a few others (Ϗ, Ϣ, Ꙁ). Measured,
+ * not taken from FreeType: Liberation Sans Ц with its tail's bottom moved onto the descender zone, placed at each
+ * code point of the ranges the table above was measured over, and of Latin Extended-E and Cyrillic Extended-A, -B and
+ * -C, in a face with that script's own letters (`autohint_probe.py` with code points of its own); these are
+ * the code points where its tail's bottom keeps its own place (-172/64 at 12 px) and does not go to the zone (-192).
+ * The small Cyrillic letters with a descender (ц, щ) take the zone. The ordinal indicators, the superscript digits and
+ * the modifier letters come out at other heights again: FreeType fits them with zones of their own, not reproduced.
+ */
+static const uint32_t af_no_descender_ranges[][2] = {
+  {0x00C7, 0x00C7}, {0x00D8, 0x00D8}, {0x00E7, 0x00E7}, {0x00F8, 0x00F8}, {0x0104, 0x0105}, {0x0118, 0x0119},
+  {0x012E, 0x012F}, {0x015E, 0x015F}, {0x0162, 0x0163}, {0x0172, 0x0173}, {0x01AB, 0x01AB}, {0x01AE, 0x01AE},
+  {0x01EA, 0x01ED}, {0x0224, 0x0225}, {0x0228, 0x0229}, {0x023A, 0x023B}, {0x023F, 0x0240}, {0x03CF, 0x03CF},
+  {0x03E2, 0x03E2}, {0x040F, 0x040F}, {0x0426, 0x0426}, {0x0429, 0x0429}, {0x0480, 0x0480}, {0x048A, 0x048A},
+  {0x0496, 0x0496}, {0x0498, 0x0498}, {0x049A, 0x049A}, {0x04A2, 0x04A2}, {0x04AA, 0x04AA}, {0x04AC, 0x04AC},
+  {0x04B2, 0x04B2}, {0x04B4, 0x04B4}, {0x04B6, 0x04B6}, {0x04BE, 0x04BE}, {0x04C5, 0x04C5}, {0x04C9, 0x04C9},
+  {0x04CB, 0x04CB}, {0x04CD, 0x04CD}, {0x04F6, 0x04F6}, {0x04FA, 0x04FA}, {0x0506, 0x0506}, {0x0524, 0x0524},
+  {0x0526, 0x0526}, {0x052E, 0x052E}, {0x1E08, 0x1E09}, {0x1E1C, 0x1E1D}, {0x1E28, 0x1E29}, {0x2C64, 0x2C64},
+  {0x2C67, 0x2C6C}, {0x2C6E, 0x2C6E}, {0x2C7E, 0x2C7F}, {0xA640, 0xA640}, {0xA642, 0xA642}, {0xA688, 0xA688},
+  {0xA68A, 0xA68A}, {0xA68E, 0xA68E}, {0xA690, 0xA690}, {0xA696, 0xA696}, {0xA726, 0xA727}, {0xA756, 0xA756},
+  {0xA758, 0xA758}, {0xA771, 0xA774}, {0xA776, 0xA776}, {0xA790, 0xA791}, {0xA794, 0xA795}, {0xA7C0, 0xA7C1},
+  {0xA7C4, 0xA7C6}, {0xA7CC, 0xA7CD}, {0xAB3C, 0xAB3C}, {0xAB46, 0xAB46}, {0xAB66, 0xAB67},
+};
+
 static const uint32_t af_adjust_down_ranges[][2] = {
   {0x0122, 0x0122}, {0x0136, 0x0137}, {0x013B, 0x013C}, {0x0145, 0x0146}, {0x0156, 0x0157}, {0x0218, 0x021B},
   {0x1E00, 0x1E01}, {0x1E04, 0x1E07}, {0x1E0C, 0x1E13}, {0x1E18, 0x1E1B}, {0x1E24, 0x1E25}, {0x1E2A, 0x1E2C},
@@ -1119,17 +1147,19 @@ static GFNT_Result af_nonbase_map(const GFNT_Face * face, GFNT_Autofit * af) {
       }
     }
   }
-  for (int t = 0; t < 2; ++t) {
-    const uint32_t (*ranges)[2] = t == 0 ? af_adjust_up_ranges : af_adjust_down_ranges;
-    size_t n = t == 0 ? sizeof af_adjust_up_ranges / sizeof af_adjust_up_ranges[0]
-                      : sizeof af_adjust_down_ranges / sizeof af_adjust_down_ranges[0];
+  for (int t = 0; t < 3; ++t) {
+    static const unsigned flags[3] = {AF_ADJUST_UP, AF_ADJUST_DOWN, AF_NO_DESCENDER};
+    const uint32_t (*ranges)[2] = t == 0 ? af_adjust_up_ranges : t == 1 ? af_adjust_down_ranges : af_no_descender_ranges;
+    size_t n = t == 0   ? sizeof af_adjust_up_ranges / sizeof af_adjust_up_ranges[0]
+               : t == 1 ? sizeof af_adjust_down_ranges / sizeof af_adjust_down_ranges[0]
+                        : sizeof af_no_descender_ranges / sizeof af_no_descender_ranges[0];
 
     for (size_t r = 0; r < n; ++r) {
       for (uint32_t cp = ranges[r][0]; cp <= ranges[r][1]; ++cp) {
         uint32_t glyph = 0;
 
         if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
-          af->nonbase[glyph] |= t == 0 ? AF_ADJUST_UP : AF_ADJUST_DOWN;
+          af->nonbase[glyph] |= (uint8_t)flags[t];
         }
       }
     }
@@ -1455,7 +1485,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       const AfZone * zone = &script->zones[z];
       int64_t d;
 
-      if (nonbase || !zone->present || !zone->active || zone->top != e->top) {
+      if (nonbase || !zone->present || !zone->active || zone->top != e->top || (z == AF_DESC && g->no_descender)) {
         continue;
       }
       d = af_mulfix(e->fpos - zone->ref, yscale);
@@ -1940,6 +1970,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   af_link_segments(&g, af->upem, script->stdw);
   nonbase = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NONBASE);
   adjust = af->nonbase && glyph < af->glyph_count ? af->nonbase[glyph] & (AF_ADJUST_UP | AF_ADJUST_DOWN) : 0;
+  g.no_descender = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NO_DESCENDER);
   af_edges(&g, script->yscale, script->stdw);
   if (af->xy) {
     // The light target's y, kept for the x segments' lengths, then the snapped one.

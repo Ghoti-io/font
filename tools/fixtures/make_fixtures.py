@@ -3843,7 +3843,9 @@ def build_latin_serifs(out):
     contour of its own: the third is placed from the first, the anchor, not from the second. U+025A is a stem 6 units
     right of the origin and U+025B the same with a point 2 units right of it, each with its xMin as its left side
     bearing, as a real font has (the others have 0): where the fitting puts the stem left of the origin the outline
-    moves a pixel right, with the further point or without. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    moves a pixel right, with the further point or without. U+025C and U+00C7 are one box 10 units above the
+    descender zone: FreeType fits a C with cedilla without that zone, so from 13 px its bottom is a pixel or two
+    above U+025C's. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3862,6 +3864,8 @@ def build_latin_serifs(out):
                  [(600, 0), (600, 500), (680, 500), (680, 0)]]),
         (0x25A, [(6, 0), (6, 500), (86, 500), (86, 0)], True),
         (0x25B, [[(6, 0), (6, 500), (86, 500), (86, 0)], [(2, 600), (46, 700), (66, 600)]], True),
+        (0x25C, [(100, -200), (100, 500), (180, 500), (180, -200)]),
+        (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
 
@@ -5724,7 +5728,8 @@ FIXTURES = {
         "three pixels; and an E at U+0258 whose arm ends are x edges only from a pixel and a half thick; and "
         "three stems of their own contours at U+0259, the third placed from the anchor; and at U+025A and U+025B a "
         "stem 6 units right of the origin, the second with a point further left, each with its xMin as its left side "
-        "bearing, which the normal target moves a pixel right when the fitting has put the stem left of the origin"),
+        "bearing, which the normal target moves a pixel right when the fitting has put the stem left of the origin; "
+        "and one box from just above the descender zone at U+025C and U+00C7, the second fitted without that zone"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

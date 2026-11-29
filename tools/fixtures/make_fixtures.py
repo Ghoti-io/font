@@ -3852,10 +3852,12 @@ def build_latin_serifs(out):
     underside is at 440 between the stems and 451 under the flags outside them: 11 units, under a fifth of the
     standard width, so one edge, though at 8 px both 11 and the limit round to the same 64ths. U+0260 is a bar
     150 tall whose underside is two segments, at 0 across the contour's first point and at 10: the edge they make
-    takes its position from the one that holds the first point, so the bar is 150 units tall. U+0261 is a small D
-    whose counter's right side is a curve 60 units tall, a round segment the normal target's x leaves out under
-    44/64 of a pixel. U+0262 is an arm with a serif whose rounded end is a lone round segment 26 units tall, which
-    the normal target's x keeps from 44/64 of a pixel (at 32 px). U+0263 is a bowl open to the left, its round
+    takes its position from the one that holds the first point, so the bar is 150 units tall. In the normal target's x a segment is an edge from a
+    pixel long, measured on the scaled outline from halfway along the leg before it to halfway along the one after
+    it. U+0261 is a small D whose counter's right side is a curve 60 units tall between legs of 40, 100 in all, no
+    edge at 9 px. U+0262 is an arm with a serif whose rounded end is a lone round segment 26 units tall between legs
+    of 12 and 13, an edge at 32 px. U+0264 is a flat side 40 units tall above a diagonal leg 100 units tall, an
+    edge from 12 px. U+0263 is a bowl open to the left, its round
     outer side the glyph's only x edge, 20 units from the advance: with one x edge FreeType keeps the scaled advance,
     rounded, and moves nothing. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
@@ -3886,6 +3888,7 @@ def build_latin_serifs(out):
                  [(100, 30, 1), (150, 30, 1), (200, 70, 0), (200, 100, 1), (200, 130, 0), (150, 170, 1), (100, 170, 1)]]),
         (0x262, [(250, 642, 1), (465, 642, 1), (492, 642, 0), (508, 630, 0), (508, 617, 1), (508, 604, 0), (501, 591, 0), (482, 568, 1), (350, 300, 1), (290, 300, 1)], True),
         (0x263, [(100, 0, 1), (580, 0, 0), (580, 250, 1), (580, 500, 0), (100, 500, 1), (130, 450, 1), (520, 250, 1), (130, 50, 1)], True),
+        (0x264, [(250, 642), (508, 642), (508, 602), (408, 502), (378, 502), (250, 300)]),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5754,9 +5757,10 @@ FIXTURES = {
         "and at U+025D and U+025E a corner between two diagonals, weak within one quadrant and strong where it turns back; "
         "and at U+025F a bar whose underside is 11 units higher under its flags than between its stems, one edge; "
         "and at U+0260 a bar whose underside steps 10 units, the edge placed by the segment holding the first point; "
-        "and at U+0261 a D whose counter side is a short round segment, no x edge; "
-        "and at U+0262 an arm whose serif ends in a lone short round segment, an x edge from 44/64; "
-        "and at U+0263 a bowl whose round side is its only x edge, which keeps the rounded scaled advance"),
+        "and at U+0261 a D whose counter side, with half its legs, is under a pixel, no x edge; "
+        "and at U+0262 an arm whose serif ends in a lone round segment that half its legs make over a pixel, an x edge; "
+        "and at U+0263 a bowl whose round side is its only x edge, which keeps the rounded scaled advance; "
+        "and at U+0264 a short flat side that half its long leg makes over a pixel, an x edge"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

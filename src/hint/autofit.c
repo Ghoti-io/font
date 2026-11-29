@@ -207,8 +207,9 @@ typedef struct AfSeg {
   int64_t pos;
   bool round;
   bool top;
-  bool shortseg;     ///< With AfGlyph::cross_fit: under a pixel long by that measure.
-  int64_t fitlen;    ///< With AfGlyph::cross_fit: its length by that measure.
+  /** With AfGlyph::x_axis: its length along its run, 26.6 at AfGlyph::run_scale, from halfway along the leg into
+   *  its first point to halfway along the leg out of its last (see af_edges). */
+  int64_t runlen;
   bool dead;         ///< Left out of the edges.
   ptrdiff_t link;
   ptrdiff_t serif;
@@ -245,13 +246,8 @@ typedef struct AfGlyph {
   size_t * count;      ///< Points in it.
   bool clockwise;
   bool x_axis;         ///< The outline is turned a quarter and its "y" is x (::GFNT_HINT_MODE_AUTO_XY).
-  /** With x_axis, each point's y as the light target fits it: an x segment shorter than a pixel by that measure is
-   *  no edge (unless it is round and linked to a longer one; see af_edges), so the ends of a serif slab under a pixel
-   *  tall move with the stem they flank and a small dot keeps its scaled place (a round dot beside a stem: fitted
-   *  from a light height of 68/64, not at 60). Measured with a serif I of every slab height at 12, 16 and 24 px: the slab's ends are a stem
-   *  exactly when its top is fitted 64/64 or more above its bottom (63 is not), whatever its scaled height; at the
-   *  snapped (normal) height, or the scaled one, no single threshold fits all three sizes. */
-  const int64_t * cross_fit;
+  /** With x_axis: the corrected y scale, 16.16, by which the length of a segment along its run is taken. */
+  int64_t run_scale;
   bool no_descender;   ///< A letter FreeType fits without the descender zone (see af_no_descender_ranges).
   int64_t up;          ///< Font units per em.
   AfSeg * segs;
@@ -420,20 +416,6 @@ static void af_near_directions(AfGlyph * g, int64_t up) {
   }
 }
 
-/** The extent of a segment's points along the other axis, as AfGlyph::cross_fit measures them. */
-static int64_t af_cross_length(const AfGlyph * g, const AfSeg * s) {
-  int64_t lo = INT64_MAX;
-  int64_t hi = INT64_MIN;
-
-  for (size_t k = 0; k < s->count; ++k) {
-    int64_t v = g->cross_fit[g->seg_points[s->first + k]];
-
-    lo = v < lo ? v : lo;
-    hi = v > hi ? v : hi;
-  }
-  return hi - lo;
-}
-
 static void af_segments(AfGlyph * g, int64_t up) {
   g->up = up;
   af_near_directions(g, up);
@@ -525,8 +507,15 @@ static void af_segments(AfGlyph * g, int64_t up) {
           min_x = g->x[p] < min_x ? g->x[p] : min_x;
           max_x = g->x[p] > max_x ? g->x[p] : max_x;
         }
-        s->fitlen = g->cross_fit ? af_cross_length(g, s) : 0;
-        s->shortseg = g->cross_fit && s->fitlen < 64;
+        s->runlen = 0;
+        if (g->x_axis) {
+          size_t first = g->seg_points[s->first];
+          size_t last = g->seg_points[s->first + s->count - 1u];
+          int64_t in = g->x[first] - g->x[g->prev[first]];
+          int64_t out = g->x[g->next[last]] - g->x[last];
+
+          s->runlen = af_mulfix(2 * (max_x - min_x) + (in < 0 ? -in : in) + (out < 0 ? -out : out), g->run_scale) / 2;
+        }
         s->dead = false;
         if ((max_x - min_x) * AF_MIN_SEGMENT_DIV < up) {
           g->seg_point_count = s->first;
@@ -632,29 +621,31 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
   }
   threshold = yscale ? af_divfix(threshold, yscale) : 0;
   g->edge_count = 0;
-  // A short segment (AfGlyph::cross_fit) is left out, unless it is round and at least 44/64 of a pixel long by that
-  // measure, whatever it links to: the inner curve of an s, under a pixel tall, is a stem with the long outer one in
-  // FreeType's fitting, and a serif bracket on a diagonal (Nimbus Roman's K, X and w) an edge of its own, while a
-  // serif slab's flat ends and the small round end of a hook or terminal (C059's J, c and r, Nimbus Roman's a and з,
-  // 11 to 40/64 long) are no edges at all. The 44 is measured: each round short segment of ten faces kept and dropped
-  // in turn, it agrees with FreeType where one choice matched and the other did not on 469 of 540 that link to a long
-  // segment (362 keeping them all), and from the same 44 to 48 for those that link to a short one or to none.
+  // In x a segment under a pixel long (AfSeg::runlen) is left out, round or flat. The length is taken on the scaled
+  // outline, with the corrected y scale, and reaches halfway along the leg into the segment's first point and halfway
+  // along the leg out of its last, whatever those legs are: in FreeType's fitting a serif's round end 26 units tall
+  // between legs of 12 and 13 at 1000 per em is an edge from 26 px, a flat one 40 tall above a diagonal 100 tall from
+  // 12 px. Measured on generated shapes, each varying one thing: the segment's height at every size from 8 to 40 px
+  // (each switches where its length passes 64/64, and only with the corrected scale), the leg on either side (0 to
+  // 160 units tall, on-curve or not: each moves the switch by half its height, a square corner by nothing), the
+  // segment's place in the glyph (no effect, so the y fitting plays no part), and flat against round (the same).
   for (size_t i = 0; i < g->seg_count; ++i) {
     AfSeg * s = &g->segs[i];
 
-    s->dead = s->shortseg && (!s->round || s->fitlen < 44);
+    s->dead = g->x_axis && s->runlen < 64;
     s->edge = -1;
   }
   // The segments that start edges first. Then a serif segment under a pixel and a half by the same measure starts
-  // none: E's and r's arm ends of that size move with what is around them rather than as edges (a stem with an arm 40
-  // to 140 units thick along its top, 11 to 24 px: an edge from 96/64). It joins an edge only at that edge's very
+  // none: E's and r's arm ends of that size move with what is around them rather than as edges (a stem with an arm 30
+  // to 150 units thick along its top, at two heights, 11 to 32 px: an edge from 96/64 of the scaled length; with the
+  // arm end bevelled, each leg counts half as above). It joins an edge only at that edge's very
   // position (a serif И's stem side above the diagonal, on the stem's own edge); a lone segment, with no stem to be
   // a serif of, is an edge as before (c's terminal).
   for (int pass = 0; pass < 2; ++pass) {
     for (size_t i = 0; i < g->seg_count; ++i) {
       AfSeg * s = &g->segs[i];
       ptrdiff_t found = -1;
-      bool joins = g->cross_fit && s->link < 0 && s->serif >= 0 && s->fitlen < 96;
+      bool joins = g->x_axis && s->link < 0 && s->serif >= 0 && s->runlen < 96;
 
       if (s->dead || joins != (pass == 1)) {
         continue;
@@ -1346,13 +1337,13 @@ static bool af_edges_overlap(const AfGlyph * g, ptrdiff_t a, ptrdiff_t b) {
   return false;
 }
 
-/** The longest of edge @p k's segments along the other axis, by AfGlyph::cross_fit. */
-static int64_t af_edge_fitlen(const AfGlyph * g, size_t k) {
+/** The longest of edge @p k's segments along their run (AfSeg::runlen). */
+static int64_t af_edge_runlen(const AfGlyph * g, size_t k) {
   int64_t best = 0;
 
   for (size_t i = 0; i < g->seg_count; ++i) {
-    if (g->segs[i].edge == (ptrdiff_t)k && g->segs[i].fitlen > best) {
-      best = g->segs[i].fitlen;
+    if (g->segs[i].edge == (ptrdiff_t)k && g->segs[i].runlen > best) {
+      best = g->segs[i].runlen;
     }
   }
   return best;
@@ -1661,12 +1652,14 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
             ? before->pos
             : before->pos + af_muldiv(e->opos - before->opos, after->pos - before->pos, after->opos - before->opos);
       }
-      else if (x_axis && (before || after) && e->serif >= 0 && af_edge_fitlen(g, k) <= 96) {
+      else if (x_axis && (before || after) && e->serif >= 0 && af_edge_runlen(g, k) <= 96) {
         // In x a serif edge with a placed neighbour on one side only moves with it while it is at most a pixel and a
-        // half long in the light target's fitted y; a longer one, and a lone edge that is no serif (the terminals of
-        // a C), is placed from the anchor in half pixels, as in y. An L's bar end with the bar fitted 95/64 tall
-        // moves with the stem, and at 97/64 goes to half pixels, at 24 and 32 px, for every bar length and stem
-        // width (`autohint_probe.py` shapes; DejaVu Sans L does the first at 12 to 17 px and the second at 24).
+        // half long (AfSeg::runlen); a longer one, and a lone edge that is no serif (the terminals of a C), is placed
+        // from the anchor in half pixels, as in y. An L's bar end moves with the stem up to 96/64 and goes to half
+        // pixels above it, at 24 and 32 px, for every bar length and stem width (`autohint_probe.py` shapes; DejaVu
+        // Sans L does the first at 12 to 17 px and the second at 24). Measured by the light target's fitted y
+        // instead, as this was, the normal target matched FreeType on 9, 11 and 14 fewer Latin, Greek and Cyrillic
+        // glyphs.
         const AfEdge * nearest = before ? before : after;
 
         e->pos = e->opos + (nearest->pos - nearest->opos);
@@ -1937,7 +1930,6 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   const AfScript * script;
   int64_t advance = -1;
   int64_t xshift = 0;
-  int64_t * light_y = NULL;
   bool nonbase;
   unsigned adjust;
 
@@ -1968,21 +1960,6 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   adjust = af->nonbase && glyph < af->glyph_count ? af->nonbase[glyph] & (AF_ADJUST_UP | AF_ADJUST_DOWN) : 0;
   g.no_descender = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NO_DESCENDER);
   af_edges(&g, script->yscale, script->stdw);
-  if (af->xy) {
-    // The light target's y, kept for the x segments' lengths, then the snapped one.
-    af_fit_edges(&g, af, script, nonbase, false, af_mulfix(script->stdw, script->yscale), false);
-    af_fit_points(&g, script);
-    af_adjust_marks(&g, adjust);
-    light_y = face->allocator->calloc_fn(face->allocator->ctx, g.n ? g.n : 1u, sizeof *light_y);
-    if (!light_y) {
-      af_glyph_free(face->allocator, &g);
-      af_glyph_free(face->allocator, &gx);
-      gfnt_outline_destroy(source);
-      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, glyph, "no memory for a hinted outline");
-    }
-    memcpy(light_y, g.out_y, g.n * sizeof *light_y);
-    af_edges(&g, script->yscale, script->stdw);
-  }
   af_fit_edges(&g, af, script, nonbase, af->xy, af_mulfix(script->stdw, script->yscale), false);
   af_fit_points(&g, script);
   af_adjust_marks(&g, adjust);
@@ -1994,7 +1971,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     xaxis.yscale = af->scale;
     xaxis.stdw = script->xstdw;
     gx.x_axis = true;
-    gx.cross_fit = light_y;
+    gx.run_scale = script->yscale;
     af_segments(&gx, af->upem);
     af_link_segments(&gx, af->upem, xaxis.stdw);
     af_edges(&gx, xaxis.yscale, xaxis.stdw);
@@ -2082,9 +2059,6 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   }
   af_glyph_free(face->allocator, &g);
   af_glyph_free(face->allocator, &gx);
-  if (light_y) {
-    face->allocator->free_fn(face->allocator->ctx, light_y);
-  }
   gfnt_outline_destroy(result);
   gfnt_outline_destroy(source);
   return r;

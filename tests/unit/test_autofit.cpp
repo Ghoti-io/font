@@ -444,10 +444,11 @@ TEST(Autofit, BothTargetsPlaceAnEdgeByTheSegmentHoldingTheFirstPoint) {
   }
 }
 
-// In x a round segment under 44/64 of a pixel tall (by the light target's y) is no edge, though it links to a long
-// one: U+0261's counter side is a curve 60 units tall at 200, which at 9 px the outer bowl's edge does not pair with,
-// so the bowl's right side goes to 126 (as an edge with that side it went to 136). FreeType agrees.
-TEST(Autofit, BothAxesDropAShortRoundSegmentUnderFortyFourSixtyFourths) {
+// An x segment is an edge only from a pixel long, its length taken on the scaled outline (with the corrected y scale)
+// from halfway along the leg before it to halfway along the leg after it. U+0261's counter side is a curve 60 units
+// tall at 200 with legs 40 units tall either side, 100 in all, which at 9 px is under a pixel: no edge, so the bowl's
+// right side goes to 126 (as an edge with that side it went to 136). FreeType agrees.
+TEST(Autofit, BothAxesDropASegmentUnderAPixelWithHalfItsLegs) {
   Fixture font("latin-serifs.ttf");
   ASSERT_EQ(font.result, GFNT_OK);
   Hinted s = hinted(font.face, glyph_of(font.face, 0x261), 9, GFNT_HINT_MODE_AUTO_XY);
@@ -456,16 +457,28 @@ TEST(Autofit, BothAxesDropAShortRoundSegmentUnderFortyFourSixtyFourths) {
   EXPECT_EQ(s.points[10].first, 122);
 }
 
-// A round segment from 44/64 tall is an x edge though nothing links to it: U+0262 is an arm whose serif ends in a
-// round segment 26 units tall, which at 32 px is an edge of its own; the whole outline then sits at 496 (left out,
-// the serif's end was no edge and the outline started at 512). FreeType agrees.
-TEST(Autofit, BothAxesKeepALoneRoundSegmentFromFortyFourSixtyFourths) {
+// The same length makes a lone round segment an edge: U+0262 is an arm whose serif ends in a round segment 26 units
+// tall between legs of 12 and 13, 38.5 in all, which at 32 px is over a pixel; the whole outline then sits at 496
+// (left out, the serif's end was no edge and the outline started at 512). FreeType agrees.
+TEST(Autofit, BothAxesKeepASegmentFromAPixelWithHalfItsLegs) {
   Fixture font("latin-serifs.ttf");
   ASSERT_EQ(font.result, GFNT_OK);
   Hinted s = hinted(font.face, glyph_of(font.face, 0x262), 32, GFNT_HINT_MODE_AUTO_XY);
   ASSERT_EQ(s.points.size(), 10u);
   EXPECT_EQ(s.points[0].first, 496);
   EXPECT_EQ(s.points[4].first, 1024);
+}
+
+// Flat or round makes no difference, and a long leg counts half: U+0264's flat side is 40 units tall, with a flat
+// top and a diagonal leg 100 units tall below it, 90 in all, so at 14 px it is an edge and its points go to 256.
+// Measured by the side alone (31/64 of a pixel) it was left out. FreeType agrees.
+TEST(Autofit, BothAxesKeepAFlatSegmentThatHalfItsLongLegMakesAPixel) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x264), 14, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 6u);
+  EXPECT_EQ(s.points[1].first, 256);
+  EXPECT_EQ(s.points[2].first, 256);
 }
 
 // With one x edge the advance is the scaled one, rounded: U+0263's round outer side, 20 units from its advance of

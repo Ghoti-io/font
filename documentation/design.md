@@ -1750,17 +1750,20 @@ scaled standard width is under 40/64 is not snapped at all. From three pixels, w
 stem's edge toward its other edge, the width is rounded as if the stem were shorter by (30 - ppem) / 20 of that move (all
 of it at 10 px, none from 30); other bottom zones, such as the descender, pull less by no rule found yet and are left out.
 In y a stem under three pixels keeps its scaled width when a serif from above lands on its lower edge (the bar of an L,
-the crossbar of an A). In x: a segment the light target fits under a pixel tall is no edge unless it is round and at least 44/64 tall by
-that fit, whatever it pairs with (the inner curve of an s and a serif bracket on a diagonal are edges; the small round
-end of a hook or terminal is none). The 44 is measured, each such segment kept and dropped in turn over ten faces:
-it agrees with FreeType on 469 of 540 cases where one choice did for those paired with a longer segment (362 keeping
-them all), and the same 44 to 48 holds for those paired with a short one or with none. It is not the whole rule: in
-probes FreeType keeps a short counter side opposite a bowl over three pixels tall at any length, and drops the round
-tip of a chevron that the 44 keeps. A serif segment under a pixel and a half is no edge either, unless it lies exactly on an edge another segment
+the crossbar of an A). In x a segment is an edge only from a pixel long, round or flat, whatever it pairs with. Its length is taken on the
+scaled outline with the corrected y scale, and reaches halfway along the leg into its first point and halfway along the
+leg out of its last: a serif's round end 26 units tall between legs of 12 and 13 (1000 per em) is an edge from 26 px,
+and a flat side 40 tall above a diagonal 100 tall from 12 px. This was found on generated shapes that each vary one
+thing. The segment's height, at every size from 8 to 40 px, switches where this length passes 64/64, and only with the
+corrected scale. A leg on either side, 0 to 160 units tall, on-curve or not, moves the switch by half its height, and a
+square corner by nothing. Moving the segment within the glyph has no effect, so the y fitting plays no part, and flat
+and round segments switch alike. The same measure explains shapes that earlier rules could not: a D's counter side
+whose legs grow with the bowl (an edge once the bowl is about two pixels tall, at any length of the side itself) and
+the bevelled end of an arm. A serif segment under a pixel and a half by that measure is no edge either, unless it lies exactly on an edge another segment
 starts (E's and r's arm ends of that size move with what is around them; a serif И's stem side joins the stem's edge),
 and every point of an edge takes its position; a stem is placed from the last one when the two face each other across y as one run (on one contour, overlapping by nine tenths of the longer); a serif edge
-with a placed neighbour on one side only moves with it while it is at most a pixel and a half tall in the light target's
-y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. With one x edge or none the outline is not moved and the advance is the scaled one, rounded (Liberation Sans Э,
+with a placed neighbour on one side only moves with it while it is at most a pixel and a half long by the same
+measure, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. With one x edge or none the outline is not moved and the advance is the scaled one, rounded (Liberation Sans Э,
 whose round right side is its only x edge). Otherwise the outline is not moved, except
 right by whole pixels when its leftmost edge moved left by half a pixel or more, and one pixel more when that edge began
 right of the origin and ended left of it (or on it, when no point lies left of the edge: a y's arm keeps its tail's end
@@ -1768,9 +1771,9 @@ on the origin); the advance ends at the rightmost edge's
 fitted position plus its scaled bearing, rounded, and a pixel further when that lands on or left of the edge and the
 bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 87% of the Latin glyphs exactly (96% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
-and Liberation Sans Bold 91%, Nimbus Sans 90%, Liberation Serif 88%, DejaVu Serif 84%, C059 81%, Nimbus Roman Bold 77%,
-Nimbus Roman 72%), 75% of the Greek and 80% of the Cyrillic (93% and 96% of advances). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+default set 92% of the Latin glyphs exactly (99% of advances; DejaVu Sans and DejaVu Sans Bold 98%, Liberation Sans
+and Liberation Sans Bold 94%, C059 and Liberation Serif 93%, Nimbus Sans 92%, DejaVu Serif 91%, Nimbus Roman Bold 82%,
+Nimbus Roman 79%), 81% of the Greek and 84% of the Cyrillic (95% and 97% of advances). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

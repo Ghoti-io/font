@@ -1975,20 +1975,13 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     af_fit_points(&gx, &xaxis);
   }
   if (af->xy && gx.edge_count > 0) {
-    // The outline is not moved; the advance ends at the rightmost point's fitted position plus its scaled bearing,
-    // rounded, and a glyph with no advance (a mark) keeps none. Taken from the rightmost edge instead, 430 of the
-    // default set's glyphs have another advance than FreeType's, and 357 from the point; moving the origin by the
-    // left edge's rounded change, or adding that change, gives more.
+    // The outline moves right by whole pixels only (below); the advance ends at the rightmost edge's fitted position
+    // plus its scaled bearing, rounded, and a glyph with no advance (a mark) keeps none.
     int32_t units = 0;
 
     if (gfnt_face_glyph_advance(face, glyph, variation, &units, NULL) == GFNT_OK) {
       int64_t old_advance = af_mulfix(units, af->scale);
 
-      size_t rp = 0;
-
-      for (size_t i = 1; i < g.n; ++i) {
-        rp = g.x[i] > g.x[rp] ? i : rp;
-      }
       // The outline is moved right, by whole pixels, when its leftmost edge has moved left by half a pixel or more
       // (DejaVu Sans J at 12 px, whose hook's end goes 34/64 left: every point is a pixel right of where the fitting
       // put it). Moved the other way it stays: moving it left as well loses glyphs.
@@ -2011,7 +2004,18 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
       if (gx.edges[0].opos > 0 && (left < 0 || (left == 0 && leftmost == gx.edges[0].pos))) {
         xshift += 64;
       }
-      advance = units == 0 ? 0 : af_pixround(gx.out_y[rp] + xshift + (old_advance - af_mulfix(g.x[rp], af->scale)));
+      // The same holds on the right: a glyph whose rightmost edge began left of the advance keeps a right bearing,
+      // and the advance gains a pixel when the rounding has put it on or left of that edge (three stems at U+0259 of
+      // latin-serifs at 20 px, the third's right side moved from 742/64 to 704/64 and the advance rounded to 704,
+      // comes out at 768). Of the default set's glyphs whose x FreeType's matches, 43 then have another advance than
+      // FreeType's, against 453 without the pixel; taking the rightmost point's bearing instead of the edge's gives 48.
+      const AfEdge * right = &gx.edges[gx.edge_count - 1u];
+
+      advance = af_pixround(right->pos + xshift + (old_advance - right->opos));
+      if (old_advance > right->opos && advance <= right->pos + xshift) {
+        advance += 64;
+      }
+      advance = units == 0 ? 0 : advance;
     }
   }
   r = gfnt_outline_create(allocator ? allocator : face->allocator, &result, error);

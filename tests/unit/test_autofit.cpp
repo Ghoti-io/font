@@ -392,6 +392,18 @@ TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {
   EXPECT_EQ(s.points[8].first, 392);
 }
 
+// The same stems at 20 px: the third's right side moves from 742/64 to 704/64, and its bearing of 26/64 rounds the
+// advance to 704, onto the edge; a glyph that began with a right bearing keeps one, so the advance is 768. FreeType
+// agrees.
+TEST(Autofit, BothAxesKeepARightBearingTheRightmostEdgeBeganWith) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x259), 20, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 12u);
+  EXPECT_EQ(s.points[10].first, 704);
+  EXPECT_EQ(s.advance, 768);
+}
+
 // A bottom zone other than the baseline does not pull so: an Arabic box from the descender (-300) to 450, whose
 // bottom the zone moves up 13/64 at 14 px, keeps its scaled 672/64 rounded to eleven pixels (top at 448, not 384).
 TEST(Autofit, BothAxesTakeNoPullFromADescenderZone) {

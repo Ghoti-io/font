@@ -1745,10 +1745,11 @@ with a placed neighbour on one side only moves with it while it is at most a pix
 y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. The outline is not moved, except
 right by whole pixels when its leftmost edge moved left by half a pixel or more, and one pixel more when that edge began
 right of the origin and ended left of it (or on it, when no point lies left of the edge: a y's arm keeps its tail's end
-on the origin); the advance ends at the rightmost point's
-fitted position plus its scaled bearing, rounded. Each rule was found on probe shapes (`autohint_probe.py`) and kept only
+on the origin); the advance ends at the rightmost edge's
+fitted position plus its scaled bearing, rounded, and a pixel further when that lands on or left of the edge and the
+bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 82% of the Latin glyphs exactly (91% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
+default set 82% of the Latin glyphs exactly (96% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
 91%, Nimbus Sans 89%, Liberation Sans Bold 88%, DejaVu Serif 80%, Nimbus Roman Bold 72%, Nimbus Roman 71%, Liberation
 Serif 68%, C059 64%), 70% of the Greek and 73% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;

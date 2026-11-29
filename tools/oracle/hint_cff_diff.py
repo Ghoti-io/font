@@ -7,12 +7,14 @@
 """Hinted CFF and Type 1 outlines, this library against FreeType, point by point (plan C4).
 
     hint_cff_diff.py [--pool sfnt|type1] [--ppem N[,N...]] [--stride N] [--fonts N] [--fonts-skip N] [--files PATH[,PATH...]] [--auto | --autoxy]
+                     [--floor F] [--advance-floor F]
 
 For each glyph of each CFF-flavoured font (or Type 1 program) at each size, the outline this
 library hints from its stems and blue zones is compared with FreeType's, as integers in 26.6.
 Reported: glyphs identical; glyphs whose every point is within 1/64 pixel; points identical;
 advances identical; and the declined and refused counts, so that a population quietly dropped
-cannot flatter the rest. Exits nonzero if the identical fraction falls under --floor.
+cannot flatter the rest. Exits nonzero if the identical fraction falls under --floor, or the fraction of compared
+glyphs whose advance is FreeType's falls under --advance-floor.
 """
 import json
 import os
@@ -38,6 +40,7 @@ def ours(path, ppem, stride, coords="-", auto=False):
 
 def main(argv):
     auto = False
+    advance_floor = 0.0
     pool, ppems, stride, limit, floor, dump, coords, only, files = "sfnt", [9, 12, 17, 32], 11, None, 0.0, None, "-", None, None
     args = argv[1:]
     while args:
@@ -52,6 +55,8 @@ def main(argv):
             limit = int(args.pop(0))
         elif a == "--floor":
             floor = float(args.pop(0))
+        elif a == "--advance-floor":
+            advance_floor = float(args.pop(0))
         elif a == "--coords":
             coords = args.pop(0)
         elif a == "--auto":
@@ -118,7 +123,7 @@ def main(argv):
     print("compared %(compared)d glyphs: %(same)d identical, %(within1)d within 1/64; points %(point_same)d of %(points)d identical; "
           "%(count_differs)d with a different point count; %(adv)d advances differ; %(declined)d declined by this library, "
           "%(refused)d refused by FreeType" % t)
-    return 0 if t["same"] / n >= floor else 1
+    return 0 if t["same"] / n >= floor and (t["compared"] - t["adv"]) / n >= advance_floor else 1
 
 
 if __name__ == "__main__":

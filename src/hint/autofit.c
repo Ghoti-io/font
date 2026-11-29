@@ -475,6 +475,17 @@ static void af_segments(AfGlyph * g, int64_t up) {
     if (n == 0 || begin == n) {
       continue;
     }
+    if (af_horizontal(g->out_dir[start]) && g->out_dir[g->prev[start]] == g->out_dir[start]) {
+      // The contour starts inside a run: begin at that run's first point, so that it is the contour's first segment
+      // and an edge it shares takes its position from it (Liberation Sans a's bowl bottom, at -20 across the first
+      // point, before its tail's at -10: the stem on that edge is FreeType's height only from -20).
+      size_t k = n - 1u;
+
+      while (k > begin && g->out_dir[start + k] == g->out_dir[start] && g->out_dir[start + k - 1u] == g->out_dir[start]) {
+        --k;
+      }
+      begin = k;
+    }
     while (count < n) {
       size_t i = start + (begin + count) % n;
 

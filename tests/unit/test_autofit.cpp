@@ -430,6 +430,20 @@ TEST(Autofit, BothTargetsJoinASegmentToAnEdgeByItsDistanceInFontUnits) {
   }
 }
 
+// An edge takes its position from its first segment, and a contour's first segment is the one that holds its first
+// point when the contour starts inside a run: U+0260's underside is a segment at 0 across the first point and one at
+// 10, one edge at 0, so its bar is 150 units tall: 131/64 at 13 px in both targets. From the segment at 10 it was 122.
+// FreeType agrees.
+TEST(Autofit, BothTargetsPlaceAnEdgeByTheSegmentHoldingTheFirstPoint) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted s = hinted(font.face, glyph_of(font.face, 0x260), 13, mode);
+    ASSERT_EQ(s.points.size(), 7u);
+    EXPECT_EQ(s.points[2].second, 131);
+  }
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

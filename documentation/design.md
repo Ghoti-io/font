@@ -1704,7 +1704,9 @@ agrees:
    above a bar, against a standard of 60, still lands on it as a serif, and 634 does not); **edges** group the segments of one direction within a fifth of the standard
    width (at most a quarter pixel, that limit taken back to font units and the distance compared there, unrounded:
    C059's п has its bar's underside at 422 and its flags at 429, one edge, though at 11 px both 7 units and the limit
-   round to 5/64), with the link or serif of their segments.
+   round to 5/64), with the link or serif of their segments. An edge's position is its first segment's, and a contour's
+   segments are counted from the one holding its first point when the contour starts inside a run (Liberation Sans a's
+   bowl bottom at -20, across the first point, ahead of its tail's at -10).
 4. **Fitting**: an edge near a zone (within a fortieth of an em) is aligned to its fitted position and its stem partner
    follows at its scaled width; the first remaining stem is the anchor and stems under a pixel and a half are centred on a
    pixel's middle (or a little off it), the rest placed from the anchor; serifs follow their base; what is left is
@@ -1730,13 +1732,13 @@ agrees:
 
 **What it reproduces.** Against FreeType (`make check-oracle-autohint`): the zones and scale in 578 of 578 heights (ten
 faces, fifteen sizes to 64 ppem); a generated face of boxes and ellipses (`latin-boxes.ttf`) at eleven sizes point for
-point; the Latin letters of ten faces at six sizes **97% of 2,946 glyphs exactly and 99% of points** (86% of Noto Sans's and Noto Sans Bold's Latin letters), every advance and
+point; the Latin letters of ten faces at six sizes **97% of 2,946 glyphs exactly and 99% of points** (98% of Noto Sans's and Noto Sans Bold's Latin letters), every advance and
 every x. **What it does not match:** the remaining letters (the letters with a tilde, whose mark FreeType adjusts another way;
 Liberation Serif's round i dot; serif tips; points one 64th off where FreeType's interpolation rounds otherwise); the normal target's remaining glyphs (below); scripts with no zones of their own (the twenty in `src/hint/autofit_scripts.h` have zones generated from FreeType's answers for one Noto face each, which put a third to nine tenths of their points where FreeType's are - Lisu 96%, Ethiopic 72%, Sinhala 70%, Tamil 65%, Khmer 44%, Cherokee 35% - and almost no glyph exactly, because the interior of a complex letter is the part of the placement rules not reproduced; the rest, and every script not listed, are fitted with the Latin zones)
 and are fitted with the Latin ones (Greek matches FreeType exactly on 88% of the default set's glyphs and Cyrillic on
-95%; Hebrew, which has a top zone, the baseline and a descender zone and no x-height, on 92% of the three sans faces
+95%; Hebrew, which has a top zone, the baseline and a descender zone and no x-height, on 99% of the three sans faces
 that have it, and on none of a serif face whose letters end in hooks, whose top FreeType does not align the way it
-does a sans face's; Arabic, which has a top zone for its tall letters, the baseline and a descender zone, on 55% of the two DejaVu faces' glyphs (its standard width is open: the alef it is taken from is one vertical stroke, a 1556-unit "stem" in DejaVu Sans, which puts every edge limit at its quarter-pixel cap and joins the tips of ب ت ث at 9 px that FreeType keeps apart; the tatweel, and the mean of lam, hah and tatweel, each fit those and break the generated face); Georgian, which has an x-height of its own, a tall zone, the baseline and a descender zone, on 85% of the two DejaVu faces' glyphs; a generated Greek, Hebrew, Arabic, Georgian and Armenian face point for point). Armenian, which has capitals, tall letters, small letters and descenders of its own, matches on 69% of the glyphs of two Noto and two DejaVu faces (a face with no Latin letters is where Latin zones fail it altogether: 0% before). The scene provider serves the mode
+does a sans face's; Arabic, which has a top zone for its tall letters, the baseline and a descender zone, on 55% of the two DejaVu faces' glyphs (its standard width is open: the alef it is taken from is one vertical stroke, a 1556-unit "stem" in DejaVu Sans, which puts every edge limit at its quarter-pixel cap and joins the tips of ب ت ث at 9 px that FreeType keeps apart; the tatweel, and the mean of lam, hah and tatweel, each fit those and break the generated face); Georgian, which has an x-height of its own, a tall zone, the baseline and a descender zone, on 85% of the two DejaVu faces' glyphs; a generated Greek, Hebrew, Arabic, Georgian and Armenian face point for point). Armenian, which has capitals, tall letters, small letters and descenders of its own, matches on 71% of the glyphs of two Noto and two DejaVu faces (a face with no Latin letters is where Latin zones fail it altogether: 0% before). The scene provider serves the mode
 (`GSHSCENE_HINT_AUTO`, which does not read `gasp`, as the direct render does not).
 
 **Both axes** (`GFNT_HINT_MODE_AUTO_XY`, FreeType's normal target, compared with `autohint_diff.py --target normal`): x is
@@ -1760,9 +1762,9 @@ on the origin); the advance ends at the rightmost edge's
 fitted position plus its scaled bearing, rounded, and a pixel further when that lands on or left of the edge and the
 bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 84% of the Latin glyphs exactly (96% of advances; DejaVu Sans and DejaVu Sans Bold 96%, Liberation Sans
-Bold 91%, Liberation Sans and Nimbus Sans 89%, Liberation Serif 87%, DejaVu Serif 79%, Nimbus Roman Bold 73%, C059 70%,
-Nimbus Roman 67%), 72% of the Greek and 78% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+default set 85% of the Latin glyphs exactly (96% of advances; DejaVu Sans and DejaVu Sans Bold 96%, Liberation Sans
+and Liberation Sans Bold 91%, Nimbus Sans 89%, Liberation Serif 87%, DejaVu Serif 79%, Nimbus Roman Bold 73%, C059 70%,
+Nimbus Roman 67%), 73% of the Greek and 78% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

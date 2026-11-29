@@ -3680,16 +3680,17 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
     def polygon(points):
         # One contour, or a list of them.
         pen = TTGlyphPen(None)
-        # A point (x, y, 0) is a quadratic control point before the next one.
+        # A point (x, y, 0) is a quadratic control point before the next on-curve one; several in a row have the
+        # implied on-curve points between them, as in TrueType.
         for contour in points if isinstance(points[0], list) else [points]:
             pen.moveTo(contour[0][:2])
-            control = None
+            controls = []
             for p in contour[1:]:
                 if len(p) == 3 and not p[2]:
-                    control = p[:2]
-                elif control:
-                    pen.qCurveTo(control, p[:2])
-                    control = None
+                    controls.append(p[:2])
+                elif controls:
+                    pen.qCurveTo(*controls, p[:2])
+                    controls = []
                 else:
                     pen.lineTo(p[:2])
             pen.closePath()
@@ -3853,7 +3854,8 @@ def build_latin_serifs(out):
     150 tall whose underside is two segments, at 0 across the contour's first point and at 10: the edge they make
     takes its position from the one that holds the first point, so the bar is 150 units tall. U+0261 is a small D
     whose counter's right side is a curve 60 units tall, a round segment the normal target's x leaves out under
-    44/64 of a pixel. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    44/64 of a pixel. U+0262 is an arm with a serif whose rounded end is a lone round segment 26 units tall, which
+    the normal target's x keeps from 44/64 of a pixel (at 32 px). The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3880,6 +3882,7 @@ def build_latin_serifs(out):
         (0x260, [(250, 0), (100, 0), (100, 150), (550, 150), (550, 10), (400, 10), (400, 0)]),
         (0x261, [[(0, 0, 1), (0, 200, 1), (200, 200, 1), (260, 200, 0), (260, 100, 1), (260, 0, 0), (200, 0, 1)],
                  [(100, 30, 1), (150, 30, 1), (200, 70, 0), (200, 100, 1), (200, 130, 0), (150, 170, 1), (100, 170, 1)]]),
+        (0x262, [(250, 642, 1), (465, 642, 1), (492, 642, 0), (508, 630, 0), (508, 617, 1), (508, 604, 0), (501, 591, 0), (482, 568, 1), (350, 300, 1), (290, 300, 1)], True),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5748,7 +5751,8 @@ FIXTURES = {
         "and at U+025D and U+025E a corner between two diagonals, weak within one quadrant and strong where it turns back; "
         "and at U+025F a bar whose underside is 11 units higher under its flags than between its stems, one edge; "
         "and at U+0260 a bar whose underside steps 10 units, the edge placed by the segment holding the first point; "
-        "and at U+0261 a D whose counter side is a short round segment, no x edge"),
+        "and at U+0261 a D whose counter side is a short round segment, no x edge; "
+        "and at U+0262 an arm whose serif ends in a lone short round segment, an x edge from 44/64"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

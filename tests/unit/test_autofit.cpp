@@ -456,6 +456,18 @@ TEST(Autofit, BothAxesDropAShortRoundSegmentUnderFortyFourSixtyFourths) {
   EXPECT_EQ(s.points[10].first, 122);
 }
 
+// A round segment from 44/64 tall is an x edge though nothing links to it: U+0262 is an arm whose serif ends in a
+// round segment 26 units tall, which at 32 px is an edge of its own; the whole outline then sits at 496 (left out,
+// the serif's end was no edge and the outline started at 512). FreeType agrees.
+TEST(Autofit, BothAxesKeepALoneRoundSegmentFromFortyFourSixtyFourths) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x262), 32, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 10u);
+  EXPECT_EQ(s.points[0].first, 496);
+  EXPECT_EQ(s.points[4].first, 1024);
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

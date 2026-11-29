@@ -3857,7 +3857,8 @@ def build_latin_serifs(out):
     it. U+0261 is a small D whose counter's right side is a curve 60 units tall between legs of 40, 100 in all, no
     edge at 9 px. U+0262 is an arm with a serif whose rounded end is a lone round segment 26 units tall between legs
     of 12 and 13, an edge at 32 px. U+0264 is a flat side 40 units tall above a diagonal leg 100 units tall, an
-    edge from 12 px. U+0263 is a bowl open to the left, its round
+    edge from 12 px. U+0265 is a stem on a foot slab with a point on the slab top 6 units in from each end: near the
+    corner, so the right end, whose corner follows that point, is no segment and moves with the stem. U+0263 is a bowl open to the left, its round
     outer side the glyph's only x edge, 20 units from the advance: with one x edge FreeType keeps the scaled advance,
     rounded, and moves nothing. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
@@ -3889,6 +3890,7 @@ def build_latin_serifs(out):
         (0x262, [(250, 642, 1), (465, 642, 1), (492, 642, 0), (508, 630, 0), (508, 617, 1), (508, 604, 0), (501, 591, 0), (482, 568, 1), (350, 300, 1), (290, 300, 1)], True),
         (0x263, [(100, 0, 1), (580, 0, 0), (580, 250, 1), (580, 500, 0), (100, 500, 1), (130, 450, 1), (520, 250, 1), (130, 50, 1)], True),
         (0x264, [(250, 642), (508, 642), (508, 602), (408, 502), (378, 502), (250, 300)]),
+        (0x265, [(27, 0), (27, 36), (33, 36), (106, 36), (106, 700), (200, 700), (200, 36), (274, 36), (280, 36), (280, 0)]),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5760,7 +5762,8 @@ FIXTURES = {
         "and at U+0261 a D whose counter side, with half its legs, is under a pixel, no x edge; "
         "and at U+0262 an arm whose serif ends in a lone round segment that half its legs make over a pixel, an x edge; "
         "and at U+0263 a bowl whose round side is its only x edge, which keeps the rounded scaled advance; "
-        "and at U+0264 a short flat side that half its long leg makes over a pixel, an x edge"),
+        "and at U+0264 a short flat side that half its long leg makes over a pixel, an x edge; "
+        "and at U+0265 a foot slab whose right end follows a near point and is no segment"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

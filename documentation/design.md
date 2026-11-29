@@ -1722,7 +1722,12 @@ agrees:
    a join in DejaVu Sans Georgian ფ, corners in Nimbus Roman m and n) while others of the same shape are
    strong (the crotch of DejaVu Sans y); what separates them, which no local measure of the corner does, is open. Two points are near when their coordinates differ by less than 20/2048 em in all
    (|dx| + |dy|; FreeType skips the control point before Liberation Sans y's crotch at 19 units and not at 20), a run of
-   near points counted from the point it starts at, and the same test decides which point a direction is taken to.
+   near points counted from the point it starts at, and the same test decides which point a direction is taken to. A
+   point near the one its run starts at has no vector of its own and takes that point's: a slab end whose corner is
+   followed 4 to 8 units along the slab top by another point (at 1000 per em) is no segment, since the vector from that
+   point, (4, -36) and up, is no vertical, while at 2 units it is and from 9 the point is not near (generated slabs at
+   32 and 48 px, each end tried alone); a round tip reached through a chain of near points is no segment while the same
+   tip run the other way is one (Nimbus Roman v).
 6. **Marks**: for the letters FreeType lists (measured over the Latin, Greek and Cyrillic blocks: 459 code points with a
    mark above, a dot, an accent, a ring or a breathing, and 132 with one below), the contours wholly above (or below) the
    rest are moved, after the fitting, until a pixel lies between them: the dot of DejaVu Sans i at 9, 11 and 12 px. The
@@ -1771,9 +1776,8 @@ on the origin); the advance ends at the rightmost edge's
 fitted position plus its scaled bearing, rounded, and a pixel further when that lands on or left of the edge and the
 bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 92% of the Latin glyphs exactly (99% of advances; DejaVu Sans and DejaVu Sans Bold 98%, Liberation Sans
-and Liberation Sans Bold 94%, C059 and Liberation Serif 93%, Nimbus Sans 92%, DejaVu Serif 91%, Nimbus Roman Bold 82%,
-Nimbus Roman 79%), 81% of the Greek and 84% of the Cyrillic (95% and 97% of advances). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+default set 92% of the Latin glyphs exactly (99% of advances), 82% of the Greek and 85% of the Cyrillic (95% and 97%
+of advances); the serif faces are the lowest (Nimbus Roman about 80%). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

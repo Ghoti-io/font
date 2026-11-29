@@ -481,6 +481,20 @@ TEST(Autofit, BothAxesKeepAFlatSegmentThatHalfItsLongLegMakesAPixel) {
   EXPECT_EQ(s.points[2].first, 256);
 }
 
+// A point near the one its run starts at takes that point's vector: U+0265's foot slab has a point 6 units in from
+// each corner along its top, so the right end's corner, which follows its point, has the vector (6, -36) from it, no
+// vertical, and the right end is no segment; it moves with the stem, to 548 at 32 px (as a segment it went to 512, a
+// whole pixel). The left end's point follows its corner and changes nothing. FreeType agrees.
+TEST(Autofit, BothAxesGiveANearPointTheVectorOfItsRunsFirstPoint) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x265), 32, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 10u);
+  EXPECT_EQ(s.points[8].first, 548);
+  EXPECT_EQ(s.points[9].first, 548);
+  EXPECT_EQ(s.points[0].first, 32);
+}
+
 // With one x edge the advance is the scaled one, rounded: U+0263's round outer side, 20 units from its advance of
 // 600, is its only x edge, and at 12 px the advance is 448 (from that edge it was 512). FreeType agrees.
 TEST(Autofit, BothAxesKeepTheRoundedAdvanceOfAGlyphWithOneXEdge) {

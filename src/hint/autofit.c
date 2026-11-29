@@ -420,7 +420,12 @@ static void af_segments(AfGlyph * g, int64_t up) {
   g->up = up;
   af_near_directions(g, up);
   // A run of points near each other is measured from the point it starts at: Liberation Sans p's stem joins the bowl
-  // through three points 19 and 4 units apart, and only the middle one is near (the third is 23 from the first).
+  // through three points 19 and 4 units apart, and only the middle one is near (the third is 23 from the first). A
+  // point near the one its run starts at has no vector of its own: it takes that point's, which reaches past the run.
+  // So a corner whose next point is near is no end of a segment when the vector from the run's start is not straight
+  // (a slab end 36 units tall followed by a point 4 to 8 units along the slab top at 1000 per em: (4, -36) is no
+  // vertical, (2, -36) is, and from 9 units the point is no longer near), and a round tip reached through near points
+  // (Nimbus Roman v) is no segment while the same tip run the other way, or reached without them, is one.
   for (size_t c = 0; c < g->contours; ++c) {
     size_t start = g->first[c];
     size_t n = g->count[c];
@@ -435,6 +440,9 @@ static void af_segments(AfGlyph * g, int64_t up) {
       }
       if (!g->near_prev[i]) {
         anchor = i;
+      }
+      else if (k > 0) {
+        g->out_dir[i] = g->out_dir[anchor];
       }
     }
   }

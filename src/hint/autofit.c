@@ -609,11 +609,17 @@ static void af_link_segments(AfGlyph * g, int64_t up, int64_t stdw) {
 
 /** Group segments into edges. @return the number of edges. */
 static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
+  // A segment joins an edge less than a fifth of the standard width away, at most a quarter pixel, measured in font
+  // units: the limit is scaled, capped and scaled back, and the distance is not rounded to the pixel grid. C059's п
+  // has its bar's underside at 422 and the flags beside it at 429, a standard width of 43: 7 units is under the limit
+  // of 8 (5/64 at 11 px, back in units), though both 7 and the limit scale to 5/64, which the rounded comparison took
+  // as apart.
   int64_t threshold = af_mulfix(stdw / 5, yscale);
 
   if (threshold > 16) {
     threshold = 16;
   }
+  threshold = yscale ? af_divfix(threshold, yscale) : 0;
   g->edge_count = 0;
   // A short segment (AfGlyph::cross_fit) is left out, unless it is round and links to one that is not short: the
   // inner curve of an s, under a pixel tall, is a stem with the long outer one in FreeType's fitting, while a round
@@ -640,9 +646,9 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
         continue;
       }
       for (size_t e = 0; e < g->edge_count; ++e) {
-        int64_t d = af_mulfix(g->edges[e].fpos - s->pos, yscale);
+        int64_t d = g->edges[e].fpos - s->pos;
 
-        if (g->edges[e].top == s->top && (joins ? g->edges[e].fpos == s->pos : (d < 0 ? -d : d) < threshold)) {
+        if (g->edges[e].top == s->top && (joins ? d == 0 : (d < 0 ? -d : d) < threshold)) {
           found = (ptrdiff_t)e;
           break;
         }

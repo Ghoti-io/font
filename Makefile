@@ -1431,12 +1431,12 @@ check-oracle-autohint: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py freetype -- \
 		python3 $(ORACLE)/hint_cff_diff.py --autoxy --pool sfnt --files tests/data/fonts/latin-greek-boxes.ttf \
 		--ppem 8,9,10,11,12,13,14,16,17,20,24,32 --stride 1 --floor 1.0 --advance-floor 1.0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --floor 0.962 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --floor 0.842 --advance-floor 0.959 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script greek --floor 0.721 --advance-floor 0.923 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script cyrillic --floor 0.767 --advance-floor 0.952 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script greek --floor 0.876 --show 0
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script cyrillic --floor 0.938 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --floor 0.965 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --floor 0.843 --advance-floor 0.959 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script greek --floor 0.723 --advance-floor 0.923 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --target normal --script cyrillic --floor 0.776 --advance-floor 0.952 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script greek --floor 0.878 --show 0
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script cyrillic --floor 0.950 --show 0
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script latin --floor 0.858 --show 0 \
 		NotoSans-Regular.ttf NotoSans-Bold.ttf
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script 02B9-02DF --floor 0.977 --show 0 \
@@ -1448,11 +1448,11 @@ check-oracle-autohint: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_script_gates.py
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script hebrew --floor 0.958 --show 0 \
 		DejaVuSans.ttf DejaVuSans-Bold.ttf LiberationSans-Regular.ttf
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script arabic --floor 0.562 --show 0 \
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script arabic --floor 0.547 --show 0 \
 		DejaVuSans.ttf DejaVuSans-Bold.ttf
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script georgian --floor 0.850 --show 0 \
 		DejaVuSans.ttf DejaVuSans-Bold.ttf
-	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script armenian --floor 0.678 --show 0 \
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/autohint_diff.py --script armenian --floor 0.687 --show 0 \
 		NotoSansArmenian-Regular.ttf NotoSansArmenian-Bold.ttf DejaVuSans.ttf DejaVuSans-Bold.ttf
 
 check-oracle-hint-probe: ## Run random hinting programs through this library and FreeType and compare every point

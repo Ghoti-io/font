@@ -3847,7 +3847,9 @@ def build_latin_serifs(out):
     descender zone: FreeType fits a C with cedilla without that zone, so from 13 px its bottom is a pixel or two
     above U+025C's. U+025D and U+025E each have a bar at 230..270 and a corner between two diagonals: at 480 on
     U+025D, turning 74 degrees within one quadrant (a weak point, fitted along its contour), and at 200 on U+025E,
-    turning back in y on a leg of 13 units (a strong point, fitted between the edges). The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    turning back in y on a leg of 13 units (a strong point, fitted between the edges). U+025F is a п whose bar's
+    underside is at 440 between the stems and 451 under the flags outside them: 11 units, under a fifth of the
+    standard width, so one edge, though at 8 px both 11 and the limit round to the same 64ths. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3869,6 +3871,8 @@ def build_latin_serifs(out):
         (0x25C, [(100, -200), (100, 500), (180, 500), (180, -200)]),
         (0x25D, [[(0, 0), (0, 500), (100, 500), (200, 480), (240, 0)], [(400, 230), (400, 270), (600, 270), (600, 230)]]),
         (0x25E, [[(0, 0), (150, 200), (162, 194), (178, 0)], [(400, 230), (400, 270), (600, 270), (600, 230)]]),
+        (0x25F, [(100, 0), (100, 451), (60, 451), (60, 500), (520, 500), (520, 451), (480, 451), (480, 0), (400, 0),
+                 (400, 440), (180, 440), (180, 0)]),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5734,7 +5738,8 @@ FIXTURES = {
         "stem 6 units right of the origin, the second with a point further left, each with its xMin as its left side "
         "bearing, which the normal target moves a pixel right when the fitting has put the stem left of the origin; "
         "and one box from just above the descender zone at U+025C and U+00C7, the second fitted without that zone; "
-        "and at U+025D and U+025E a corner between two diagonals, weak within one quadrant and strong where it turns back"),
+        "and at U+025D and U+025E a corner between two diagonals, weak within one quadrant and strong where it turns back; "
+        "and at U+025F a bar whose underside is 11 units higher under its flags than between its stems, one edge"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

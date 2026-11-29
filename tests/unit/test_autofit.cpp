@@ -415,6 +415,21 @@ TEST(Autofit, BothTargetsTakeACornerAsWeakOnlyWithinOneQuadrant) {
   }
 }
 
+// A segment joins an edge under a fifth of the standard width away, measured in font units: U+025F's bar underside is
+// at 440 between its stems and at 451 under its flags, 11 units, one edge. At 8 px both 11 and the limit of 12 scale
+// to the same 64ths, and a comparison after rounding kept them apart (the counter's top at 226, the flags at 232).
+// FreeType agrees.
+TEST(Autofit, BothTargetsJoinASegmentToAnEdgeByItsDistanceInFontUnits) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted s = hinted(font.face, glyph_of(font.face, 0x25F), 8, mode);
+    ASSERT_EQ(s.points.size(), 12u);
+    EXPECT_EQ(s.points[1].second, 232);
+    EXPECT_EQ(s.points[9].second, 232);
+  }
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

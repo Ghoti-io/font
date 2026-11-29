@@ -495,6 +495,20 @@ TEST(Autofit, BothAxesGiveANearPointTheVectorOfItsRunsFirstPoint) {
   EXPECT_EQ(s.points[0].first, 32);
 }
 
+// A segment has no least length: U+0266 is a roof whose top is a plateau 9 units long (at 1000 per em, the near
+// distance) in the x-height zone, which takes it, so at 12 px its top is at 384 in both targets. Left out as shorter
+// than a hundredth of an em, it was placed between the other edges instead. FreeType agrees.
+TEST(Autofit, BothTargetsTakeAPlateauOfAnyLengthAsASegment) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted s = hinted(font.face, glyph_of(font.face, 0x266), 12, mode);
+    ASSERT_EQ(s.points.size(), 6u);
+    EXPECT_EQ(s.points[2].second, 384);
+    EXPECT_EQ(s.points[3].second, 384);
+  }
+}
+
 // With one x edge the advance is the scaled one, rounded: U+0263's round outer side, 20 units from its advance of
 // 600, is its only x edge, and at 12 px the advance is 448 (from that edge it was 512). FreeType agrees.
 TEST(Autofit, BothAxesKeepTheRoundedAdvanceOfAGlyphWithOneXEdge) {

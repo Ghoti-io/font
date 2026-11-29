@@ -356,13 +356,11 @@ static bool af_horizontal(int d) {
   return d == AF_DIR_LEFT || d == AF_DIR_RIGHT;
 }
 
-/** A flat or round run of points shorter than this fraction of an em (1/AF_MIN_SEGMENT_DIV) is not a segment: it is a tip or a hook,
- *  and the pixel-grid fitting of its neighbours is what places it. Measured against FreeType's answers: every set improves up to
- *  about 1/100 of an em and stays level to 1/120. */
-#define AF_MIN_SEGMENT_DIV 100
-
-/** Horizontal segments: maximal runs of consecutive points whose outgoing vector has one horizontal direction.
- *  Runs shorter than a hundredth of an em, `up` units per em, are left out. */
+/** Horizontal segments: maximal runs of consecutive points whose outgoing vector has one horizontal direction, of any
+ *  length. A run whose points are all near each other has none (its vectors are taken past them), and in x the length
+ *  decides in af_edges: in FreeType's light target a plateau 9 units long between two legs at 1000 per em, the near
+ *  distance, is already a segment at every size from 9 to 32 px and with legs of any slope, as is a tip of 9 units,
+ *  flat or round. */
 /* Two points are near each other when their coordinates differ by less than this many 2048ths of an em in all, the
  * two differences added, in whole font units. The direction of a vector that ends on a near point is taken to the
  * point after it, a flat run goes across them, and a point near the one before it is weak. Measured with the crotch of
@@ -525,11 +523,6 @@ static void af_segments(AfGlyph * g, int64_t up) {
           s->runlen = af_mulfix(2 * (max_x - min_x) + (in < 0 ? -in : in) + (out < 0 ? -out : out), g->run_scale) / 2;
         }
         s->dead = false;
-        if ((max_x - min_x) * AF_MIN_SEGMENT_DIV < up) {
-          g->seg_point_count = s->first;
-          count = m;
-          continue;
-        }
         s->dir = d;
         s->pos = af_half(min_y + max_y);
         s->min_x = min_x;

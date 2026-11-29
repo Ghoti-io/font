@@ -729,28 +729,6 @@ static void af_edges(AfGlyph * g, int64_t yscale, int64_t stdw) {
   }
 }
 
-/** The length of a vector, an integer square root. */
-static int64_t af_hypot(int64_t x, int64_t y) {
-  uint64_t v = (uint64_t)(x * x + y * y);
-  uint64_t r = 0;
-  uint64_t bit = (uint64_t)1 << 62;
-
-  while (bit > v) {
-    bit >>= 2;
-  }
-  while (bit) {
-    if (v >= r + bit) {
-      v -= r + bit;
-      r = (r >> 1) + bit;
-    }
-    else {
-      r >>= 1;
-    }
-    bit >>= 2;
-  }
-  return (int64_t)r;
-}
-
 /** Off the curve, or on it with the same direction in and out. */
 static bool af_weak(const AfGlyph * g, size_t i) {
   if (!g->on[i]) {
@@ -765,30 +743,28 @@ static bool af_weak(const AfGlyph * g, size_t i) {
     return true;
   }
   if (g->in_dir[i] == 0 && g->out_dir[i] == 0) {
-    // The first point of a contour has no incoming vector for FreeType's flat test, so a corner there is
-    // always flat: a weak point, however sharp it is (the apex of the counter of an A that starts a contour).
+    // The first point of a contour has no incoming vector for FreeType's corner test, so a corner there is
+    // always weak, however sharp it is (the apex of the counter of an A that starts a contour).
     for (size_t c = 0; c < g->contours; ++c) {
       if (g->first[c] == i && g->count[c] > 0) {
         return true;
       }
     }
-    // Two diagonals: a corner too slight to matter is weak, FreeType's "flat" test.
+    // Two diagonals: weak when they lie in one quadrant (neither coordinate changes sign at the point), however
+    // sharp the turn; strong when the contour turns back in x or in y there. Measured by making one such point at a
+    // time weak or strong over ten faces and keeping what FreeType's y for that point agreed with: a corner of a
+    // serif bracket turning 70 degrees (Liberation Serif T, E, F) is weak, as is every corner between two diagonals
+    // that keep their quadrant; the arm junctions of Liberation Sans К and Ж, which turn back in y, are strong
+    // though only a short leg makes them. The flat test it replaces (the two legs no more than 1/16 longer than
+    // their chord) took the bracket corners as strong and the junctions as weak.
     size_t p = g->far_prev[i];
     size_t n = g->far_next[i];
     int64_t ix = g->x[i] - g->x[p];
     int64_t iy = g->y[i] - g->y[p];
     int64_t ox = g->x[n] - g->x[i];
     int64_t oy = g->y[n] - g->y[i];
-    int64_t sx = ix + ox;
-    int64_t sy = iy + oy;
-    int64_t li;
-    int64_t lo;
-    int64_t lt;
 
-    li = af_hypot(ix, iy);
-    lo = af_hypot(ox, oy);
-    lt = af_hypot(sx, sy);
-    return li + lo - lt < (lt >> 4);
+    return (ix < 0) == (ox < 0) && (iy < 0) == (oy < 0);
   }
   return false;
 }

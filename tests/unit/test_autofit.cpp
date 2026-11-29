@@ -398,6 +398,23 @@ TEST(Autofit, BothTargetsFitACedillaLetterWithoutTheDescenderZone) {
   }
 }
 
+// A corner between two diagonals is weak when they keep one quadrant, however sharp: U+025D's point 3 turns 74 degrees
+// and is fitted along its contour, to 369 at 11 px (between the edges it went to 366). One where the contour turns back
+// in y is strong, however short its leg: U+025E's point 1, on a leg of 13 units, is fitted between the baseline and
+// the bar to 126 (118 once x is fitted too); along its contour it went to 150. FreeType agrees.
+TEST(Autofit, BothTargetsTakeACornerAsWeakOnlyWithinOneQuadrant) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted same = hinted(font.face, glyph_of(font.face, 0x25D), 11, mode);
+    Hinted back = hinted(font.face, glyph_of(font.face, 0x25E), 11, mode);
+    ASSERT_EQ(same.points.size(), 9u);
+    ASSERT_EQ(back.points.size(), 8u);
+    EXPECT_EQ(same.points[3].second, 369);
+    EXPECT_EQ(back.points[1].second, mode == GFNT_HINT_MODE_AUTO ? 126 : 118);
+  }
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

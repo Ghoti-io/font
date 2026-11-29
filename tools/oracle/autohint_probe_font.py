@@ -206,7 +206,12 @@ def main():
         for cp, contours in base_set:
             glyphs["u%04X" % cp] = glyph_of(contours)
     fb.setupGlyf(glyphs)
-    fb.setupHorizontalMetrics({name: (upem, 0) for name in names})
+    # "bearings": each glyph's left side bearing is its outline's xMin, as in a real font, instead of 0. With 0 the
+    # origin is at xMin - 0, so every outline starts at the origin and a rule about the left bearing is never reached.
+    bearings = spec.get("bearings", False)
+    def xmin(g):
+        return min(x for x, _ in g.coordinates) if bearings and g.numberOfContours > 0 else 0
+    fb.setupHorizontalMetrics({name: (upem, xmin(glyphs[name])) for name in names})
     fb.setupHorizontalHeader(ascent=int(upem * 0.8), descent=-int(upem * 0.2))
     fb.setupNameTable({"familyName": "Probe", "styleName": "Regular"})
     fb.setupOS2(sTypoAscender=int(upem * 0.8), sTypoDescender=-int(upem * 0.2), usWinAscent=int(upem * 0.8),

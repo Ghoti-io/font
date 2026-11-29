@@ -1995,6 +1995,22 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
       int64_t d = af_pixround(gx.edges[0].pos - gx.edges[0].opos);
 
       xshift = d < 0 ? -d : 0;
+      // A glyph whose leftmost edge began right of the origin keeps a left bearing: when that edge has ended left of
+      // the origin, the outline moves one more pixel right (DejaVu Serif T at 11 px, whose bar's end goes from 7/64
+      // to -11/64; a stem 4 units right of the origin at 14 px, with or without a point further left). Ended on the
+      // origin, it moves only when the edge is the outline's leftmost point (Liberation Sans Bold Л at 12 px, from
+      // 3/64 to 0), not when some point lies left of it, as y's arm does of its tail (DejaVu Serif y at 11 px, whose
+      // tail's end goes from 23/64 to 0).
+      int64_t leftmost = gx.out_y[0];
+
+      for (size_t i = 1; i < g.n; ++i) {
+        leftmost = gx.out_y[i] < leftmost ? gx.out_y[i] : leftmost;
+      }
+      int64_t left = gx.edges[0].pos + xshift;
+
+      if (gx.edges[0].opos > 0 && (left < 0 || (left == 0 && leftmost == gx.edges[0].pos))) {
+        xshift += 64;
+      }
       advance = units == 0 ? 0 : af_pixround(gx.out_y[rp] + xshift + (old_advance - af_mulfix(g.x[rp], af->scale)));
     }
   }

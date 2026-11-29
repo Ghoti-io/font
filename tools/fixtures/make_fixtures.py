@@ -300,7 +300,7 @@ def _pin_font(font):
 
 def truetype(label, subtables, *, os2_version=4, glyph_names=False,
              mac_names=True, extra_names=None, order=None, glyphs=None,
-             advances=None, padding=None, glyph_data_format=0):
+             advances=None, padding=None, glyph_data_format=0, bearings=None):
     """A TrueType fixture: `glyf`, and every table this library parses.
 
     The table order here is the order `FontBuilder` requires and not a
@@ -310,7 +310,8 @@ def truetype(label, subtables, *, os2_version=4, glyph_names=False,
 
     `order`, `glyphs` and `advances` default to the five-glyph repertoire every
     phase 0 fixture shares; the outline fixtures pass their own, because what
-    they exercise is a *shape* and a shape needs its own glyphs.
+    they exercise is a *shape* and a shape needs its own glyphs. Every left
+    side bearing is 0 unless `bearings` names the glyph.
     """
     order = list(order if order is not None else GLYPH_ORDER)
     glyphs = glyphs if glyphs is not None else tt_glyphs()
@@ -323,7 +324,8 @@ def truetype(label, subtables, *, os2_version=4, glyph_names=False,
         # the padding is the only switch that decides it: see
         # build_outline_loca_long.
         fb.font["glyf"].padding = padding
-    fb.setupHorizontalMetrics({n: (advances.get(n, 600), 0) for n in order})
+    bearings = bearings or {}
+    fb.setupHorizontalMetrics({n: (advances.get(n, 600), bearings.get(n, 0)) for n in order})
     fb.setupHorizontalHeader(ascent=ASCENT, descent=DESCENT, lineGap=0)
     set_cmap(fb, subtables)
     fb.setupOS2(version=os2_version, achVendID=VENDOR, **OS2_FIELDS)
@@ -3811,13 +3813,19 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
                 order.append("m" + ch)
                 cmap[ord(ch)] = "m" + ch
                 glyphs["m" + ch] = make()
-    for cp, points in extra:
+    bearings = {}
+    for cp, points, *real in extra:
         name = "uni%04X" % cp
         order.append(name)
         cmap[cp] = name
         glyphs[name] = polygon(points)
+        if real:
+            # A left side bearing of the outline's xMin, as a real font has, so the outline begins where it was drawn
+            # and not at the origin.
+            contours = points if isinstance(points[0], list) else [points]
+            bearings[name] = min(p[0] for c in contours for p in c)
     fb = truetype(family, [subtable(4, 3, 1, cmap)], order=order, glyphs=glyphs,
-        advances={name: 600 for name in order})
+        advances={name: 600 for name in order}, bearings=bearings)
     fb.save(out)
 
 
@@ -3832,7 +3840,10 @@ def build_latin_serifs(out):
     tall: the baseline zone pulls its bottom up into it, which makes it round its height from three pixels as if half
     that move shorter. U+0258 is an E with arm ends at 599, 580 and 610 and arms 142 thick: an arm end is an x edge
     only from a pixel and a half thick, and every point of an edge takes its place. U+0259 is three stems, each a
-    contour of its own: the third is placed from the first, the anchor, not from the second. The automatic hinter takes a stem top as a serif of the bar only within 169/16
+    contour of its own: the third is placed from the first, the anchor, not from the second. U+025A is a stem 6 units
+    right of the origin and U+025B the same with a point 2 units right of it, each with its xMin as its left side
+    bearing, as a real font has (the others have 0): where the fitting puts the stem left of the origin the outline
+    moves a pixel right, with the further point or without. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
     build_latin_boxes(out, family="Latin serifs", ring=60, extra=[
         (0x250, [(100, 0), (100, 600), (180, 600), (180, 70), (500, 70), (500, 0)]),
@@ -3849,6 +3860,8 @@ def build_latin_serifs(out):
                  (280, 142), (610, 142), (610, 0)]),
         (0x259, [[(100, 0), (100, 500), (180, 500), (180, 0)], [(300, 0), (300, 500), (370, 500), (370, 0)],
                  [(600, 0), (600, 500), (680, 500), (680, 0)]]),
+        (0x25A, [(6, 0), (6, 500), (86, 500), (86, 0)], True),
+        (0x25B, [[(6, 0), (6, 500), (86, 500), (86, 0)], [(2, 600), (46, 700), (66, 600)]], True),
     ])
 
 
@@ -5709,7 +5722,9 @@ FIXTURES = {
         "8 or 24 units away, for which points are near; and one i at U+0256 and U+00EC, whose mark only the second keeps a "
         "pixel clear; and a bar from under the baseline at U+0257, whose width gives up part of the zone's pull from "
         "three pixels; and an E at U+0258 whose arm ends are x edges only from a pixel and a half thick; and "
-        "three stems of their own contours at U+0259, the third placed from the anchor"),
+        "three stems of their own contours at U+0259, the third placed from the anchor; and at U+025A and U+025B a "
+        "stem 6 units right of the origin, the second with a point further left, each with its xMin as its left side "
+        "bearing, which the normal target moves a pixel right when the fitting has put the stem left of the origin"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

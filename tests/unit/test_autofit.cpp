@@ -366,6 +366,22 @@ TEST(Autofit, BothAxesMoveAThinArmsEndWithTheStem) {
   EXPECT_EQ(e.points[10].first, 332);
 }
 
+// A stem 6 units right of the origin, its xMin its left side bearing (U+025A): at 17 px the fitting puts its left
+// side at -6/64, left of the origin, so the outline moves a pixel right, to 58. A point further left, 2 units right of
+// the origin (U+025B), changes nothing: the stem still goes to 58 and the point to 53, not -11. FreeType agrees.
+TEST(Autofit, BothAxesKeepALeftBearingAStemBeganWith) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted stem = hinted(font.face, glyph_of(font.face, 0x25A), 17, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(stem.points.size(), 4u);
+  EXPECT_EQ(stem.points[0].first, 58);
+  EXPECT_EQ(stem.points[2].first, 123);
+  Hinted further = hinted(font.face, glyph_of(font.face, 0x25B), 17, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(further.points.size(), 7u);
+  EXPECT_EQ(further.points[0].first, 58);
+  EXPECT_EQ(further.points[4].first, 53);
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

@@ -1743,12 +1743,14 @@ starts (E's and r's arm ends of that size move with what is around them; a serif
 and every point of an edge takes its position; a stem is placed from the last one when the two face each other across y as one run (on one contour, overlapping by nine tenths of the longer); a serif edge
 with a placed neighbour on one side only moves with it while it is at most a pixel and a half tall in the light target's
 y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. The outline is not moved, except
-right by whole pixels when its leftmost edge moved left by half a pixel or more; the advance ends at the rightmost point's
+right by whole pixels when its leftmost edge moved left by half a pixel or more, and one pixel more when that edge began
+right of the origin and ended left of it (or on it, when no point lies left of the edge: a y's arm keeps its tail's end
+on the origin); the advance ends at the rightmost point's
 fitted position plus its scaled bearing, rounded. Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
-default set 81% of the Latin glyphs exactly (90% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
-91%, Liberation Sans Bold 88%, Nimbus Sans 87%, DejaVu Serif 78%, Nimbus Roman Bold 72%, Liberation Serif and Nimbus
-Roman 68%, C059 64%), 70% of the Greek and 72% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+default set 82% of the Latin glyphs exactly (91% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
+91%, Nimbus Sans 89%, Liberation Sans Bold 88%, DejaVu Serif 80%, Nimbus Roman Bold 72%, Nimbus Roman 71%, Liberation
+Serif 68%, C059 64%), 70% of the Greek and 73% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

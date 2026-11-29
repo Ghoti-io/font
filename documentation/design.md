@@ -1760,7 +1760,8 @@ tip of a chevron that the 44 keeps. A serif segment under a pixel and a half is 
 starts (E's and r's arm ends of that size move with what is around them; a serif И's stem side joins the stem's edge),
 and every point of an edge takes its position; a stem is placed from the last one when the two face each other across y as one run (on one contour, overlapping by nine tenths of the longer); a serif edge
 with a placed neighbour on one side only moves with it while it is at most a pixel and a half tall in the light target's
-y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. The outline is not moved, except
+y, and otherwise, like a lone edge that is no serif, goes from the anchor in half pixels. With one x edge or none the outline is not moved and the advance is the scaled one, rounded (Liberation Sans Э,
+whose round right side is its only x edge). Otherwise the outline is not moved, except
 right by whole pixels when its leftmost edge moved left by half a pixel or more, and one pixel more when that edge began
 right of the origin and ended left of it (or on it, when no point lies left of the edge: a y's arm keeps its tail's end
 on the origin); the advance ends at the rightmost edge's
@@ -1768,8 +1769,8 @@ fitted position plus its scaled bearing, rounded, and a pixel further when that 
 bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
 default set 87% of the Latin glyphs exactly (96% of advances; DejaVu Sans Bold 97%, DejaVu Sans 96%, Liberation Sans
-and Liberation Sans Bold 91%, Nimbus Sans 90%, Liberation Serif 88%, DejaVu Serif 84%, C059 79%, Nimbus Roman Bold 76%,
-Nimbus Roman 71%), 75% of the Greek and 80% of the Cyrillic. In y it also keeps a stem's width under a serif segment whose edge links elsewhere
+and Liberation Sans Bold 91%, Nimbus Sans 90%, Liberation Serif 88%, DejaVu Serif 84%, C059 81%, Nimbus Roman Bold 77%,
+Nimbus Roman 72%), 75% of the Greek and 80% of the Cyrillic (93% and 96% of advances). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
 too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.

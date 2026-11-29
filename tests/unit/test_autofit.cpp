@@ -468,6 +468,16 @@ TEST(Autofit, BothAxesKeepALoneRoundSegmentFromFortyFourSixtyFourths) {
   EXPECT_EQ(s.points[4].first, 1024);
 }
 
+// With one x edge the advance is the scaled one, rounded: U+0263's round outer side, 20 units from its advance of
+// 600, is its only x edge, and at 12 px the advance is 448 (from that edge it was 512). FreeType agrees.
+TEST(Autofit, BothAxesKeepTheRoundedAdvanceOfAGlyphWithOneXEdge) {
+  Fixture font("latin-serifs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x263), 12, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 8u);
+  EXPECT_EQ(s.advance, 448);
+}
+
 // Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
 // beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {

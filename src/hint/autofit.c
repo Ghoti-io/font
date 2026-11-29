@@ -2001,9 +2001,13 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     af_fit_edges(&gx, af, &xaxis, true, true, af_mulfix(xaxis.stdw, xaxis.yscale), true);
     af_fit_points(&gx, &xaxis);
   }
-  if (af->xy && gx.edge_count > 0) {
+  if (af->xy && gx.edge_count > 1) {
     // The outline moves right by whole pixels only (below); the advance ends at the rightmost edge's fitted position
-    // plus its scaled bearing, rounded, and a glyph with no advance (a mark) keeps none.
+    // plus its scaled bearing, rounded, and a glyph with no advance (a mark) keeps none. With one x edge or none
+    // nothing is moved and the advance is the scaled one, rounded: Liberation Sans Э, whose round right side is its
+    // only x edge, has FreeType's advance at 9, 11 and 12 px only so (384, 512, 576), and over the default set this
+    // matches FreeType's advance on 79 more glyphs and on 16 fewer, 9 of them Z, z and Greek Ζ, whose bar ends FreeType has
+    // as x edges and this hinter does not.
     int32_t units = 0;
 
     if (gfnt_face_glyph_advance(face, glyph, variation, &units, NULL) == GFNT_OK) {

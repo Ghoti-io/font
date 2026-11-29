@@ -389,9 +389,9 @@ static GFNT_Result gfnt_color_decode(const GFNT_Face * face,
   // The cap that bounds a decoded picture is the same one that bounds a
   // rasterized glyph: both are a buffer of pixels this library hands a caller.
   limits.max_decoded_pixels = face->limits.max_raster_bytes / 4u;
-  memset(&load, 0, sizeof load);
+  gimg_load_options_default(&load);
   load.limits = &limits;
-  memset(&decode, 0, sizeof decode);
+  gimg_decode_options_default(&decode);
   decode.limits = &limits;
 
   if (gimg_stream_create_memory(image->data, image->length, &stream) != GIMG_OK) {

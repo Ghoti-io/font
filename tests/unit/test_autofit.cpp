@@ -495,6 +495,25 @@ TEST(Autofit, BothAxesGiveANearPointTheVectorOfItsRunsFirstPoint) {
   EXPECT_EQ(s.points[0].first, 32);
 }
 
+// A letter's extreme is the run at its height widened by the points that join it: latin-runs.ttf's e, s, c, u and v
+// end in a run at 530 (off, on, off) and an on-curve point 6 below and 50 along, which joins (6 is under a twentieth of
+// its distance from the run's first point), so the run's on-curve points span 180 units and the top is flat. The five
+// flat tops at 530 outvote x and z at 500, and o's round 512 below them puts the zone at 521, its reference and its
+// overshoot one: at 18 px x's flat top and e's are both at 640. Read as round, the zone was 500 with an overshoot to 530
+// and e stood half a pixel above x. FreeType agrees, at every size from 8 to 40 px.
+TEST(Autofit, ALetterTopIsTheRunAtItsHeightWidenedByThePointsThatJoinIt) {
+  Fixture font("latin-runs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (uint32_t cp : {U'x', U'e', U'o'}) {
+    Hinted s = hinted(font.face, glyph_of(font.face, cp), 18);
+    int32_t top = INT32_MIN;
+    for (const auto & p : s.points) {
+      top = p.second > top ? p.second : top;
+    }
+    EXPECT_EQ(top, 640) << "U+" << std::hex << cp;
+  }
+}
+
 // A segment has no least length: U+0266 is a roof whose top is a plateau 9 units long (at 1000 per em, the near
 // distance) in the x-height zone, which takes it, so at 12 px its top is at 384 in both targets. Left out as shorter
 // than a hundredth of an em, it was placed between the other edges instead. FreeType agrees.

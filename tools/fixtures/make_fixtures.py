@@ -3625,7 +3625,7 @@ def build_cff_stems(out):
     fb.save(out)
 
 
-def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None, ring=None, extra=()):
+def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None, ring=None, extra=(), redraw=None):
     """The Latin letters the automatic hinter measures a face by, as boxes and ellipses.
 
     Capitals are boxes to the capital height, the ascenders and the dotted letters to the ascender height,
@@ -3814,6 +3814,9 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
                 order.append("m" + ch)
                 cmap[ord(ch)] = "m" + ch
                 glyphs["m" + ch] = make()
+    for cp, points in (redraw or {}).items():
+        # A letter drawn otherwise, in its own glyph (no glyph is left that the cmap does not reach).
+        glyphs[cmap[cp]] = polygon(points)
     bearings = {}
     for cp, points, *real in extra:
         name = "uni%04X" % cp
@@ -3912,6 +3915,18 @@ def build_latin_boxes_tall(out):
     """The same letters with a small x-height under tall ascenders, so that fitting the x-height to a whole
     pixel moves the tallest zone by two pixels or more at some sizes, where the correction is not applied."""
     build_latin_boxes(out, cap=900, asc=1000, xh=150, desc=-250, over=10, family="Latin boxes tall")
+
+
+def build_latin_runs(out):
+    """The Latin boxes with e, s, c, u and v redrawn so that their top is a run at 530 (off, on, off) followed by an
+    on-curve point 6 units below and 50 along. The automatic hinter reads a letter's extreme as the run at its height
+    widened by the points that join it, and this one joins (its depth is under a twentieth of its distance from the
+    run's first point): the run's on-curve points then span 180 units, over a fourteenth of an em, so the top is flat.
+    Read as round (an extreme with an off-curve neighbour), the x-height zone would be 500 with an overshoot to 530;
+    read as flat, the five tops outvote x and z and the zone is 521, between them and o's round 512."""
+    top = [(60, 0, 1), (60, 400, 1), (60, 500, 0), (120, 530, 0), (250, 530, 1), (380, 530, 0), (430, 524, 1),
+           (430, 0, 1)]
+    build_latin_boxes(out, family="Latin runs", redraw={ord(ch): top for ch in "escuv"})
 
 
 def build_cff_cid(out):
@@ -5752,6 +5767,9 @@ FIXTURES = {
     "latin-boxes-tall.ttf": (build_latin_boxes_tall,
         "glyf: the Latin boxes with a small x-height (150) under tall ascenders (1000), for the automatic hinter's "
         "scale correction that is skipped when it would move the tallest zone by two pixels"),
+    "latin-runs.ttf": (build_latin_runs,
+        "glyf: the Latin boxes with e, s, c, u and v topped by a run at 530 that an on-curve point 6 units below and "
+        "50 along joins, a flat top, for how the automatic hinter reads a letter's extreme as flat or round"),
     "latin-serifs.ttf": (build_latin_serifs,
         "glyf: the Latin boxes with an o of a 60-unit stroke and three L shapes whose stem tops are 600, 633 and 634 "
         "units above the bar, and a u whose bowl keeps its height under a serif its edge also links past, for the automatic "

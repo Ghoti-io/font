@@ -122,12 +122,12 @@ static const struct {
   const uint32_t * letters[AF_ZONES];
   uint32_t standard;
 } af_blue_strings[AF_SCRIPTS] = {
-  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"xzroesc", U"xzroesc", U"pqgjy"}, U'o'},
-  {{U"ΓΒΕΖΘΟΩ", U"ΒΔΖΞΘΟ", U"βθδζλξ", U"οε", U"αεοσ", U"βγημρφχψ"}, U'ο'},
+  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"uvxzoesc", U"xzroesc", U"pqgjy"}, U'o'},
+  {{U"ΓΒΕΖΘΟΩ", U"ΒΔΖΞΘΟ", U"βθδζλξ", U"αεοσωιπτ", U"αεοσωιπτ", U"βγημρφχψ"}, U'ο'},
   {{U"БВЕПЗОСЭ", U"БВЕШЗОСЭ", U"", U"хпншезос", U"хпншезос", U"руф"}, U'о'},
   {{U"אבדהחכםרתמסצ", U"אבדהחכםרתמסצ", U"", U"", U"", U"ךןףץק"}, U'ו'},
   {{U"اكلطظ", U"ادذ", U"", U"", U"", U"جحخرزصعغ"}, U'ا'},
-  {{U"", U"ბზთმნოპსშჩძწხჰ", U"ბზმნპსშჩძწხჰ", U"ვეთოფღ", U"", U"გდეკლფღყც"}, U'ო'},
+  {{U"", U"აზმპსშძხ", U"ზმსქშჩწხ", U"გდევთიოღ", U"", U"ევჟტუფქყ"}, U'ო'},
   {{U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"եէժիխկձհճմնվփ", U"ապոռսւօտ", U"ապոռսւօտ", U"բգդզըթլղշչպջրցքիխկվփ"}, U'ս'},
 #define AF_X_ZONES(name, standard, t0, t1, t2, t3, t4, r0, r1, r2, r3, r4, r5, r6, r7, r8, r9) \
   {{t0, t1, t2, t3, U"", t4}, standard},
@@ -801,9 +801,33 @@ static int af_compare_int(const void * a, const void * b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-/** The extreme of a letter, in font units, and whether it is round. false when the face has no such glyph. */
+/**
+ * Whether point @p q joins the run at a letter's extreme @p y: its depth past the extreme is at most a twentieth of
+ * its horizontal distance from @p xf, the x of the run's first point at the extreme's height, or 5/2048 em at any
+ * distance. Measured on a letter whose top is a run (off, on, off) followed by an on-curve point w further and d
+ * below, through the zone FreeType builds from it: at 2048 per em, d up to 18, 20, 23, 28, 33 and 38 joins the run
+ * at distances 360, 412, 460, 560, 660 and 760, and 5 (not 6) before the run at distances 0 and 52.
+ */
+static bool af_run_joins(const AfGlyph * g, size_t q, int64_t y, int64_t xf, bool top, int64_t up) {
+  int64_t depth = top ? y - g->y[q] : g->y[q] - y;
+  int64_t dx = g->x[q] - xf;
+
+  dx = dx < 0 ? -dx : dx;
+  return depth >= 0 && (20 * depth <= dx || depth * 2048 <= 5 * up);
+}
+
+/**
+ * The extreme of a letter, in font units, and whether it is round. false when the face has no such glyph.
+ *
+ * The extreme's run is the points at its height next to it along the contour, widened by the points that join it
+ * (af_run_joins). It is flat when its on-curve points span a fourteenth of an em or more (Liberation Sans Bold f's
+ * top, an off/on/off run and an on-curve point 16 below and 178 along, is flat; DejaVu Sans j's foot, two on-curve
+ * points 70 apart between curves, is round), and otherwise round when it holds an off-curve point. Read per letter
+ * from FreeType's zones in ten faces (each other letter of the zone made a box just inside the letter's extreme, so
+ * the zone FreeType builds says flat or round): 1134 of 1137 letters.
+ */
 static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * variation, uint32_t cp, bool top,
-    int32_t * out_y, bool * out_round) {
+    int64_t up, int32_t * out_y, bool * out_round) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
@@ -824,8 +848,56 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
         best = i;
       }
     }
-    *out_y = (int32_t)g.y[best];
-    *out_round = !g.on[g.prev[best]] || !g.on[g.next[best]];
+    {
+      int64_t y = g.y[best];
+      size_t len = 1;
+      size_t cn = 0;
+      size_t a = best;
+      size_t b = best;
+      int64_t xf;
+      int64_t min_x = 0;
+      int64_t max_x = 0;
+      bool any_on = false;
+      bool any_off = false;
+
+      for (size_t c = 0; c < g.contours; ++c) {
+        if (best >= g.first[c] && best < g.first[c] + g.count[c]) {
+          cn = g.count[c];
+        }
+      }
+      while (len < cn && g.y[g.prev[a]] == y) {
+        a = g.prev[a];
+        ++len;
+      }
+      while (len < cn && g.y[g.next[b]] == y) {
+        b = g.next[b];
+        ++len;
+      }
+      xf = g.x[a];
+      while (len < cn && af_run_joins(&g, g.prev[a], y, xf, top, up)) {
+        a = g.prev[a];
+        ++len;
+      }
+      while (len < cn && af_run_joins(&g, g.next[b], y, xf, top, up)) {
+        b = g.next[b];
+        ++len;
+      }
+      for (size_t p = a, k = 0; k < len; p = g.next[p], ++k) {
+        if (!g.on[p]) {
+          any_off = true;
+        }
+        else if (!any_on) {
+          min_x = max_x = g.x[p];
+          any_on = true;
+        }
+        else {
+          min_x = g.x[p] < min_x ? g.x[p] : min_x;
+          max_x = g.x[p] > max_x ? g.x[p] : max_x;
+        }
+      }
+      *out_y = (int32_t)y;
+      *out_round = any_off && !(any_on && 14 * (max_x - min_x) >= up);
+    }
     found = true;
   }
   af_glyph_free(a, &g);
@@ -913,7 +985,7 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       int32_t y = 0;
       bool is_round = false;
 
-      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], &y, &is_round)) {
+      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], af->upem, &y, &is_round)) {
         continue;
       }
       if (is_round && nr < 64u) {

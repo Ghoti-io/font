@@ -1692,10 +1692,25 @@ recovered by experiment against FreeType's light automatic hinter (the scripts `
 agrees:
 
 1. **Blue zones**, once per face: for six zones (capital top and bottom, small f top, small top, small bottom, small
-   descender) the extreme of each letter the zone is named for (`THEZOCQS`, `HEZLOCUS`, `fijkdbh`, `xzroesc`, `xzroesc`,
-   `pqgjy`), flat or round (round when a neighbour of the extreme point is off the curve). The reference is the element at
-   half the count of the flat extremes, the overshoot that of the round ones. The **standard width** is the thinnest
-   horizontal stem of an `o`.
+   descender) the extreme of each letter the zone is named for (`THEZOCQS`, `HEZLOCUS`, `fijkdbh`, `uvxzoesc`, `xzroesc`,
+   `pqgjy`; in Greek the small top and small bottom are both `αεοσωιπτ`), flat or round. The extreme's **run** is the
+   points at its height next to it along the contour, widened by each further point whose depth past the extreme is at
+   most a twentieth of its horizontal distance from the run's first point, or 5/2048 em at any distance. The run is flat
+   when its on-curve points span a fourteenth of an em or more, and otherwise round when it holds an off-curve point (a
+   lone on-curve apex between lines is flat). The reference is the element at half the count of the flat extremes, the
+   overshoot that of the round ones. The **standard width** is the thinnest horizontal stem of an `o`.
+
+   Those rules were read from FreeType's zones one letter at a time: every other letter of a zone redrawn as a box just
+   inside the letter's extreme (keeping its other end, so that no other zone moves), FreeType's zone then says whether it
+   read the letter flat or round, and a probe glyph at candidate heights, hinted at 8 to 48 px, pins the zone to one
+   unit. Over the letters of ten faces in three scripts the rule gives FreeType's reading for 1134 of 1137; the
+   thresholds come from probe letters varying one property at a time (an on-curve point after the run joins it at depths
+   18, 20, 23, 28, 33 and 38 for distances 360 to 760 from the run's first point at 2048 per em, and before the run at 5,
+   not 6, wherever the distance is under a hundred). Letters FreeType leaves out of a zone show the same way: `r` is in
+   no x-height zone (DejaVu Sans's comes from `u` and `v` at 1120, not `r`'s arm at 1147). Georgian's four zones were read the same way
+   (eight letters each: `აზმპსშძხ`, `ზმსქშჩწხ`, `გდევთიოღ`, `ევჟტუფქყ`), a letter replaced by a clean round box
+   moving FreeType's overshoot only when it is a member. The three letters still read
+   otherwise are Liberation Sans Bold's `j`, `y` and `у`, whose feet FreeType reads as round.
 2. **Scale**, once per size: the x-height (the overshoot of the small-top zone) is rounded up from three eighths of a pixel
    and the y scale corrected to put it there, unless that moves the tallest zone by two pixels. A zone more than three
    quarters of a pixel tall is inactive; the overshoot of an active one is kept in steps of half a pixel.

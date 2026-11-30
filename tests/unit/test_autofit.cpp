@@ -514,6 +514,18 @@ TEST(Autofit, ALetterTopIsTheRunAtItsHeightWidenedByThePointsThatJoinIt) {
   }
 }
 
+// The Latin small-bottom zone is read from n r x z o e s c: in latin-runs.ttf x, z, n and r stand on feet at -30 and
+// e, s and c on the baseline, so the four feet are the reference, and o's round bottom at -12, on the wrong side of it,
+// takes both to -21. At 20 px x's foot is in that zone, on the baseline pixel (0). Without n the baseline letters were
+// the reference and the overshoot -12, and x's foot, 30 units under it, was left at -12/64. FreeType agrees.
+TEST(Autofit, TheLatinSmallBottomZoneIsReadFromNRXZOESC) {
+  Fixture font("latin-runs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, U'x'), 20);
+  ASSERT_EQ(s.points.size(), 4u);
+  EXPECT_EQ(s.points[0].second, 0);
+}
+
 // A segment has no least length: U+0266 is a roof whose top is a plateau 9 units long (at 1000 per em, the near
 // distance) in the x-height zone, which takes it, so at 12 px its top is at 384 in both targets. Left out as shorter
 // than a hundredth of an em, it was placed between the other edges instead. FreeType agrees.

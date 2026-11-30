@@ -1692,7 +1692,7 @@ recovered by experiment against FreeType's light automatic hinter (the scripts `
 agrees:
 
 1. **Blue zones**, once per face: for six zones (capital top and bottom, small f top, small top, small bottom, small
-   descender) the extreme of each letter the zone is named for (`THEZOCQS`, `HEZLOCUS`, `fijkdbh`, `uvxzoesc`, `xzroesc`,
+   descender) the extreme of each letter the zone is named for (`THEZOCQS`, `HEZLOCUS`, `fijkdbh`, `uvxzoesc`, `nrxzoesc`,
    `pqgjy`; in Greek the small top and small bottom are both `αεοσωιπτ`), flat or round. The extreme's **run** is the
    points at its height next to it along the contour, widened by each further point whose depth past the extreme is at
    most a twentieth of its horizontal distance from the run's first point, or 5/2048 em at any distance. The run is flat

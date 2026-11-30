@@ -3923,10 +3923,17 @@ def build_latin_runs(out):
     widened by the points that join it, and this one joins (its depth is under a twentieth of its distance from the
     run's first point): the run's on-curve points then span 180 units, over a fourteenth of an em, so the top is flat.
     Read as round (an extreme with an off-curve neighbour), the x-height zone would be 500 with an overshoot to 530;
-    read as flat, the five tops outvote x and z and the zone is 521, between them and o's round 512."""
+    read as flat, the five tops outvote x and z and the zone is 521, between them and o's round 512.
+
+    x, z, n and r stand on feet at -30, and e, s and c on the baseline: the small-bottom zone is n r x z o e s c, so the
+    four feet are the reference (-30; without n it would be the baseline), and o's round bottom at -12, on the wrong
+    side of it, takes both to -21."""
     top = [(60, 0, 1), (60, 400, 1), (60, 500, 0), (120, 530, 0), (250, 530, 1), (380, 530, 0), (430, 524, 1),
            (430, 0, 1)]
-    build_latin_boxes(out, family="Latin runs", redraw={ord(ch): top for ch in "escuv"})
+    foot = [(80, -30, 1), (80, 500, 1), (440, 500, 1), (440, -30, 1)]
+    redraw = {ord(ch): top for ch in "escuv"}
+    redraw.update({ord(ch): foot for ch in "xznr"})
+    build_latin_boxes(out, family="Latin runs", redraw=redraw)
 
 
 def build_cff_cid(out):
@@ -5769,7 +5776,8 @@ FIXTURES = {
         "scale correction that is skipped when it would move the tallest zone by two pixels"),
     "latin-runs.ttf": (build_latin_runs,
         "glyf: the Latin boxes with e, s, c, u and v topped by a run at 530 that an on-curve point 6 units below and "
-        "50 along joins, a flat top, for how the automatic hinter reads a letter's extreme as flat or round"),
+        "50 along joins, a flat top, and x, z, n and r on feet at -30, for how the automatic hinter reads a letter's "
+        "extreme as flat or round and which letters the small-bottom zone is read from"),
     "latin-serifs.ttf": (build_latin_serifs,
         "glyf: the Latin boxes with an o of a 60-unit stroke and three L shapes whose stem tops are 600, 633 and 634 "
         "units above the bar, and a u whose bowl keeps its height under a serif its edge also links past, for the automatic "

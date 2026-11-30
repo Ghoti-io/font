@@ -122,7 +122,7 @@ static const struct {
   const uint32_t * letters[AF_ZONES];
   uint32_t standard;
 } af_blue_strings[AF_SCRIPTS] = {
-  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"uvxzoesc", U"xzroesc", U"pqgjy"}, U'o'},
+  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"uvxzoesc", U"nrxzoesc", U"pqgjy"}, U'o'},
   {{U"ΓΒΕΖΘΟΩ", U"ΒΔΖΞΘΟ", U"βθδζλξ", U"αεοσωιπτ", U"αεοσωιπτ", U"βγημρφχψ"}, U'ο'},
   {{U"БВЕПЗОСЭ", U"БВЕШЗОСЭ", U"", U"хпншезос", U"хпншезос", U"руф"}, U'о'},
   {{U"אבדהחכםרתמסצ", U"אבדהחכםרתמסצ", U"", U"", U"", U"ךןףץק"}, U'ו'},

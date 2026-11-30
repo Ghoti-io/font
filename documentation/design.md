@@ -1696,9 +1696,17 @@ agrees:
    `pqgjy`; in Greek the small top and small bottom are both `αεοσωιπτ`), flat or round. The extreme's **run** is the
    points at its height next to it along the contour, widened by each further point whose depth past the extreme is at
    most a twentieth of its horizontal distance from the run's first point, or 5/2048 em at any distance. The run is flat
-   when its on-curve points span a fourteenth of an em or more, and otherwise round when it holds an off-curve point (a
-   lone on-curve apex between lines is flat). The reference is the element at half the count of the flat extremes, the
-   overshoot that of the round ones. The **standard width** is the thinnest horizontal stem of an `o`.
+   when its on-curve points span a fourteenth of an em (in whole units) or more, and otherwise round when it holds an
+   off-curve point (a lone on-curve apex between lines is flat). The reference is the element at half the count of the
+   flat extremes, the overshoot that of the round ones. The **standard width** is the thinnest horizontal stem of the
+   script's standard letter, and the **widest standard stem** its widest. The standard letter is `o`, or `O` when the
+   cmap has no `o` (a mapped `o` with no stems gives none); Greek's ο or Ο, Cyrillic's о or О, Georgian's ი or ე,
+   Hebrew's ם, Arabic's ل, Armenian's ս. Each was read from FreeType (`autohint_standard_read.py`): a probe bar on feet
+   in the script's range, which FreeType pairs with the bar only while the bar is within the widest standard stem, and
+   the script's letters replaced in halving groups by thick rings until the one that moves that switch is found; the
+   fallbacks by taking the first letter out of the cmap. The generated scripts' standard letters were read the same way
+   (Sundanese's is its digit zero; Cypriot's 𐠅, Glagolitic's Ⱅ), except Syriac's, N'Ko's and Mandaic's, whose faces
+   FreeType fits without snapping, so the switch cannot be seen.
 
    Those rules were read from FreeType's zones one letter at a time: every other letter of a zone redrawn as a box just
    inside the letter's extreme (keeping its other end, so that no other zone moves), FreeType's zone then says whether it
@@ -1718,9 +1726,18 @@ agrees:
    DejaVu Sans's Greek capital bottom, 0 down to -29, holds the small letters' bottom zone at -29, and FreeType fits the
    edges between them to the small zone from the size the overshoot reaches half a pixel (Greek at 28 to 48 px: 81.0 to
    94.8% of glyphs identical).
-3. **Segments** are runs of points whose outgoing vectors are horizontal (within 14 to 1), linked across a stem to the
-   overlapping opposite segment above or below and no further than 169/16 standard widths away (a stem top 633 units
-   above a bar, against a standard of 60, still lands on it as a serif, and 634 does not); **edges** group the segments of one direction within a fifth of the standard
+3. **Segments** are runs of points whose outgoing vectors are horizontal (within 14 to 1), round when they start or end
+   off the curve unless their on-curve points span a fourteenth of an em (a serif stem's side running from its bracket's
+   control point is flat). Each is linked across a stem to the opposite segment above or below that scores best: its
+   overlap costs 6000/2048 em over the overlap, and its distance nothing up to the widest standard stem and, beyond it,
+   the square of the excess in 1024ths of that stem over 3000; a pair scoring 32000 or more is no candidate (so a stem
+   top 633 units above a bar, against a standard of 60, still lands on it as a serif, and 634 does not). With no
+   standard stem, or while it is measured, the distance costs its font units. A bar on a long bottom with feet at its
+   ends shows the rule: FreeType pairs the bottom with the bar, not the nearer feet, until the bar passes 75 units for
+   feet 100 long, 83 for 50 and 67 for 200 (standard 60), the points where the excess's square equals the difference of
+   the overlaps' costs; with the standard letter's strokes 60 and 90, or 60 and 120, at 114 and 152. A segment whose best
+   is paired elsewhere is a **serif of that best's own partner** (feet under a bar on one bottom hang from the bar's top).
+   **Edges** group the segments of one direction within a fifth of the standard
    width (at most a quarter pixel, that limit taken back to font units and the distance compared there, unrounded:
    C059's п has its bar's underside at 422 and its flags at 429, one edge, though at 11 px both 7 units and the limit
    round to 5/64), with the link or serif of their segments. An edge's position is its first segment's, and a contour's
@@ -1728,8 +1745,9 @@ agrees:
    bowl bottom at -20, across the first point, ahead of its tail's at -10).
 4. **Fitting**: an edge near a zone (within a fortieth of an em) is aligned to its fitted position and its stem partner
    follows at its scaled width; the first remaining stem is the anchor and stems under a pixel and a half are centred on a
-   pixel's middle (or a little off it), the rest placed from the anchor; serifs follow their base; what is left is
-   interpolated between placed edges or snapped to half pixels.
+   pixel's middle (or a little off it), the rest placed from the anchor; a serif follows its base within 80/64 of it (46
+   units at 28 px, 1.756 per unit, follows; 48 does not); what is left is interpolated between placed edges or snapped
+   to half pixels.
 5. **Points**: those on an edge take its position; the others between edges by their distance in font units; off-curve
    points, those in a straight run and those near the point before them, along their contour between the touched
    points, by their scaled positions. So is a corner between two diagonals whose vectors lie in one quadrant (neither
@@ -1762,7 +1780,7 @@ Liberation Serif's round i dot; serif tips; points one 64th off where FreeType's
 and are fitted with the Latin ones (Greek matches FreeType exactly on 88% of the default set's glyphs and Cyrillic on
 95%; Hebrew, which has a top zone, the baseline and a descender zone and no x-height, on 99% of the three sans faces
 that have it, and on none of a serif face whose letters end in hooks, whose top FreeType does not align the way it
-does a sans face's; Arabic, which has a top zone for its tall letters, the baseline and a descender zone, on 55% of the two DejaVu faces' glyphs (its standard width is open: the alef it is taken from is one vertical stroke, a 1556-unit "stem" in DejaVu Sans, which puts every edge limit at its quarter-pixel cap and joins the tips of ب ت ث at 9 px that FreeType keeps apart; the tatweel, and the mean of lam, hah and tatweel, each fit those and break the generated face); Georgian, which has an x-height of its own, a tall zone, the baseline and a descender zone, on 85% of the two DejaVu faces' glyphs; a generated Greek, Hebrew, Arabic, Georgian and Armenian face point for point). Armenian, which has capitals, tall letters, small letters and descenders of its own, matches on 71% of the glyphs of two Noto and two DejaVu faces (a face with no Latin letters is where Latin zones fail it altogether: 0% before). The scene provider serves the mode
+does a sans face's; Arabic, which has a top zone for its tall letters, the baseline and a descender zone, on 64% of the two DejaVu faces' glyphs (its standard letter is lam, read from FreeType as the others were; the alef taken before is one vertical stroke, a 1556-unit "stem" in DejaVu Sans); Georgian, which has an x-height of its own, a tall zone, the baseline and a descender zone, on 88% of the two DejaVu faces' glyphs; a generated Greek, Hebrew, Arabic, Georgian and Armenian face point for point). Armenian, which has capitals, tall letters, small letters and descenders of its own, matches on 99% of the glyphs of two Noto and two DejaVu faces (71% before the pairing and width rules of the normal target below; its ս has a 492-unit link across the letter, and FreeType's widest standard stem there is 483 to 507) (a face with no Latin letters is where Latin zones fail it altogether: 0% before). The scene provider serves the mode
 (`GSHSCENE_HINT_AUTO`, which does not read `gasp`, as the direct render does not).
 
 **Both axes** (`GFNT_HINT_MODE_AUTO_XY`, FreeType's normal target, compared with `autohint_diff.py --target normal`): x is
@@ -1773,8 +1791,16 @@ stem of the standard letter as the standard width. In both axes a stem's width i
 scaled standard width is under 40/64 is not snapped at all. From three pixels, when a top zone or the baseline moves a
 stem's edge toward its other edge, the width is rounded as if the stem were shorter by (30 - ppem) / 20 of that move (all
 of it at 10 px, none from 30); other bottom zones, such as the descender, pull less by no rule found yet and are left out.
-In y a stem under three pixels keeps its scaled width when a serif from above lands on its lower edge (the bar of an L,
-the crossbar of an A). In x a segment is an edge only from a pixel long, round or flat, whatever it pairs with. Its length is taken on the
+A stem whose round edge is under 80/64 from its other is 64/64 instead of at least 56. In y a stem under three pixels
+keeps its scaled width when a serif lands on one of its edges from above: the edge aligned from a zone's partner when a
+zone places it (the bar of an L, whose stem top lands on the bar's top; feet taller than a bar on the baseline; feet
+under a bar hanging from a top zone), and its lower edge when it is placed free. A free first stem is centred by the
+width that keeps when its upper edge has such a serif (or is snapped), and is then given the width that keeps for its
+lower edge, round by its upper; the stems after it are fitted as the centring. Each was isolated on probe bars on feet
+and on bars whose ends are raised from below, on the baseline, under the capital zone and off the zones, at 20, 28 and
+36 px; checking the zone's edge instead, or a serif from either side, or the lower edge of later stems, each costs the
+normal target 1 to 16 points of glyphs in each script. A face with no standard stem keeps every width it has from
+56/64 up and snaps none to the default 50/2048 em, by which it still decides whether to snap at all. In x a segment is an edge only from a pixel long, round or flat, whatever it pairs with. Its length is taken on the
 scaled outline with the corrected y scale, and reaches halfway along the leg into its first point and halfway along the
 leg out of its last: a serif's round end 26 units tall between legs of 12 and 13 (1000 per em) is an edge from 26 px,
 and a flat side 40 tall above a diagonal 100 tall from 12 px. This was found on generated shapes that each vary one
@@ -1796,8 +1822,9 @@ fitted position plus its scaled bearing, rounded, and a pixel further when that 
 bearing was positive (open: a round right side such as Э's, where FreeType keeps no bearing). Each rule was found on probe shapes (`autohint_probe.py`) and kept only
 where it costs no glyph of either target. It reproduces the generated faces at every size point for point, and of the
 default set 92% of the Latin glyphs exactly (99% of advances), 82% of the Greek and 85% of the Cyrillic (95% and 97%
-of advances); the serif faces are the lowest (Nimbus Roman about 80%). In y it also keeps a stem's width under a serif segment whose edge links elsewhere
-too (the bowl of a u), unless the segment lies on the stem's own other edge (a serif face's B and D). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
+of advances); the serif faces are the lowest (Nimbus Roman about 80%). The pairing, serif and width rules above (step
+3, the serif reach and the kept and round widths) brought that to 94% of the Latin glyphs, 90% of the Greek and 92% of
+the Cyrillic at 9 to 24 px, and 92%, 90% and 90% at 28 to 48 px (from 89%, 84% and 77%). Open: the arch joins of r and n, where a stem side made of two pieces takes its edge from the other piece;
 Z's short bar ends; the bowls FreeType keeps unsnapped in some faces (the u of DejaVu Sans Bold, not of DejaVu Sans);
 serifs in x generally. The scene provider does not offer it yet: shape-scene's hinting seam has no value for it.
 

@@ -23,6 +23,52 @@ import autohint_zones_gen
 # share of points that equal FreeType's with the zone in the corrected slot and in the plain one.
 CORRECTED = {"GUJARATI", "GURMUKHI", "SHAVIAN", "COPTIC", "CANADIAN", "GLAGOLITIC", "DESERET", "KHMER", "LAO", "THAI", "MYANMAR"}
 
+# The standard letter, whose stems set the standard width and the widest stem (the distance a pair of segments is not
+# charged for), read from FreeType for each script with a Noto face in the gates: a probe bar on feet in the script's range,
+# which FreeType pairs with the bar only below the widest stem, and the script's letters replaced in halving groups by rings of
+# a thick stroke until the one that moves that switch is found (autohint_standard_read.py). The letter of zones_gen (the first
+# of the baseline zone) stands for the scripts not listed: Syriac, N'Ko and Mandaic, whose probe never snaps (an extra-light
+# standard width, so the switch cannot be seen), and the scripts with no face in the gates.
+STANDARD = {
+    "CHEROKEE": 0x13A4,
+    "COPTIC": 0x2C9E,
+    "ETHIOPIC": 0x12D0,
+    "CANADIAN": 0x144C,
+    "GLAGOLITIC": 0x2C15,
+    "DESERET": 0x10404,
+    "OSAGE": 0x104C2,
+    "GOTHIC": 0x10334,
+    "LISU": 0xA4F3,
+    "ADLAM": 0x1E90C,
+    "TAMIL": 0xBE6,
+    "SINHALA": 0xDA7,
+    "KHMER": 0x17E0,
+    "LAO": 0xED0,
+    "THAI": 0xE32,
+    "MYANMAR": 0x101D,
+    "DEVANAGARI": 0x920,
+    "BENGALI": 0x9E6,
+    "GUJARATI": 0xA9F,
+    "GURMUKHI": 0xA20,
+    "KANNADA": 0xCE6,
+    "MALAYALAM": 0xD20,
+    "TELUGU": 0xC66,
+    "TIFINAGH": 0x2D54,
+    "VAI": 0xA613,
+    "BAMUM": 0xA6C1,
+    "OLCHIKI": 0x1C5B,
+    "SUNDANESE": 0x1BB0,
+    "SAURASHTRA": 0xA89D,
+    "OSMANYA": 0x10486,
+    "TAIVIET": 0xAA92,
+    "AVESTAN": 0x10B1A,
+    "CYPRIOT": 0x10805,
+    "CARIAN": 0x102AB,
+    "CHAKMA": 0x11124,
+    "KAYAHLI": 0xA90D,
+    "BUHID": 0x174B,
+}
+
 SCRIPTS = [
     ("CHEROKEE", [(0x13A0, 0x13FF), (0xAB70, 0xABBF)]),
     ("COPTIC", [(0x2C80, 0x2CFF)]),
@@ -87,6 +133,7 @@ def main(argv):
             continue
         path = os.path.join(records, "zg-%s.jsonl" % name.lower())
         top, base, tall, desc, standard, note = autohint_zones_gen.zones(path)
+        standard = chr(STANDARD[name]) if name in STANDARD else standard
         flat = [v for r in ranges for v in r]
         flat += [0] * (10 - len(flat))
         lines.append("/* %s: %s */" % (name, note))

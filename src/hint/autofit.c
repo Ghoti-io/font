@@ -31,18 +31,20 @@
  *   1. **Blue zones**, once per face: for the six zones (capital top and bottom, small f top, small
  *      top, small bottom, small descender) the extreme of each letter the zone is named for, flat or
  *      round, a reference from the flat ones and an overshoot from the round (the element at half
- *      the count). The **standard width** is the thinnest horizontal stem of an `o`.
+ *      the count). The **standard width** is the thinnest horizontal stem of the script's standard
+ *      letter (`o` in Latin), and the widest stem bounds the free distance of a pair (step 3).
  *   2. **Scale**, once per size: the x-height, the overshoot of the small-top zone, is rounded up from
  *      three eighths of a pixel and the whole outline's y scale is corrected to put it there (unless
  *      that would move the tallest zone by two pixels). A zone more than three quarters of a pixel
  *      tall is inactive; its overshoot is kept in steps of half a pixel.
  *   3. **Segments**: runs of points whose outgoing vectors are horizontal, linked across a stem to the
- *      opposite segment above or below that overlaps it, and **edges**: segments of one direction
- *      within a fifth of the standard width, with the link or serif of their segments.
+ *      opposite segment above or below that scores best (::af_link_score); one whose best is paired
+ *      elsewhere is a serif of that best's partner. **Edges**: segments of one direction within a fifth
+ *      of the standard width, with the link or serif of their segments.
  *   4. **Fitting**: an edge near a zone is aligned to its fitted position and its stem partner follows
  *      at the scaled width; the first remaining stem is the anchor and stems narrower than a pixel and
  *      a half are centred on a pixel's middle (or a little off it), the rest placed from the anchor;
- *      serifs follow their base, and what is left is interpolated or snapped to half pixels.
+ *      serifs follow their base within 80/64, and what is left is interpolated or snapped to half pixels.
  *   5. **Points**: those on an edge take its position, the others between edges by their font-unit
  *      distance, and off-curve points and those in a straight run along their contour between the
  *      touched points.
@@ -90,6 +92,8 @@ typedef struct AfScript {
   int32_t yscale;     ///< The scale with the x-height correction.
   int32_t stdw;       ///< The standard horizontal stem width, font units.
   int32_t xstdw;      ///< The standard vertical stem width, font units (for ::GFNT_HINT_MODE_AUTO_XY).
+  int32_t widest;     ///< The widest horizontal stem of the standard letter, font units (::af_link_score).
+  int32_t xwidest;    ///< The widest vertical one.
   AfZone zones[AF_ZONES];
 } AfScript;
 
@@ -118,20 +122,26 @@ struct GFNT_Autofit {
   uint8_t * nonbase;
 };
 
-/** The letters each zone is named for, per script, and the letter the standard stem width comes from. */
+/**
+ * The letters each zone is named for, per script, and the letters the standard stem widths come from: the first the
+ * face maps (a mapped glyph with no stems gives none, and there is no next). Read from FreeType: a probe bar on feet,
+ * which it pairs with the bar only below the widest standard stem, with the script's letters replaced in halving groups
+ * by rings of a thick stroke until the one that moves that switch is found; and the fallback with that letter taken out
+ * of the cmap (latin-pairs.ttf without `o` pairs as its box `O` says; with `O` gone too, as with no standard stem).
+ */
 static const struct {
   const uint32_t * letters[AF_ZONES];
-  uint32_t standard;
+  uint32_t standard[2];
 } af_blue_strings[AF_SCRIPTS] = {
-  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"uvxzoesc", U"nrxzoesc", U"pqgjy"}, U'o'},
-  {{U"ΓΒΕΖΘΟΩ", U"ΒΔΖΞΘΟ", U"βθδζλξ", U"αεοσωιπτ", U"αεοσωιπτ", U"βγημρφχψ"}, U'ο'},
-  {{U"БВЕПЗОСЭ", U"БВЕШЗОСЭ", U"", U"хпншезос", U"хпншезос", U"руф"}, U'о'},
-  {{U"אבדהחכםרתמסצ", U"אבדהחכםרתמסצ", U"", U"", U"", U"ךןףץק"}, U'ו'},
-  {{U"اكلطظ", U"ادذ", U"", U"", U"", U"جحخرزصعغ"}, U'ا'},
-  {{U"", U"აზმპსშძხ", U"ზმსქშჩწხ", U"გდევთიოღ", U"", U"ევჟტუფქყ"}, U'ო'},
-  {{U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"եէժիխկձհճմնվփ", U"ապոռսւօտ", U"ապոռսւօտ", U"բգդզըթլղշչպջրցքիխկվփ"}, U'ս'},
+  {{U"THEZOCQS", U"HEZLOCUS", U"fijkdbh", U"uvxzoesc", U"nrxzoesc", U"pqgjy"}, {U'o', U'O'}},
+  {{U"ΓΒΕΖΘΟΩ", U"ΒΔΖΞΘΟ", U"βθδζλξ", U"αεοσωιπτ", U"αεοσωιπτ", U"βγημρφχψ"}, {U'ο', U'Ο'}},
+  {{U"БВЕПЗОСЭ", U"БВЕШЗОСЭ", U"", U"хпншезос", U"хпншезос", U"руф"}, {U'о', U'О'}},
+  {{U"אבדהחכםרתמסצ", U"אבדהחכםרתמסצ", U"", U"", U"", U"ךןףץק"}, {U'ם', 0}},
+  {{U"اكلطظ", U"ادذ", U"", U"", U"", U"جحخرزصعغ"}, {U'ل', 0}},
+  {{U"", U"აზმპსშძხ", U"ზმსქშჩწხ", U"გდევთიოღ", U"", U"ევჟტუფქყ"}, {U'ი', U'ე'}},
+  {{U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"ԲԴԸԼԿՂՈՊՌՐՒԱԵԺՍՏՕ", U"եէժիխկձհճմնվփ", U"ապոռսւօտ", U"ապոռսւօտ", U"բգդզըթլղշչպջրցքիխկվփ"}, {U'ս', 0}},
 #define AF_X_ZONES(name, standard, t0, t1, t2, t3, t4, r0, r1, r2, r3, r4, r5, r6, r7, r8, r9) \
-  {{t0, t1, t2, t3, U"", t4}, standard},
+  {{t0, t1, t2, t3, U"", t4}, {standard, 0}},
   AF_GENERATED_SCRIPTS(AF_X_ZONES)
 #undef AF_X_ZONES
 };
@@ -535,7 +545,28 @@ static void af_segments(AfGlyph * g, int64_t up) {
         s->pos = af_half(min_y + max_y);
         s->min_x = min_x;
         s->max_x = max_x;
+        // Round when it starts or ends off the curve, unless its on-curve points span a fourteenth of an em or more,
+        // as a zone letter's extreme (af_letter_extreme): a serif stem's side that runs from its bracket's control
+        // point up the stem (Nimbus Roman Bold N's thin stem, 402 units of on-curve points) is flat, and keeps the
+        // least width of 56/64 where a round one is given 64. The fourteenth is whole units: at 1000 per em a run of 71
+        // is flat and 70 round (a stem side starting at a control point, 28 and 36 px).
         s->round = !g->on[g->seg_points[s->first]] || !g->on[g->seg_points[s->first + s->count - 1u]];
+        if (s->round) {
+          bool any_on = false;
+          int64_t on_min = 0;
+          int64_t on_max = 0;
+
+          for (size_t k = 0; k < s->count; ++k) {
+            size_t p = g->seg_points[s->first + k];
+
+            if (g->on[p]) {
+              on_min = !any_on || g->x[p] < on_min ? g->x[p] : on_min;
+              on_max = !any_on || g->x[p] > on_max ? g->x[p] : on_max;
+              any_on = true;
+            }
+          }
+          s->round = !(any_on && on_max - on_min >= up / 14);
+        }
         s->top = (d == AF_DIR_RIGHT) == g->clockwise;
         s->link = -1;
         s->serif = -1;
@@ -550,18 +581,51 @@ static void af_segments(AfGlyph * g, int64_t up) {
   }
 }
 
-/** The score of a pair of segments that could be a stem: lower is better, in 16.16. */
-static int64_t af_link_score(int64_t dist, int64_t overlap, int64_t up) {
-  return ((dist * 3000) << 16) / up + ((6000 * up) << 16) / (overlap * 2048);
+/**
+ * The score of a pair of segments that could be a stem, lower is better: a demerit for their distance @p dist and
+ * one for their overlap @p overlap, font units. Against the widest stem of the standard letter @p maxw the distance
+ * costs nothing up to it and the square of the excess beyond it (in 1024ths of @p maxw, over 3000); the overlap costs
+ * 6000/2048 em over it. A pair scoring 32000 or more is no candidate.
+ *
+ * Measured with a bar resting on a long bottom whose ends are feet of another height (a foot 10 units up, its top W
+ * units long, the bar's T): FreeType pairs the bottom with the bar, whatever the feet, until T passes 75 units for W =
+ * 100, 83 for W = 50 and 67 for W = 200, with a standard of 60 - where the excess's square equals the difference of the
+ * two overlaps' costs (75.5, 83.5, 67.1) - and with the standard letter's strokes 60 and 90, or 60 and 120, either way
+ * up, at 114 and 152 (113.3, 151): the widest stroke. A capital O or a digit 0 of another width changes nothing. The
+ * cap is the 32000: a stem top 633 units above a bar, against a standard of 60, still lands on it as a serif, and 634
+ * does not, for standards from 30 to 96, at every size and any overlap (`autohint_probe.py` L shapes).
+ *
+ * While the standard width is itself measured (@p maxw 0) the distance is scored in proportion, 3000 per em, and the
+ * score is in 16.16.
+ */
+static int64_t af_link_score(int64_t dist, int64_t overlap, int64_t up, int64_t maxw) {
+  int64_t demerit;
+
+  if (maxw <= 0) {
+    return dist + 6000 * up / 2048 / overlap;
+  }
+  demerit = (dist << 10) / maxw - 1024;
+  if (demerit > 10000) {
+    demerit = 32000;
+  }
+  else if (demerit > 0) {
+    demerit = demerit * demerit / 3000;
+  }
+  else {
+    demerit = 0;
+  }
+  return demerit + 6000 * up / 2048 / overlap;
 }
 
 /**
- * Pair each segment with the best one facing it. With a standard width @p stdw (font units; 0 while the standard
- * width is itself being measured) a segment further than 169/16 of it away is no candidate: a stem's top 633 units
- * above the bar it rises from, against a standard of 60, still lands on the bar as a serif, and 634 does not (the
- * same ratio for standards from 30 to 96, at every size and any overlap; `autohint_probe.py` L shapes).
+ * Pair each segment with the best one facing it (::af_link_score, with the widest stem of the standard letter @p maxw;
+ * 0 while the standard width is itself being measured). A segment whose best is paired with another is a serif, and
+ * its serif is that other: the segment it would have paired with's own partner. A foot whose top lies under a bar's,
+ * both on one bottom, is a serif of the bar's top and is placed from it (the bar 40 units tall, the foot's top 10 to
+ * 30 up: FreeType keeps the foot that many units under the bar's fitted top, at 20, 28 and 36 px, on the baseline or
+ * off it). Taken in order, so that a segment whose best has already given up its own link is no serif.
  */
-static void af_link_segments(AfGlyph * g, int64_t up, int64_t stdw) {
+static void af_link_segments(AfGlyph * g, int64_t up, int64_t maxw) {
   for (size_t i = 0; i < g->seg_count; ++i) {
     g->segs[i].link = -1;
     g->segs[i].serif = -1;
@@ -594,10 +658,10 @@ static void af_link_segments(AfGlyph * g, int64_t up, int64_t stdw) {
           continue;
         }
         dist = pass == 0 ? b->pos - a->pos : a->pos - b->pos;
-        if (stdw > 0 && dist * 16 > stdw * 169) {
+        score = af_link_score(dist, overlap, up, maxw);
+        if (score >= 32000) {
           continue;
         }
-        score = af_link_score(dist, overlap, up);
         if (best < 0 || score < best_score) {
           best = (ptrdiff_t)j;
           best_score = score;
@@ -610,7 +674,7 @@ static void af_link_segments(AfGlyph * g, int64_t up, int64_t stdw) {
     AfSeg * s = &g->segs[i];
 
     if (s->link >= 0 && g->segs[s->link].link != (ptrdiff_t)i) {
-      s->serif = s->link;
+      s->serif = g->segs[s->link].link;
       s->link = -1;
     }
   }
@@ -897,7 +961,7 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
         }
       }
       *out_y = (int32_t)y;
-      *out_round = any_off && !(any_on && 14 * (max_x - min_x) >= up);
+      *out_round = any_off && !(any_on && max_x - min_x >= up / 14);
     }
     found = true;
   }
@@ -907,14 +971,15 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
 }
 
 /** The thinnest horizontal stem (or, with @p rotate, vertical stem) of a script's standard letter (`o` in Latin), font
- *  units; 0 when the face has none. */
+ *  units, and in @p widest the widest; 0 when the face has none. */
 static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * variation, int64_t up, uint32_t cp,
-    bool rotate) {
+    bool rotate, int32_t * widest) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
   int32_t best = 0;
 
+  *widest = 0;
   if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0
       || gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL) != GFNT_OK) {
     return 0;
@@ -929,6 +994,9 @@ static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * 
         d = d < 0 ? -d : d;
         if (best == 0 || d < best) {
           best = (int32_t)d;
+        }
+        if (d > *widest) {
+          *widest = (int32_t)d;
         }
       }
     }
@@ -1033,11 +1101,18 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       }
     }
   }
-  script->stdw = af_standard_width(face, variation, af->upem, af_blue_strings[sc].standard, false);
+  uint32_t standard = af_blue_strings[sc].standard[0];
+  uint32_t mapped = 0;
+
+  if (standard && af_blue_strings[sc].standard[1]
+      && (gfnt_face_glyph_for_codepoint(face, standard, &mapped, NULL) != GFNT_OK || mapped == 0)) {
+    standard = af_blue_strings[sc].standard[1];
+  }
+  script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest);
   if (script->stdw == 0) {
     script->stdw = 50 * af->upem / 2048;
   }
-  script->xstdw = af_standard_width(face, variation, af->upem, af_blue_strings[sc].standard, true);
+  script->xstdw = af_standard_width(face, variation, af->upem, standard, true, &script->xwidest);
   if (script->xstdw == 0) {
     script->xstdw = 50 * af->upem / 2048;
   }
@@ -1348,20 +1423,29 @@ static int64_t af_stem_center(int64_t org_center, int64_t cur_len) {
 }
 
 /**
- * A stem's fitted width, 26.6, in ::GFNT_HINT_MODE_AUTO_XY (the light target keeps the scaled width): at least 56;
- * the standard width when within 40 of it (and then at least 48); under three pixels, the fraction of a pixel kept
+ * A stem's fitted width, 26.6, in ::GFNT_HINT_MODE_AUTO_XY (the light target keeps the scaled width): at least 56, or
+ * with @p round (::af_fitted_width) 64 when under 80;
+ * with no @p standard (0), that alone; the standard width when within 40 of it (and then at least 48); under three pixels, the fraction of a pixel kept
  * below 10, made 10 below a half, 54 below 54 and kept above; from three pixels, a whole number of pixels.
  * Measured with one bar against a range of standard widths and sizes (`autohint_probe.py`, `xy_width`).
  *
  * @p toward is the part of a zone's pull on the stem's edge that the width gives up (::af_zone_pull); from three
  * pixels the width is rounded from @p dist less it.
  */
-static int64_t af_snap_width(int64_t dist, int64_t standard, int64_t toward) {
+static int64_t af_snap_width(int64_t dist, int64_t standard, int64_t toward, bool round) {
   int64_t delta;
   int64_t frac;
 
-  if (dist < 56) {
+  if (round) {
+    if (dist < 80) {
+      dist = 64;
+    }
+  }
+  else if (dist < 56) {
     dist = 56;
+  }
+  if (standard <= 0) {
+    return dist;
   }
   delta = dist - standard;
   if ((delta < 0 ? -delta : delta) < 40) {
@@ -1466,38 +1550,36 @@ static void af_clamp(AfGlyph * g, size_t k) {
  * `autohint_probe.py` shapes; the width is then kept under three pixels and snapped as any other from three (a
  * bar of 203/64 within 40 of a standard of 195 is fitted at 195, not 192).
  */
-static bool af_keeps_width(const AfGlyph * g, const AfEdge * base) {
-  ptrdiff_t k = base - g->edges;
+static bool af_keeps_width(const AfGlyph * g, const AfEdge * edge) {
+  ptrdiff_t k = edge - g->edges;
 
   if (g->x_axis) {
     return false;
   }
-  for (size_t f = 0; f < g->edge_count; ++f) {
-    if (g->edges[f].serif == k && g->edges[f].fpos > base->fpos) {
-      return true;
-    }
-  }
-  // A serif segment counts even where its edge is linked elsewhere as well, as long as that edge is not the stem's own
-  // other edge: the left stem top of a u lands on the bowl's bottom while the right stem links the same edge down, and
-  // the bowl keeps its width (DejaVu Sans Bold u and g, Cyrillic ы and ч, Greek χ). A slab's top on the stem it tops (a
-  // serif face's B and D) does not count.
   for (size_t i = 0; i < g->seg_count; ++i) {
     const AfSeg * s = &g->segs[i];
 
-    if (s->edge >= 0 && s->edge != k && s->edge != base->link && s->serif >= 0 && g->segs[s->serif].edge == k
-        && g->edges[s->edge].fpos > base->fpos) {
+    if (s->edge >= 0 && s->edge != k && s->serif >= 0 && g->segs[s->serif].edge == k
+        && g->edges[s->edge].fpos > edge->fpos) {
       return true;
     }
   }
   return false;
 }
 
-static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * base, int64_t dist, int64_t standard,
-                                int64_t toward) {
-  if (af_keeps_width(g, base) && dist < 3 * 64) {
+/**
+ * A stem's fitted width: its own under three pixels when @p kept has a serif landing on it from above
+ * (::af_keeps_width), else ::af_snap_width, from 64 when @p rounded is a round edge. Which of the stem's edges plays each
+ * part depends on how it is placed (af_fit_edges): a bar 10 to 36 units tall, flat below and round above, is 64/64 at
+ * 28 px off the zones where round below it is 56, as is any bar under 80/64 (`build/scratch`-style probes at 28 and 36
+ * px: 16 to 36 units, 64 for every height under 80/64).
+ */
+static int64_t af_fitted_width(const AfGlyph * g, const AfEdge * kept, const AfEdge * rounded, int64_t dist,
+                                int64_t standard, int64_t toward) {
+  if (af_keeps_width(g, kept) && dist < 3 * 64) {
     return dist;
   }
-  return af_snap_width(dist, standard, toward);
+  return af_snap_width(dist, standard, toward, rounded->round);
 }
 
 /**
@@ -1531,8 +1613,8 @@ static void af_align_linked(const AfGlyph * g, AfEdge * base, AfEdge * stem, boo
   int64_t toward = base->blue_pulls ? af_zone_pull(move, ppem) : 0;
 
   if (snap) {
-    dist = dist < 0 ? -af_fitted_width(g, base, -dist, standard, toward)
-                    : af_fitted_width(g, base, dist, standard, toward);
+    dist = dist < 0 ? -af_fitted_width(g, stem, base, -dist, standard, toward)
+                    : af_fitted_width(g, stem, base, dist, standard, toward);
   }
   stem->pos = base->pos + dist;
   stem->done = true;
@@ -1547,6 +1629,13 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
   // Sans at 9 px) snaps nothing and 40 (C059 at 14 px) snaps.
   if (standard < 40) {
     snap = false;
+  }
+  // A face with no standard stem (its standard letter missing or without stems) decides that by the default width,
+  // 50/2048 em, and then snaps a width only up to the least (af_snap_width with no standard): in
+  // latin-pairs-no-o.ttf at 30 px feet 10 units tall become 56/64, while a box 400 units wide stays 717/64 at 28 px
+  // and a bar 32 units tall 80/64 at 38.
+  if (script->widest == 0) {
+    standard = 0;
   }
   int64_t best_limit = af_mulfix(af->upem / 40, yscale);
   ptrdiff_t anchor = -1;
@@ -1662,10 +1751,15 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       continue;
     }
     org_len = l->opos - e->opos;
-    cur_len = snap ? af_fitted_width(g, e, org_len, standard, 0) : org_len;
+    // A stem placed here keeps its width when a serif lands on its upper edge from above (::af_keeps_width).
+    cur_len = snap ? af_fitted_width(g, l, e, org_len, standard, 0) : org_len;
     if (!have_anchor) {
       // Centred on the original edge plus half the fitted width (the same as half the original in the light
-      // target, whose widths are not changed): DejaVu Sans h at 14 px, centre 123 and not 121, goes to 154.
+      // target, whose widths are not changed): DejaVu Sans h at 14 px, centre 123 and not 121, goes to 154. The
+      // anchor's upper edge is then placed again from its lower one, at a width kept when the serif lands on the
+      // lower edge instead: a bar 40 units tall whose ends are raised from below to 20, off the zones, is centred
+      // as if 105/64 tall at 28 px (so its bottom goes to the pixel) and then given its own 70; feet 10 tall under a
+      // bar 100 tall, the feet's top the bar top's serif, are centred at their own height and then given 56.
       int64_t org_center = e->opos + (cur_len >> 1);
 
       if (cur_len < 96) {
@@ -1674,7 +1768,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       else {
         e->pos = af_anchor_round(e->opos, x_axis);
       }
-      l->pos = e->pos + cur_len;
+      l->pos = e->pos + (snap ? af_fitted_width(g, e, l, org_len, standard, 0) : org_len);
       anchor = (ptrdiff_t)k;
       have_anchor = true;
     }
@@ -1724,7 +1818,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       delta = g->edges[e->serif].opos - e->opos;
       delta = delta < 0 ? -delta : delta;
     }
-    if (delta < 64 + 48) {
+    if (delta < 64 + 16) {
       e->pos = g->edges[e->serif].pos + (e->opos - g->edges[e->serif].opos);
     }
     else if (!have_anchor) {
@@ -2056,7 +2150,7 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   }
   af_segments(&g, af->upem);
   script = af_script_of(af, glyph);
-  af_link_segments(&g, af->upem, script->stdw);
+  af_link_segments(&g, af->upem, script->widest);
   nonbase = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NONBASE);
   adjust = af->nonbase && glyph < af->glyph_count ? af->nonbase[glyph] & (AF_ADJUST_UP | AF_ADJUST_DOWN) : 0;
   g.no_descender = af->nonbase && glyph < af->glyph_count && (af->nonbase[glyph] & AF_NO_DESCENDER);
@@ -2071,10 +2165,11 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     xaxis.present = true;
     xaxis.yscale = af->scale;
     xaxis.stdw = script->xstdw;
+    xaxis.widest = script->xwidest;
     gx.x_axis = true;
     gx.run_scale = script->yscale;
     af_segments(&gx, af->upem);
-    af_link_segments(&gx, af->upem, xaxis.stdw);
+    af_link_segments(&gx, af->upem, script->xwidest);
     af_edges(&gx, xaxis.yscale, xaxis.stdw);
     af_fit_edges(&gx, af, &xaxis, true, true, af_mulfix(xaxis.stdw, xaxis.yscale), true);
     af_fit_points(&gx, &xaxis);

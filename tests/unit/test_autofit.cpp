@@ -539,6 +539,135 @@ TEST(Autofit, AZoneHoldingAnotherZonesReferenceFitsNothing) {
   EXPECT_EQ(s.points[3].second, -64);
 }
 
+// `latin-pairs.ttf`: the Latin boxes with a 60-unit o and, from U+0250, a long bottom (x 0 to 700) with a bar over its
+// middle (100 to 600) and feet at its ends. Points 0 and 7 are the bottom, 1, 2, 5 and 6 the feet's top, 3 and 4 the
+// bar's top. Every value below, at 28 px in the normal target, is FreeType's.
+
+// The bottom pairs with the bar, not the nearer feet: a distance costs nothing up to the widest stem of the standard
+// letter, so the longer overlap wins. The bar is snapped to the standard width (617 - 512 = 105) and the feet, a serif
+// of their link's partner, hang 30 units under its top (564). Pairing the feet, the bar stayed at its own 70 (606).
+TEST(Autofit, ASegmentPairsByOverlapWithinTheWidestStandardStem) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x250), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 8u);
+  EXPECT_EQ(s.points[0].second, 512);
+  EXPECT_EQ(s.points[1].second, 564);
+  EXPECT_EQ(s.points[3].second, 617);
+}
+
+// On the baseline the bar is aligned from the zone and snapped: the feet's top is a serif on the bar's top from below,
+// which keeps no width (bar 105, feet 52). Taken as a serif of the bottom, it kept the bar at 70 and the feet at 17.
+TEST(Autofit, ASerifFromBelowLeavesAZoneStemSnapped) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x251), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 8u);
+  EXPECT_EQ(s.points[1].second, 52);
+  EXPECT_EQ(s.points[3].second, 105);
+}
+
+// A serif follows its base only within 64 + 16: U+0253's bar top is 46 units (79/64) over the feet's at 28 px and
+// carries them (530 under a bar at 617), where at 80/64 or more they are placed between the edges.
+TEST(Autofit, ASerifFollowsItsBaseWithinAPixelAndAQuarter) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x253), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 8u);
+  EXPECT_EQ(s.points[1].second, 530);
+  EXPECT_EQ(s.points[3].second, 617);
+}
+
+// A serif landing on a stem's lower edge from above keeps the width of a stem placed from that edge, not of one aligned
+// from a zone: U+0254 and U+0255 are a bar 40 tall whose ends are raised from below to 20. On the baseline the bar is
+// snapped (105); off the zones it is centred as if snapped, which puts its bottom on a pixel (512), and keeps its own
+// 70 (582).
+TEST(Autofit, ASerifOnTheLowerEdgeKeepsAFreeStemsWidthOnly) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted zone = hinted(font.face, glyph_of(font.face, 0x254), 28, GFNT_HINT_MODE_AUTO_XY);
+  Hinted free = hinted(font.face, glyph_of(font.face, 0x255), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(zone.points.size(), 8u);
+  ASSERT_EQ(free.points.size(), 8u);
+  EXPECT_EQ(zone.points[1].second, 105);
+  EXPECT_EQ(free.points[5].second, 512);
+  EXPECT_EQ(free.points[1].second, 582);
+}
+
+// The distance a pair is not charged for is the standard letter's widest stem: U+0256 has feet 10 tall under a bar
+// 100 tall. With the o's strokes all 60 the bottom pairs with the feet (snapped to 56: 536 to 592); with its bottom
+// stroke 90 (`latin-pairs-wide.ttf`) it pairs with the bar, and the feet hang from it (530).
+TEST(Autofit, ThePairingDistanceIsTheWidestStandardStem) {
+  Fixture thin("latin-pairs.ttf");
+  Fixture wide("latin-pairs-wide.ttf");
+  ASSERT_EQ(thin.result, GFNT_OK);
+  ASSERT_EQ(wide.result, GFNT_OK);
+  Hinted t = hinted(thin.face, glyph_of(thin.face, 0x256), 28, GFNT_HINT_MODE_AUTO_XY);
+  Hinted w = hinted(wide.face, glyph_of(wide.face, 0x256), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(t.points.size(), 8u);
+  ASSERT_EQ(w.points.size(), 8u);
+  EXPECT_EQ(t.points[0].second, 536);
+  EXPECT_EQ(t.points[1].second, 592);
+  EXPECT_EQ(w.points[1].second, 530);
+}
+
+// A stem under 80/64 whose round edge is the one its width is measured against is 64/64, not the least of 56: U+0258,
+// a bar 20 tall off the zones, flat below and round above, is 516 to 580 at 28 px.
+TEST(Autofit, AFreeStemWithARoundUpperEdgeIsAPixelUnder80) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x258), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 7u);
+  EXPECT_EQ(s.points[0].second, 516);
+  EXPECT_EQ(s.points[3].second, 580);
+}
+
+// A segment that ends off the curve is round unless its on-curve points span a fourteenth of an em, in whole units:
+// U+0259 and U+025A are a stem 20 wide whose right side starts at a control point and runs 70 and 71 units on the
+// curve. At 36 px the first is round (64/64 wide, its right side at 132) and the second flat (56, at 124).
+TEST(Autofit, ASegmentOffTheCurveIsFlatFromAFourteenthOfAnEm) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted round = hinted(font.face, glyph_of(font.face, 0x259), 36, GFNT_HINT_MODE_AUTO_XY);
+  Hinted flat = hinted(font.face, glyph_of(font.face, 0x25A), 36, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(round.points.size(), 7u);
+  ASSERT_EQ(flat.points.size(), 7u);
+  EXPECT_EQ(round.points[0].first, 68);
+  EXPECT_EQ(round.points[3].first, 132);
+  EXPECT_EQ(flat.points[0].first, 68);
+  EXPECT_EQ(flat.points[3].first, 124);
+}
+
+// With no o in the cmap the standard letter is O: in `latin-pairs-no-small-o.ttf` it is a filled ellipse whose one stem
+// is 724 units, so U+0256's bottom pairs with its bar of 100 and the feet hang from it (530 at 28 px), where with the
+// 60-unit o of latin-pairs.ttf the bottom pairs with the feet (592).
+TEST(Autofit, TheCapitalIsTheStandardLetterWhenTheSmallOneIsMissing) {
+  Fixture font("latin-pairs-no-small-o.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x256), 28, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 8u);
+  EXPECT_EQ(s.points[0].second, 512);
+  EXPECT_EQ(s.points[1].second, 530);
+}
+
+// `latin-pairs-no-o.ttf` has an empty o, so no standard stem: a pair's distance is charged in full and a width is
+// snapped to nothing past the least. U+0257's feet are 10 tall under a bar 32 tall, off the zones: the bottom pairs with
+// the bar (32 units and the bar's overlap against 10 and the feet's), so at 28 px the feet hang 17/64 over the bottom
+// rather than being a stem of 56; at 38 px the bar keeps its own 80/64 (754 to 834), where the default standard width
+// of 50/2048 em would have made it 58.
+TEST(Autofit, AFaceWithNoStandardStemChargesDistanceInFullAndKeepsWidths) {
+  Fixture font("latin-pairs-no-o.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted small = hinted(font.face, glyph_of(font.face, 0x257), 28, GFNT_HINT_MODE_AUTO_XY);
+  Hinted large = hinted(font.face, glyph_of(font.face, 0x257), 38, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(small.points.size(), 8u);
+  ASSERT_EQ(large.points.size(), 8u);
+  EXPECT_EQ(small.points[0].second, 516);
+  EXPECT_EQ(small.points[1].second, 533);
+  EXPECT_EQ(large.points[0].second, 754);
+  EXPECT_EQ(large.points[3].second, 834);
+}
+
 // A segment has no least length: U+0266 is a roof whose top is a plateau 9 units long (at 1000 per em, the near
 // distance) in the x-height zone, which takes it, so at 12 px its top is at 384 in both targets. Left out as shorter
 // than a hundredth of an em, it was placed between the other edges instead. FreeType agrees.

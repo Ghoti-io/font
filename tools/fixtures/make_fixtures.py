@@ -3625,7 +3625,7 @@ def build_cff_stems(out):
     fb.save(out)
 
 
-def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None, ring=None, extra=(), redraw=None):
+def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family="Latin boxes", greek=None, hebrew=None, arabic=None, georgian=None, armenian=None, ring=None, extra=(), redraw=None, drop=()):
     """The Latin letters the automatic hinter measures a face by, as boxes and ellipses.
 
     Capitals are boxes to the capital height, the ascenders and the dotted letters to the ascender height,
@@ -3659,7 +3659,9 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
         return pen.glyph()
 
     def ring_of(left, bottom, right, top, stroke):
-        # A clockwise ellipse with a counter-clockwise one `stroke` units inside it.
+        # A clockwise ellipse with a counter-clockwise one `stroke` units inside it; a pair (sides and top, bottom)
+        # makes the bottom stroke another width.
+        stroke, under = stroke if isinstance(stroke, tuple) else (stroke, stroke)
         cx, cy = (left + right) // 2, (bottom + top) // 2
         pen = TTGlyphPen(None)
         pen.moveTo((cx, top))
@@ -3668,7 +3670,7 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
         pen.qCurveTo((left, bottom), (left, cy))
         pen.qCurveTo((left, top), (cx, top))
         pen.closePath()
-        l, b, r, t = left + stroke, bottom + stroke, right - stroke, top - stroke
+        l, b, r, t = left + stroke, bottom + under, right - stroke, top - stroke
         pen.moveTo((cx, t))
         pen.qCurveTo((l, t), (l, cy))
         pen.qCurveTo((l, b), (cx, b))
@@ -3815,8 +3817,9 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
                 cmap[ord(ch)] = "m" + ch
                 glyphs["m" + ch] = make()
     for cp, points in (redraw or {}).items():
-        # A letter drawn otherwise, in its own glyph (no glyph is left that the cmap does not reach).
-        glyphs[cmap[cp]] = polygon(points)
+        # A letter drawn otherwise, in its own glyph (no glyph is left that the cmap does not reach); no points, an
+        # empty one.
+        glyphs[cmap[cp]] = polygon(points) if points else TTGlyphPen(None).glyph()
     bearings = {}
     for cp, points, *real in extra:
         name = "uni%04X" % cp
@@ -3828,6 +3831,11 @@ def build_latin_boxes(out, cap=700, asc=760, xh=500, desc=-210, over=12, family=
             # and not at the origin.
             contours = points if isinstance(points[0], list) else [points]
             bearings[name] = min(p[0] for c in contours for p in c)
+    for cp in drop:
+        # A letter left out of the face altogether, cmap and glyph.
+        name = cmap.pop(cp)
+        order.remove(name)
+        del glyphs[name]
     fb = truetype(family, [subtable(4, 3, 1, cmap)], order=order, glyphs=glyphs,
         advances={name: 600 for name in order}, bearings=bearings)
     fb.save(out)
@@ -3944,6 +3952,60 @@ def build_latin_overlap(out):
     foot = [(80, -10, 1), (80, 500, 1), (440, 500, 1), (440, -10, 1)]
     build_latin_boxes(out, over=14, family="Latin overlap", redraw={ord(ch): foot for ch in "xznr"},
         extra=[(0x268, [(100, -4), (100, 500), (400, 500), (400, -4)])])
+
+
+def build_latin_pairs(out, ring=60, family="Latin pairs", redraw=None, extra=(), drop=()):
+    """The Latin boxes with an `o` of a 60-unit stroke, and shapes for how a segment is paired and what a serif
+    hangs from (normal target). From U+0250, a long bottom with a bar 40 units tall over its middle (x 100 to 600)
+    and feet at its ends (0 to 100, 600 to 700): U+0250 off the zones at 300, feet 10 tall, where the bottom pairs
+    with the bar (the distance costs nothing up to the standard letter's widest stroke) and the feet hang from the
+    bar's top, their link's partner; U+0251 the same on the baseline; U+0252 on the baseline with feet 60 tall, a
+    serif landing on the bar's top from above, so the bar keeps its width; U+0253 off the zones with the bar 56
+    tall, its top 46 units over the feet's, beyond the 64 + 16 within which a serif follows its base. U+0254 and
+    U+0255 are a bar 40 tall whose ends are raised from below to 20, on the baseline and at 300: a serif on the
+    bar's bottom from above, which keeps the width of a stem placed from its lower edge, not of one aligned from a
+    zone. U+0256 is U+0250 with the bar 100 tall: past the 60-unit stroke by enough that the bottom pairs with the
+    feet instead. U+0258 is a bar 20 tall, off the zones, flat below and round above (off, on, off): a free stem whose
+    upper edge is round is 64/64 under 80/64, not 56. U+0259 and U+025A are a stem 20 wide whose right side starts at
+    a control point and runs on the curve for 70 and 71 units: round, and so 64/64 wide at 28 px, and flat from a
+    fourteenth of an em in whole units, 56."""
+    def foot(y0, h, t):
+        return [(0, y0), (0, y0 + h), (100, y0 + h), (100, y0 + t), (600, y0 + t), (600, y0 + h), (700, y0 + h),
+                (700, y0)]
+    def side(run):
+        return [(310, 0), (320, 0, 0), (320, 10), (320, 10 + run), (280, 500), (300, 500), (300, 0)][::-1]
+    def step(y0, s, t):
+        return [(0, y0 + s), (0, y0 + t), (700, y0 + t), (700, y0 + s), (600, y0 + s), (600, y0), (100, y0),
+                (100, y0 + s)]
+    build_latin_boxes(out, family=family, ring=ring, extra=[
+        (0x250, foot(300, 10, 40)), (0x251, foot(0, 10, 40)), (0x252, foot(0, 60, 40)), (0x253, foot(300, 10, 56)),
+        (0x254, step(0, 20, 40)), (0x255, step(300, 20, 40)), (0x256, foot(300, 10, 100)),
+        (0x258, [(0, 300), (0, 310), (0, 320, 0), (350, 320), (700, 320, 0), (700, 310), (700, 300)]),
+        (0x259, side(70)), (0x25A, side(71))] + list(extra), redraw=redraw, drop=drop)
+
+
+def build_latin_pairs_wide(out):
+    """latin-pairs.ttf with the `o`'s bottom stroke 90 units and its others 60: the distance a pair is not charged
+    for is the widest, so at U+0256 (feet 10 tall under a bar 100 tall, off the zones) the bottom pairs with the bar,
+    where with the `o` of latin-pairs.ttf it pairs with the feet."""
+    build_latin_pairs(out, ring=(60, 90), family="Latin pairs wide")
+
+
+def build_latin_pairs_no_o(out):
+    """latin-pairs.ttf with an empty `o`: the face has no standard stem, so a pair's distance is charged in full, in
+    font units. At U+0257 the feet are 10 tall under a bar 32 tall, off the zones: the bar's 32 units and its overlap's
+    cost (6000/2048 em over 500) are less than the feet's 10 and theirs (over 100), so the bottom pairs with the bar.
+    Charged against the default standard width of 50/2048 em instead, it paired with the feet."""
+    build_latin_pairs(out, family="Latin pairs no o", redraw={ord("o"): []},
+                      extra=[(0x257, [(0, 300), (0, 310), (100, 310), (100, 332), (600, 332), (600, 310), (700, 310),
+                                      (700, 300)])])
+
+
+def build_latin_pairs_no_small_o(out):
+    """latin-pairs.ttf with no `o` at all: the standard letter is then `O`, a filled ellipse whose one stem is 724
+    units, so U+0256 (feet 10 tall under a bar 100 tall) pairs its bottom with the bar, where with the `o` of
+    latin-pairs.ttf it pairs with the feet."""
+    build_latin_pairs(out, family="Latin pairs no small o", drop=[ord("o")])
 
 
 def build_cff_cid(out):
@@ -5788,6 +5850,17 @@ FIXTURES = {
         "glyf: the Latin boxes with an overshoot of 14 and x, z, n and r on feet at -10, so that the small-bottom zone's "
         "reference is inside the capital bottom zone, which is then off, and at U+0268 a box from -4, for the automatic "
         "hinter's overlapping zones"),
+    "latin-pairs.ttf": (build_latin_pairs,
+        "glyf: the Latin boxes with a 60-unit o and bars on feet or with raised ends, on the baseline and off the "
+        "zones, for how the automatic hinter pairs segments, what a serif hangs from and when a width is kept"),
+    "latin-pairs-wide.ttf": (build_latin_pairs_wide,
+        "glyf: latin-pairs.ttf with the o's bottom stroke 90 units, for the widest stroke as the distance a pair is "
+        "not charged for"),
+    "latin-pairs-no-o.ttf": (build_latin_pairs_no_o,
+        "glyf: latin-pairs.ttf with an empty o, for a pair's distance charged in full when a face has no standard "
+        "stem"),
+    "latin-pairs-no-small-o.ttf": (build_latin_pairs_no_small_o,
+        "glyf: latin-pairs.ttf with no o in its cmap or glyphs, for the capital O as the standard letter in its place"),
     "latin-runs.ttf": (build_latin_runs,
         "glyf: the Latin boxes with e, s, c, u and v topped by a run at 530 that an on-curve point 6 units below and "
         "50 along joins, a flat top, and x, z, n and r on feet at -30, for how the automatic hinter reads a letter's "

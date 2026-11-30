@@ -3859,7 +3859,9 @@ def build_latin_serifs(out):
     of 12 and 13, an edge at 32 px. U+0264 is a flat side 40 units tall above a diagonal leg 100 units tall, an
     edge from 12 px. U+0265 is a stem on a foot slab with a point on the slab top 6 units in from each end: near the
     corner, so the right end, whose corner follows that point, is no segment and moves with the stem. U+0266 is a roof whose top is a
-    plateau 9 units long in the x-height zone: a segment of that length is one, so the zone takes it. U+0263 is a bowl open to the left, its round
+    plateau 9 units long in the x-height zone: a segment of that length is one, so the zone takes it. U+0267 is two
+    stems joined along the bottom through a flat run whose first point follows a near point: its middle point's incoming
+    direction is the near point's, so it is a strong point, fitted between the x edges. U+0263 is a bowl open to the left, its round
     outer side the glyph's only x edge, 20 units from the advance: with one x edge FreeType keeps the scaled advance,
     rounded, and moves nothing. The automatic hinter takes a stem top as a serif of the bar only within 169/16
     standard widths (633 is, 634 is not), and a bar with such a serif keeps its own height under three pixels."""
@@ -3893,6 +3895,9 @@ def build_latin_serifs(out):
         (0x264, [(250, 642), (508, 642), (508, 602), (408, 502), (378, 502), (250, 300)]),
         (0x265, [(27, 0), (27, 36), (33, 36), (106, 36), (106, 700), (200, 700), (200, 36), (274, 36), (280, 36), (280, 0)]),
         (0x266, [(100, 0), (100, 446), (250, 506), (259, 506), (409, 446), (409, 0)]),
+        (0x267, [[(0, 0, 1), (0, 400, 1), (80, 400, 1), (80, 100, 1), (170, 100, 1), (226, 97, 1), (230, 100, 0), (260, 100, 1),
+                  (290, 100, 0), (350, 100, 1), (500, 100, 1), (500, 400, 1), (580, 400, 1), (580, 0, 1)],
+                 [(300, 200, 1), (300, 400, 1), (380, 400, 1), (380, 200, 1)]]),
         (0xC7, [(100, -200), (100, 500), (180, 500), (180, -200)]),
     ])
 
@@ -5766,7 +5771,8 @@ FIXTURES = {
         "and at U+0263 a bowl whose round side is its only x edge, which keeps the rounded scaled advance; "
         "and at U+0264 a short flat side that half its long leg makes over a pixel, an x edge; "
         "and at U+0265 a foot slab whose right end follows a near point and is no segment; "
-        "and at U+0266 a roof whose plateau, 9 units long, is a segment the x-height zone takes"),
+        "and at U+0266 a roof whose plateau, 9 units long, is a segment the x-height zone takes; "
+        "and at U+0267 a flat run after a near point, whose middle point is strong"),
     "latin-greek-boxes.ttf": (build_latin_greek_boxes,
         "glyf: the Latin boxes with Greek letters of other heights (capitals 740, ascenders 800, small letters 560), "
         "Hebrew letters (tops at 640, final forms to -250) Arabic ones (tall letters to 900, hanging ones to -300) Georgian ones (small letters to 540, tall to 780) and Armenian ones (capitals to 690, tall to 770, small to 500), for the automatic hinter's zones of a script of its own"),

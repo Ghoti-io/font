@@ -444,6 +444,13 @@ static void af_segments(AfGlyph * g, int64_t up) {
       }
     }
   }
+  // A point's incoming direction is its predecessor's outgoing one, so a point after a near one sees the vector that
+  // point took from its run's start: Nimbus Roman s's bottom stroke has a near pair before an on-curve point with a
+  // horizontal tangent, and that point is strong in FreeType (between the x edges at 12, 17 and 24 px, its in vector
+  // being the pair's diagonal), while the same tangent point at its top, reached without near points, is weak.
+  for (size_t i = 0; i < g->n; ++i) {
+    g->in_dir[i] = g->out_dir[g->prev[i]];
+  }
   g->seg_count = 0;
   g->seg_point_count = 0;
   for (size_t c = 0; c < g->contours; ++c) {

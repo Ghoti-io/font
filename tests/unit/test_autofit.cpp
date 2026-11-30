@@ -526,6 +526,19 @@ TEST(Autofit, TheLatinSmallBottomZoneIsReadFromNRXZOESC) {
   EXPECT_EQ(s.points[0].second, 0);
 }
 
+// A zone that holds another zone's reference fits nothing: in latin-overlap.ttf the capital bottom zone runs from 0 to
+// O's overshoot at -14, and the small-bottom zone has its reference at -10 (x, z, n and r on feet there), inside it. So
+// U+0268, a box from -4, nearer the capital zone's reference, goes to the small zone: at 52 px its bottom is at -64.
+// With the capital zone on it stayed at 0. FreeType agrees, at every size from 8 to 60 px.
+TEST(Autofit, AZoneHoldingAnotherZonesReferenceFitsNothing) {
+  Fixture font("latin-overlap.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x268), 52);
+  ASSERT_EQ(s.points.size(), 4u);
+  EXPECT_EQ(s.points[0].second, -64);
+  EXPECT_EQ(s.points[3].second, -64);
+}
+
 // A segment has no least length: U+0266 is a roof whose top is a plateau 9 units long (at 1000 per em, the near
 // distance) in the x-height zone, which takes it, so at 12 px its top is at 384 in both targets. Left out as shorter
 // than a hundredth of an em, it was placed between the other edges instead. FreeType agrees.

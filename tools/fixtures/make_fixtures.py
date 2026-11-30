@@ -3936,6 +3936,16 @@ def build_latin_runs(out):
     build_latin_boxes(out, family="Latin runs", redraw=redraw)
 
 
+def build_latin_overlap(out):
+    """The Latin boxes with round letters overshooting by 14 and x, z, n and r on feet at -10: the capital bottom zone
+    runs from 0 down to O's -14, and the small-bottom zone (the feet, and o, e, s and c at -14) has its reference at -10,
+    inside it. A zone holding another zone's reference fits nothing, so the capital zone is off. U+0268 is a box whose
+    bottom is at -4: 4 units from the capital zone's reference and 6 from the small one's, it goes to the small one."""
+    foot = [(80, -10, 1), (80, 500, 1), (440, 500, 1), (440, -10, 1)]
+    build_latin_boxes(out, over=14, family="Latin overlap", redraw={ord(ch): foot for ch in "xznr"},
+        extra=[(0x268, [(100, -4), (100, 500), (400, 500), (400, -4)])])
+
+
 def build_cff_cid(out):
     """A CID-keyed font: an `FDArray`, an `FDSelect`, and a charset of CIDs.
 
@@ -5774,6 +5784,10 @@ FIXTURES = {
     "latin-boxes-tall.ttf": (build_latin_boxes_tall,
         "glyf: the Latin boxes with a small x-height (150) under tall ascenders (1000), for the automatic hinter's "
         "scale correction that is skipped when it would move the tallest zone by two pixels"),
+    "latin-overlap.ttf": (build_latin_overlap,
+        "glyf: the Latin boxes with an overshoot of 14 and x, z, n and r on feet at -10, so that the small-bottom zone's "
+        "reference is inside the capital bottom zone, which is then off, and at U+0268 a box from -4, for the automatic "
+        "hinter's overlapping zones"),
     "latin-runs.ttf": (build_latin_runs,
         "glyf: the Latin boxes with e, s, c, u and v topped by a run at 530 that an on-curve point 6 units below and "
         "50 along joins, a flat top, and x, z, n and r on feet at -30, for how the automatic hinter reads a letter's "

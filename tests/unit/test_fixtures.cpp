@@ -202,6 +202,7 @@ const std::vector<Entry> & every_fixture() {
       {"cff-stems.otf", 272},
       {"latin-boxes.ttf", 53},
       {"latin-boxes-tall.ttf", 53},
+      {"latin-overlap.ttf", 54},
       {"latin-runs.ttf", 53},
       {"latin-serifs.ttf", 79},
       {"latin-greek-boxes.ttf", 203},

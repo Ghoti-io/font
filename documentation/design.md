@@ -1713,7 +1713,11 @@ agrees:
    otherwise are Liberation Sans Bold's `j`, `y` and `у`, whose feet FreeType reads as round.
 2. **Scale**, once per size: the x-height (the overshoot of the small-top zone) is rounded up from three eighths of a pixel
    and the y scale corrected to put it there, unless that moves the tallest zone by two pixels. A zone more than three
-   quarters of a pixel tall is inactive; the overshoot of an active one is kept in steps of half a pixel.
+   quarters of a pixel tall is inactive; the overshoot of an active one is kept in steps of half a pixel. A zone that
+   holds another zone of its side's reference (from its overshoot up to, not including, its reference) is never active:
+   DejaVu Sans's Greek capital bottom, 0 down to -29, holds the small letters' bottom zone at -29, and FreeType fits the
+   edges between them to the small zone from the size the overshoot reaches half a pixel (Greek at 28 to 48 px: 81.0 to
+   94.8% of glyphs identical).
 3. **Segments** are runs of points whose outgoing vectors are horizontal (within 14 to 1), linked across a stem to the
    overlapping opposite segment above or below and no further than 169/16 standard widths away (a stem top 633 units
    above a bar, against a standard of 60, still lands on it as a serif, and 634 does not); **edges** group the segments of one direction within a fifth of the standard

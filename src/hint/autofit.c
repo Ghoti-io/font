@@ -81,6 +81,7 @@ typedef struct AfZone {
   int32_t ref_fit;  ///< 26.6 at the size.
   int32_t shoot_fit;
   bool active;
+  bool covered;     ///< Another zone of its side has its reference inside this one: never active (af_script_build).
 } AfZone;
 
 /** What is read from a face's letters of one script: its zones, standard stem width and corrected scale. */
@@ -942,7 +943,7 @@ static void af_zone_fit(AfZone * z, int64_t yscale) {
   int64_t dist = af_mulfix((int64_t)z->ref - z->shoot, yscale);
   int64_t delta2;
 
-  z->active = dist <= 48 && dist >= -48;
+  z->active = !z->covered && dist <= 48 && dist >= -48;
   if (!z->active) {
     return;
   }
@@ -1010,6 +1011,26 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
     if (script->zones[z].shoot != script->zones[z].ref
         && ((script->zones[z].shoot > script->zones[z].ref) != af_zone_top[z])) {
       script->zones[z].ref = script->zones[z].shoot = (int32_t)(((int64_t)script->zones[z].ref + script->zones[z].shoot) / 2);
+    }
+  }
+  // A zone that holds another zone's reference fits nothing. In DejaVu Sans the Greek capital bottom runs from 0 down
+  // to Θ's overshoot at -29, where the small letters' bottom zone is: FreeType fits a flat edge 4 to 24 units under the
+  // baseline to that zone (-64 at 36 px), as if the capital zone were not there. Measured on DejaVu Sans with the capital
+  // bottom kept at (0, -29) and the small bottom's letters made flat at a chosen height: at -25, -27 and -29 the capital
+  // zone is off, at -31 and -33 it is on. The interval is open at the reference (Latin's two baseline zones, both with
+  // their reference at 0, stay on) and closed at the overshoot; a top zone is the same upside down (C059's capital top,
+  // 722 to 737, holds the ascender zone's 726).
+  for (int b = 0; b < AF_ZONES; ++b) {
+    AfZone * zb = &script->zones[b];
+
+    zb->covered = false;
+    for (int a = 0; a < AF_ZONES && zb->present; ++a) {
+      const AfZone * za = &script->zones[a];
+
+      if (a != b && za->present && za->top == zb->top
+          && (zb->top ? zb->ref < za->ref && za->ref <= zb->shoot : zb->shoot <= za->ref && za->ref < zb->ref)) {
+        zb->covered = true;
+      }
     }
   }
   script->stdw = af_standard_width(face, variation, af->upem, af_blue_strings[sc].standard, false);

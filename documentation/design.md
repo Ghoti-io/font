@@ -1745,7 +1745,8 @@ agrees:
    bowl bottom at -20, across the first point, ahead of its tail's at -10).
 4. **Fitting**: an edge near a zone (within a fortieth of an em) is aligned to its fitted position and its stem partner
    follows at its scaled width; the first remaining stem is the anchor and stems under a pixel and a half are centred on a
-   pixel's middle (or a little off it), the rest placed from the anchor; a serif follows its base within 80/64 of it (46
+   pixel's middle (or a little off it; halfway between two, the upper, except that the anchor in x takes the lower: a stem 60
+   units wide at 83/1000 em at 17 px, and Nimbus Sans l at 9), the rest placed from the anchor; a serif follows its base within 80/64 of it (46
    units at 28 px, 1.756 per unit, follows; 48 does not); what is left is interpolated between placed edges or snapped
    to half pixels.
 5. **Points**: those on an edge take its position; the others between edges by their distance in font units; off-curve

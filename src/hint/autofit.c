@@ -1409,8 +1409,14 @@ void gfnt_autofit_destroy(GFNT_Autofit * af) {
 /* Fitting one glyph                                                                                */
 /* ------------------------------------------------------------------------------------------------ */
 
-/** The centre of a stem under a pixel and a half wide: a pixel's middle, or a little off it. */
-static int64_t af_stem_center(int64_t org_center, int64_t cur_len) {
+/**
+ * The centre of a stem under a pixel and a half wide: a pixel's middle, or a little off it. Halfway between the two, the
+ * upper one, except with @p lower, which the anchor stem in x takes: a stem 60 units wide at 83/1000 em goes to the
+ * pixel left of it at 17 px, as Nimbus Sans l does at 9 (single stems swept across a probe face). Every stem placed
+ * later, and in y, keeps the upper one: the lower one there costs the normal target 0.6 points of Cyrillic glyphs
+ * and the light target 0.9.
+ */
+static int64_t af_stem_center(int64_t org_center, int64_t cur_len, bool lower) {
   int64_t u = cur_len <= 64 ? 32 : 38;
   int64_t d = cur_len <= 64 ? 32 : 26;
   int64_t p1 = af_pixround(org_center);
@@ -1419,7 +1425,7 @@ static int64_t af_stem_center(int64_t org_center, int64_t cur_len) {
 
   e1 = e1 < 0 ? -e1 : e1;
   e2 = e2 < 0 ? -e2 : e2;
-  return e1 < e2 ? p1 - u : p1 + d;
+  return e1 < e2 || (lower && e1 == e2) ? p1 - u : p1 + d;
 }
 
 /**
@@ -1757,7 +1763,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       int64_t org_center = e->opos + (cur_len >> 1);
 
       if (cur_len < 96) {
-        e->pos = af_stem_center(org_center, cur_len) - (cur_len >> 1);
+        e->pos = af_stem_center(org_center, cur_len, x_axis) - (cur_len >> 1);
       }
       else {
         e->pos = af_anchor_round(e->opos, x_axis);
@@ -1774,7 +1780,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
         e->pos = l->pos - cur_len;
       }
       else if (cur_len < 96) {
-        int64_t center = af_stem_center(org_center, cur_len);
+        int64_t center = af_stem_center(org_center, cur_len, false);
 
         e->pos = center - (cur_len >> 1);
         l->pos = center + (cur_len >> 1);

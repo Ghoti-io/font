@@ -761,6 +761,31 @@ TEST(Autofit, BothAxesEvenAnMWithFeetByItsStemsAndMoveTheFeet) {
   EXPECT_EQ(s.points[6].first, 704);
 }
 
+// A lone stem 60 units wide at 83 (latin-pairs.ttf U+025F): at 17 px its centre is halfway between the middle of a
+// pixel and the one right of it, and as the anchor in x it goes to the left one, its sides at 58 and 123 (122 and 187
+// taking the right). FreeType agrees.
+TEST(Autofit, BothAxesCentreAnAnchorStemHalfwayBetweenPixelsOnTheLowerOne) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x25F), 17, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 4u);
+  EXPECT_EQ(s.points[0].first, 58);
+  EXPECT_EQ(s.points[2].first, 123);
+}
+
+// In y a free bar halfway between two pixels goes to the upper one: a bar 60 units tall at 306 (U+0260), off the
+// zones, at 17 px has its bottom at 376 in both targets (312 taking the lower). FreeType agrees.
+TEST(Autofit, AFreeBarHalfwayBetweenPixelsInYTakesTheUpperOne) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_HintMode mode : {GFNT_HINT_MODE_AUTO, GFNT_HINT_MODE_AUTO_XY}) {
+    Hinted s = hinted(font.face, glyph_of(font.face, 0x260), 17, mode);
+    ASSERT_EQ(s.points.size(), 4u);
+    EXPECT_EQ(s.points[0].second, 376);
+    EXPECT_EQ(s.points[1].second, 444);
+  }
+}
+
 // The same stems at 20 px: the third's right side moves from 742/64 to 704/64, and its bearing of 26/64 rounds the
 // advance to 704, onto the edge; a glyph that began with a right bearing keeps one, so the advance is 768. FreeType
 // agrees.

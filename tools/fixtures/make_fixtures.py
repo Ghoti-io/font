@@ -3973,7 +3973,9 @@ def build_latin_pairs(out, ring=60, family="Latin pairs", redraw=None, extra=(),
     at 14 px, so the third stem is moved to even them), 100, 350 and 620 (U+025C; 18/64 apart, placed from the
     anchor), U+025B's with feet 60 out and 120 tall on each side of each stem, the first stem's left one 90 out
     (U+025D; twelve edges, the stems' left sides evenly spaced and the feet's not), and U+025B with a dot beside it
-    (U+025E; eight edges, placed from the anchor)."""
+    (U+025E; eight edges, placed from the anchor). U+025F is a lone stem 60 wide at 83, its side bearing kept: at 17
+    px its centre is halfway between two pixels, and the anchor in x takes the lower. U+0260 is a bar 60 tall at 306,
+    off the zones, halfway between two pixels at 17 px, where y takes the upper."""
     def m(xs, feet=None, first=None):
         x0, x1, x2 = xs
         f, fh = feet or (0, 0)
@@ -3999,7 +4001,9 @@ def build_latin_pairs(out, ring=60, family="Latin pairs", redraw=None, extra=(),
         (0x258, [(0, 300), (0, 310), (0, 320, 0), (350, 320), (700, 320, 0), (700, 310), (700, 300)]),
         (0x259, side(70)), (0x25A, side(71)), (0x25B, m((100, 350, 606))), (0x25C, m((100, 350, 620))),
         (0x25D, m((100, 350, 600), (60, 120), 90)),
-        (0x25E, [m((100, 350, 600)), [(766, 600), (766, 700), (846, 700), (846, 600)]])] + list(extra), redraw=redraw,
+        (0x25E, [m((100, 350, 600)), [(766, 600), (766, 700), (846, 700), (846, 600)]]),
+        (0x25F, [(83, 0), (83, 500), (143, 500), (143, 0)], True),
+        (0x260, [(0, 306), (0, 366), (400, 366), (400, 306)])] + list(extra), redraw=redraw,
         drop=drop)
 
 

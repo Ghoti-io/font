@@ -1480,48 +1480,6 @@ static int64_t af_anchor_round(int64_t opos, bool x_axis) {
   return x_axis && pos <= 0 && opos > 0 ? 64 : pos;
 }
 
-/** The contour point @p p is on. */
-static size_t af_contour_of(const AfGlyph * g, size_t p) {
-  for (size_t c = 0; c + 1u < g->contours; ++c) {
-    if (p < g->first[c + 1u]) {
-      return c;
-    }
-  }
-  return g->contours > 0 ? g->contours - 1u : 0;
-}
-
-/**
- * Whether edges @p a and @p b face each other across the other axis as two stems of one run: a segment of each on the
- * same contour, overlapping along the other axis by at least nine tenths of the longer of the two (an m's stems, not
- * an ω's short middle stem against the tall outer one, nor two stems that are contours of their own).
- */
-static bool af_edges_overlap(const AfGlyph * g, ptrdiff_t a, ptrdiff_t b) {
-  for (size_t i = 0; i < g->seg_count; ++i) {
-    const AfSeg * si = &g->segs[i];
-
-    if (si->edge != a) {
-      continue;
-    }
-    for (size_t j = 0; j < g->seg_count; ++j) {
-      const AfSeg * sj = &g->segs[j];
-      int64_t lo;
-      int64_t hi;
-      int64_t longer;
-
-      if (sj->edge != b || af_contour_of(g, g->seg_points[si->first]) != af_contour_of(g, g->seg_points[sj->first])) {
-        continue;
-      }
-      lo = si->min_x > sj->min_x ? si->min_x : sj->min_x;
-      hi = si->max_x < sj->max_x ? si->max_x : sj->max_x;
-      longer = si->max_x - si->min_x > sj->max_x - sj->min_x ? si->max_x - si->min_x : sj->max_x - sj->min_x;
-      if (hi > lo && (hi - lo) * 10 >= longer * 9) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
-
 /** The longest of edge @p k's segments along their run (AfSeg::runlen). */
 static int64_t af_edge_runlen(const AfGlyph * g, size_t k) {
   int64_t best = 0;
@@ -1603,6 +1561,43 @@ static int64_t af_zone_pull(int64_t toward, uint32_t ppem) {
 }
 
 /**
+ * In x, an m's three stems evenly spaced: with six edges (a stem's two each) or twelve (a stem's two and its feet's
+ * two), when the third stem's first edge (edges 4 or 9) lies as far from the second's (2 or 5) as that from the first's
+ * (0 or 1), to under 8/64 of a pixel scaled, the third group (edges 4 and 5, or 8 to 11) is moved by the difference
+ * the fitting left between the two gaps. Any other number of edges, and y, are left alone; whether the edges are
+ * paired as stems is not asked. Measured against FreeType with probe shapes, three bars joined at the top, at 9 to
+ * 40 px: a gap 8/64 longer at 25 px is placed from the anchor and 7/64 is not, unequal stem widths
+ * measure the first edges, feet 90 units out on the first stem only measure the stems' and not the feet's, and a
+ * seventh or eighth edge (one foot, a dot) turns it off. In y the same three bars lose glyphs at every size tried.
+ */
+static void af_even_stems(AfGlyph * g) {
+  size_t first;
+  size_t step;
+  int64_t d;
+  int64_t move;
+
+  if (g->edge_count == 6) {
+    first = 0;
+    step = 2;
+  }
+  else if (g->edge_count == 12) {
+    first = 1;
+    step = 4;
+  }
+  else {
+    return;
+  }
+  d = (g->edges[first + step].opos - g->edges[first].opos) - (g->edges[first + 2u * step].opos - g->edges[first + step].opos);
+  if (d >= 8 || d <= -8) {
+    return;
+  }
+  move = 2 * g->edges[first + step].pos - g->edges[first].pos - g->edges[first + 2u * step].pos;
+  for (size_t k = 2u * step; k < g->edge_count; ++k) {
+    g->edges[k].pos += move;
+  }
+}
+
+/**
  * Place @p stem from its linked @p base, which a zone placed: at the scaled distance, or with @p snap at its fitted
  * width.
  */
@@ -1639,7 +1634,6 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
   }
   int64_t best_limit = af_mulfix(af->upem / 40, yscale);
   ptrdiff_t anchor = -1;
-  ptrdiff_t last_stem = -1;
   bool have_anchor = false;
 
   if (best_limit > 32) {
@@ -1773,11 +1767,7 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
       have_anchor = true;
     }
     else {
-      // Placed from the anchor, or in x from the stem placed last when the two face each other across the other
-      // axis (the third stem of an m from the second, not the first; the stems of a B's bowls, one above the other,
-      // from the anchor). In y the same costs the light target Greek and Cyrillic glyphs.
-      ptrdiff_t from = x_axis && last_stem >= 0 && af_edges_overlap(g, last_stem, (ptrdiff_t)k) ? last_stem : anchor;
-      int64_t org_pos = g->edges[from].pos + (e->opos - g->edges[from].opos);
+      int64_t org_pos = g->edges[anchor].pos + (e->opos - g->edges[anchor].opos);
       int64_t org_center = org_pos + (org_len >> 1);
 
       if (l->done) {
@@ -1803,8 +1793,10 @@ static void af_fit_edges(AfGlyph * g, const GFNT_Autofit * af, const AfScript * 
     }
     e->done = true;
     l->done = true;
-    last_stem = (ptrdiff_t)k;
     af_clamp(g, k);
+  }
+  if (x_axis) {
+    af_even_stems(g);
   }
   // Serifs, and what is left.
   for (size_t k = 0; k < g->edge_count; ++k) {

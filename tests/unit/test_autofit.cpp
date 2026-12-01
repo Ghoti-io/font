@@ -705,14 +705,60 @@ TEST(Autofit, BothAxesKeepTheRoundedAdvanceOfAGlyphWithOneXEdge) {
   EXPECT_EQ(s.advance, 448);
 }
 
-// Three stems, each a contour of its own (U+0259): the third is placed from the anchor, the first, not from the second
-// beside it as an m's third stem is. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
+// Three stems, each a contour of its own (U+0259), 200 and 300 units apart: the third is placed from the anchor, the
+// first. At 11 px its left side goes to 392; from the second it went to 328. FreeType agrees.
 TEST(Autofit, BothAxesPlaceAStemOfItsOwnContourFromTheAnchor) {
   Fixture font("latin-serifs.ttf");
   ASSERT_EQ(font.result, GFNT_OK);
   Hinted s = hinted(font.face, glyph_of(font.face, 0x259), 11, GFNT_HINT_MODE_AUTO_XY);
   ASSERT_EQ(s.points.size(), 12u);
   EXPECT_EQ(s.points[8].first, 392);
+}
+
+// An m whose stems' left sides are 250 and 256 units apart (latin-pairs.ttf U+025B, six x edges): at 14 px the gaps
+// differ by under 8/64, and the third stem is moved to make them equal, its left side to 517 (from the anchor, 453).
+// At 21 px they differ by 8/64 exactly, and it stays where the anchor puts it, 690 (evened, 626). FreeType agrees.
+TEST(Autofit, BothAxesEvenAnMsStemsWhenTheirGapsDifferByUnderAnEighthOfAPixel) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted small = hinted(font.face, glyph_of(font.face, 0x25B), 14, GFNT_HINT_MODE_AUTO_XY);
+  Hinted large = hinted(font.face, glyph_of(font.face, 0x25B), 21, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(small.points.size(), 12u);
+  ASSERT_EQ(large.points.size(), 12u);
+  EXPECT_EQ(small.points[0].first, 5);
+  EXPECT_EQ(small.points[8].first, 261);
+  EXPECT_EQ(small.points[4].first, 517);
+  EXPECT_EQ(small.points[3].first, 571);
+  EXPECT_EQ(large.points[8].first, 306);
+  EXPECT_EQ(large.points[4].first, 690);
+}
+
+// The same m with the third stem 270 units from the second (U+025C), and U+025B with a dot beside it (U+025E, eight x
+// edges): at 14 px the third stem is placed from the anchor, its left side at 453. FreeType agrees.
+TEST(Autofit, BothAxesPlaceAnUnevenOrDottedMsThirdStemFromTheAnchor) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted uneven = hinted(font.face, glyph_of(font.face, 0x25C), 14, GFNT_HINT_MODE_AUTO_XY);
+  Hinted dotted = hinted(font.face, glyph_of(font.face, 0x25E), 14, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(uneven.points.size(), 12u);
+  ASSERT_EQ(dotted.points.size(), 16u);
+  EXPECT_EQ(uneven.points[4].first, 453);
+  EXPECT_EQ(dotted.points[4].first, 453);
+}
+
+// An m with feet (U+025D, twelve x edges): the stems' left sides are 250 units apart and the feet's are not (the first
+// stem's left foot is 90 out, the others 60). The stems are what is measured, and at 14 px the third stem and both its
+// feet move by 64, its left side to 581 and its feet's ends to 522 and 704. FreeType agrees.
+TEST(Autofit, BothAxesEvenAnMWithFeetByItsStemsAndMoveTheFeet) {
+  Fixture font("latin-pairs.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  Hinted s = hinted(font.face, glyph_of(font.face, 0x25D), 14, GFNT_HINT_MODE_AUTO_XY);
+  ASSERT_EQ(s.points.size(), 24u);
+  EXPECT_EQ(s.points[2].first, 69);
+  EXPECT_EQ(s.points[18].first, 325);
+  EXPECT_EQ(s.points[10].first, 581);
+  EXPECT_EQ(s.points[8].first, 522);
+  EXPECT_EQ(s.points[6].first, 704);
 }
 
 // The same stems at 20 px: the third's right side moves from 742/64 to 704/64, and its bearing of 26/64 rounds the

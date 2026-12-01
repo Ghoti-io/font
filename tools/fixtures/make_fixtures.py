@@ -3968,7 +3968,23 @@ def build_latin_pairs(out, ring=60, family="Latin pairs", redraw=None, extra=(),
     feet instead. U+0258 is a bar 20 tall, off the zones, flat below and round above (off, on, off): a free stem whose
     upper edge is round is 64/64 under 80/64, not 56. U+0259 and U+025A are a stem 20 wide whose right side starts at
     a control point and runs on the curve for 70 and 71 units: round, and so 64/64 wide at 28 px, and flat from a
-    fourteenth of an em in whole units, 56."""
+    fourteenth of an em in whole units, 56. From U+025B, an m: three stems 60 wide from the baseline to 500, joined
+    by a bar 50 tall, their left sides at 100, 350 and 606 (U+025B; six x edges, the gaps 6 units apart, under 8/64
+    at 14 px, so the third stem is moved to even them), 100, 350 and 620 (U+025C; 18/64 apart, placed from the
+    anchor), U+025B's with feet 60 out and 120 tall on each side of each stem, the first stem's left one 90 out
+    (U+025D; twelve edges, the stems' left sides evenly spaced and the feet's not), and U+025B with a dot beside it
+    (U+025E; eight edges, placed from the anchor)."""
+    def m(xs, feet=None, first=None):
+        x0, x1, x2 = xs
+        f, fh = feet or (0, 0)
+        f0 = first or f
+        if not feet:
+            return [(x0, 0), (x0, 500), (x2 + 60, 500), (x2 + 60, 0), (x2, 0), (x2, 450), (x1 + 60, 450), (x1 + 60, 0),
+                    (x1, 0), (x1, 450), (x0 + 60, 450), (x0 + 60, 0)]
+        return [(x0 - f0, 0), (x0 - f0, fh), (x0, fh), (x0, 500), (x2 + 60, 500), (x2 + 60, fh), (x2 + 60 + f, fh),
+                (x2 + 60 + f, 0), (x2 - f, 0), (x2 - f, fh), (x2, fh), (x2, 450), (x1 + 60, 450), (x1 + 60, fh),
+                (x1 + 60 + f, fh), (x1 + 60 + f, 0), (x1 - f, 0), (x1 - f, fh), (x1, fh), (x1, 450), (x0 + 60, 450),
+                (x0 + 60, fh), (x0 + 60 + f, fh), (x0 + 60 + f, 0)]
     def foot(y0, h, t):
         return [(0, y0), (0, y0 + h), (100, y0 + h), (100, y0 + t), (600, y0 + t), (600, y0 + h), (700, y0 + h),
                 (700, y0)]
@@ -3981,7 +3997,10 @@ def build_latin_pairs(out, ring=60, family="Latin pairs", redraw=None, extra=(),
         (0x250, foot(300, 10, 40)), (0x251, foot(0, 10, 40)), (0x252, foot(0, 60, 40)), (0x253, foot(300, 10, 56)),
         (0x254, step(0, 20, 40)), (0x255, step(300, 20, 40)), (0x256, foot(300, 10, 100)),
         (0x258, [(0, 300), (0, 310), (0, 320, 0), (350, 320), (700, 320, 0), (700, 310), (700, 300)]),
-        (0x259, side(70)), (0x25A, side(71))] + list(extra), redraw=redraw, drop=drop)
+        (0x259, side(70)), (0x25A, side(71)), (0x25B, m((100, 350, 606))), (0x25C, m((100, 350, 620))),
+        (0x25D, m((100, 350, 600), (60, 120), 90)),
+        (0x25E, [m((100, 350, 600)), [(766, 600), (766, 700), (846, 700), (846, 600)]])] + list(extra), redraw=redraw,
+        drop=drop)
 
 
 def build_latin_pairs_wide(out):
@@ -5852,7 +5871,8 @@ FIXTURES = {
         "hinter's overlapping zones"),
     "latin-pairs.ttf": (build_latin_pairs,
         "glyf: the Latin boxes with a 60-unit o and bars on feet or with raised ends, on the baseline and off the "
-        "zones, for how the automatic hinter pairs segments, what a serif hangs from and when a width is kept"),
+        "zones, for how the automatic hinter pairs segments, what a serif hangs from and when a width is kept, and m shapes "
+        "for when it evens an m's stems in x"),
     "latin-pairs-wide.ttf": (build_latin_pairs_wide,
         "glyf: latin-pairs.ttf with the o's bottom stroke 90 units, for the widest stroke as the distance a pair is "
         "not charged for"),

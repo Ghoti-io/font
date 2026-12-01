@@ -2074,12 +2074,15 @@ shaper that silently produces wrong output.
 
 ### 9.3 `GFNT_ShapedRun` and the cluster map
 
-The output of shaping one run: parallel arrays of glyph id, `x_advance`,
-`y_advance`, `x_offset`, `y_offset` in 26.6 at the requested scale, **the
-cluster of every glyph** (the byte offset in the source text of the cluster
-it belongs to), the face that answered each glyph (M8), flags (unsafe to
-break before, unsafe to concatenate, per HarfBuzz's definitions), and the
-script, direction and language the run was shaped with.
+The output of shaping one run: an array of `GFNT_ShapedGlyph`, each a glyph id,
+`x_advance`, `y_advance`, `x_offset` and `y_offset` in font units, **the cluster
+of every glyph** (the index of the first code point of the cluster it belongs
+to), and whether it is a synthetic form (9.5.1); and the run's script, language,
+synthetic scales and lookup counts. A list of faces returns the face that shaped
+each stretch (M8, 9.6). No unsafe-to-break or unsafe-to-concatenate flags are
+reported yet: a caller that breaks lines cannot tell where reshaping a line's
+edge would change it, which a line layout needs before it can reshape there
+(HarfBuzz's definitions are the ones to follow when they are added).
 
 Cluster semantics follow HarfBuzz's *monotone graphemes* level by default:
 clusters are non-decreasing in logical order, a grapheme cluster is never
@@ -2087,9 +2090,9 @@ split across clusters, and a ligature merges the clusters of its components.
 This is the level a text editor and an accessibility tree need. The other
 levels are options. M6 is why the cluster array is not optional.
 
-Shaping takes a `GFNT_Scale` (x and y, `F16Dot16` units per font unit) so that
-a caller wanting unscaled advances (PDF's 1000/em widths) passes the identity
-at `unitsPerEm` and a caller wanting pixels passes `ppem * 64 / upem`.
+Distances come out in font units, unscaled, so that a caller wanting a PDF's
+1000/em widths and one wanting pixels each scale them once, its own way; a
+synthetic glyph's are already reduced by its scale.
 
 ### 9.4 Kerning
 

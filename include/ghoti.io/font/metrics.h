@@ -368,6 +368,30 @@ GFNT_API GFNT_Result gfnt_face_glyph_side_bearing(const GFNT_Face * face,
     GFNT_Error * error);
 
 /**
+ * @brief A font-wide metric at a location: @p base plus `MVAR`'s delta for @p tag.
+ *
+ * For a metric this library does not read itself, such as the x-height
+ * (`xhgt`) or cap height (`cpht`) of `OS/2`: the caller reads the default and
+ * this moves it to the instance, as ::gfnt_face_line_metrics() moves the line
+ * metrics it reads.
+ *
+ * @param face The face.
+ * @param tag The `MVAR` value tag (OpenType's list: `xhgt`, `cpht`, `hasc`, ...).
+ * @param base The metric at the default location, in font units.
+ * @param variation The instance, or NULL for the default. A face with no
+ *   `MVAR`, or one that does not list @p tag, leaves @p base as it is.
+ * @param out_value Receives the value in font units, the delta added and
+ *   rounded once as ::GFNT_Variation.delta_rounding says. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK, ::GFNT_ERR_INVALID (no face, nowhere to write, or a
+ *   variation with more coordinates than the face has axes), ::GFNT_ERR_CORRUPT
+ *   or ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_face_mvar_value(const GFNT_Face * face, GFNT_Tag tag,
+    int32_t base, const GFNT_Variation * variation, int32_t * out_value,
+    GFNT_Error * error);
+
+/**
  * @brief One line's vertical extent under a named policy.
  *
  * @param face The face.

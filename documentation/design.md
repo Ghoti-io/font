@@ -1173,7 +1173,10 @@ decides, and what a reader can get wrong without any error:
   `hcla`, `hcld` for the window ones, the descent's delta *subtracted* because
   `usWinDescent` is stored positive); a font with no `MVAR`, or one that does not list
   a tag, **has no change in that metric**, which is the specification's statement and
-  not a refusal. The default instance never reads any of these tables.
+  not a refusal. The default instance never reads any of these tables. A metric this
+  library does not read itself, such as `OS/2`'s x-height (`xhgt`) or cap height
+  (`cpht`) that CSS `font-size-adjust` sizes a face by, is moved by
+  `gfnt_face_mvar_value()`: the caller's default plus the tag's delta, rounded the same way.
 - **The delta is exact and is rounded once, and the tie is the caller's to choose.**
   It is carried to `GFNT_GVAR_FRACTION_BITS` fractional bits like a point's, summed
   over every region at that width, and rounded to a whole unit when it is added to

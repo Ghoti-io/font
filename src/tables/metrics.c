@@ -692,6 +692,32 @@ static GFNT_Result gfnt_line_metric_vary(const GFNT_Face * face, GFNT_Tag tag,
   return GFNT_OK;
 }
 
+GFNT_Result gfnt_face_mvar_value(const GFNT_Face * face, GFNT_Tag tag,
+    int32_t base, const GFNT_Variation * variation, int32_t * out_value,
+    GFNT_Error * error) {
+  bool moved = false;
+  GFNT_Result result;
+  int32_t value = base;
+
+  gfnt_error_clear(error);
+  if (!face || !out_value) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no face, or nowhere to put the value");
+  }
+  result = gfnt_metrics_moved(face, GFNT_GLYPH_NONE, variation, &moved, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (moved) {
+    result = gfnt_line_metric_vary(face, tag, 1, variation, &value, error);
+    if (result != GFNT_OK) {
+      return result;
+    }
+  }
+  *out_value = value;
+  return GFNT_OK;
+}
+
 GFNT_Result gfnt_face_line_metrics(const GFNT_Face * face,
     GFNT_LineMetricsPolicy policy, const GFNT_Variation * variation,
     GFNT_LineMetrics * out_metrics, GFNT_Error * error) {

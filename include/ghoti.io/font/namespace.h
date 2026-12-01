@@ -140,6 +140,7 @@
 #define gfnt_face_head GHOTIIO_FONT(gfnt_face_head)
 #define gfnt_face_hhea GHOTIIO_FONT(gfnt_face_hhea)
 #define gfnt_face_line_metrics GHOTIIO_FONT(gfnt_face_line_metrics)
+#define gfnt_face_mvar_value GHOTIIO_FONT(gfnt_face_mvar_value)
 #define gfnt_face_name GHOTIIO_FONT(gfnt_face_name)
 #define gfnt_face_name_at GHOTIIO_FONT(gfnt_face_name_at)
 #define gfnt_face_name_count GHOTIIO_FONT(gfnt_face_name_count)

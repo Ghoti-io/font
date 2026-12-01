@@ -1704,6 +1704,9 @@ MVAR_ROWS = {
     "hasc": (30, 5), "hdsc": (-12, 0), "hlgp": (3, 3),
     "hcla": (20, -4), "hcld": (6, 1),
     "tasc": (25, 0), "tdsc": (-9, 2), "tlgp": (4, 0),
+    # OS/2's x-height and cap height, which a reader asks for by tag
+    # (gfnt_face_mvar_value) and CSS font-size-adjust sizes a face by.
+    "xhgt": (14, -2), "cpht": (18, 1),
 }
 
 

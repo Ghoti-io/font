@@ -2468,6 +2468,41 @@ TEST(Mvar, ALineMetricMovesByItsOwnTagAndOthersStayPut) {
   EXPECT_EQ(line.descent, -213);
 }
 
+TEST(Mvar, AnyTaggedValueMovesByItsOwnRowFromTheDefaultTheCallerReads) {
+  // xhgt +40 (row 0), cpht -25 (row 1): the caller reads OS/2's x-height and cap height and this moves them;
+  // a tag MVAR does not list, and the default location, leave the value as given.
+  StoreSpec spec = one_region_store({{false, 1, {0}, {{40}, {-25}}}});
+  Metric font(1, {mvar_table(build_mvar(build_store(spec), {{"cpht", 0, 1}, {"xhgt", 0, 0}}))});
+  const GFNT_F2Dot14 one = 16384;
+  const GFNT_F2Dot14 half = 8192;
+  const GFNT_Variation at_one{&one, 1, GFNT_DELTA_ROUND_HALF_UP};
+  const GFNT_Variation at_half{&half, 1, GFNT_DELTA_ROUND_HALF_UP};
+  const GFNT_Variation away{&half, 1, GFNT_DELTA_ROUND_HALF_AWAY};
+  int32_t value = -1;
+
+  ASSERT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('x', 'h', 'g', 't'), 500, &at_one, &value, &font.error),
+      GFNT_OK);
+  EXPECT_EQ(value, 540);
+  ASSERT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('c', 'p', 'h', 't'), 700, &at_half, &value, &font.error),
+      GFNT_OK);
+  EXPECT_EQ(value, 688) << "-25 / 2 = -12.5, -12 half up";
+  ASSERT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('c', 'p', 'h', 't'), 700, &away, &value, &font.error),
+      GFNT_OK);
+  EXPECT_EQ(value, 687) << "and -13 half away";
+  ASSERT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('h', 'a', 's', 'c'), 800, &at_one, &value, &font.error),
+      GFNT_OK);
+  EXPECT_EQ(value, 800) << "a tag the table does not list";
+  ASSERT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('x', 'h', 'g', 't'), 500, nullptr, &value, &font.error),
+      GFNT_OK);
+  EXPECT_EQ(value, 500) << "the default location";
+  EXPECT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('x', 'h', 'g', 't'), 500, &at_one, nullptr, &font.error),
+      GFNT_ERR_INVALID);
+  const GFNT_F2Dot14 two[2] = {one, one};
+  const GFNT_Variation too_many{two, 2, GFNT_DELTA_ROUND_HALF_UP};
+  EXPECT_EQ(gfnt_face_mvar_value(font.face, GFNT_TAG('x', 'h', 'g', 't'), 500, &too_many, &value, &font.error),
+      GFNT_ERR_INVALID);
+}
+
 TEST(Mvar, TheWindowDescentIsStoredPositiveSoItsDeltaIsSubtracted) {
   // usWinAscent 900 and usWinDescent 250 (the builder's defaults); hcla +10 and
   // hcld +20 make 910 and 270, and the API reports the descent negative.

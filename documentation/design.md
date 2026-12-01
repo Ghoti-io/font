@@ -2349,8 +2349,9 @@ field by field with their recorded baseline).
 A paragraph is split by style span, then by script (`unicode`'s script runs,
 with `Common` and `Inherited` merged into their neighbours), then by bidi level
 (`unicode`'s UAX #9), then by **face**: for each glyph the span's face cannot
-map, the `GFNT_FontProvider` is asked for one that can, given the codepoint,
-script, language and style, and the run is split at face boundaries. The
+map, the `GFNT_FontProvider` (`shape.h`) is asked for one that can, given the
+codepoint, script, language and the span's first face (whose style a fallback
+matches), and the run is split at face boundaries. The
 provider is a vtable the caller supplies; discovery, when it exists, ships one over a `GFNT_FontSet`
 (§11), and a caller with its own policy supplies its own. **Every glyph records
 its face**, and a run whose face is not the span's is flagged - M8 - so that
@@ -2946,8 +2947,8 @@ face's full name (ID 4, never a bitmap font's XLFD) and PostScript name (ID 6), 
 PostScript name, and the comparison is the same full case folding. The tests are the specification's rules worked by hand, with a planted-
 defect check on each rule (`tests/unit/test_match.cpp`). 
 
-**Fallback** (`GFNT_FontFallback`, `src/discover/fallback.c`; `provider.h` joins it to layout's
-`GFNT_FontProvider`) finds a face that maps a character. The set is grouped by family once (a face
+**Fallback** (`GFNT_FontFallback`, `src/discover/fallback.c`; `provider.h` joins it to
+`GFNT_FontProvider`, which `shape.h` defines) finds a face that maps a character. The set is grouped by family once (a face
 is in its typographic family's group and its legacy family's). A request tries the families in a
 fixed order - the preference list for the run's script and language (the language's own first), then
 the family of the face the span asked for, then every other family as the set lists them - and in

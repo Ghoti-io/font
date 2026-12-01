@@ -4193,12 +4193,14 @@ TEST(LayoutInk, AFaceWithNoOutlinesHasNoInk) {
 struct Asked {
   const GFNT_Face * answer = nullptr;
   std::vector<uint32_t> codepoints;
+  std::vector<const GFNT_Face *> primaries;
 };
 
 const GFNT_Face * provide(void * ctx, uint32_t cp, GFNT_Tag, GFNT_Tag,
-    const GFNT_TextStyle *) {
+    const GFNT_Face * primary) {
   Asked * a = static_cast<Asked *>(ctx);
   a->codepoints.push_back(cp);
+  a->primaries.push_back(primary);
   return a->answer;
 }
 
@@ -4212,9 +4214,11 @@ TEST(LayoutProvider, ACharacterNoFaceHasIsAskedAboutAndItsFaceUsed) {
   o.font_provider.font_for = provide;
   Para para("A B", {first.face}, o);
   ASSERT_EQ(para.created, GFNT_OK);
-  // The space is not asked about; B is, once.
+  // The space is not asked about; B is, once, with the span's first face as the one to match.
   ASSERT_EQ(asked.codepoints.size(), 1u);
   EXPECT_EQ(asked.codepoints[0], uint32_t('B'));
+  ASSERT_EQ(asked.primaries.size(), 1u);
+  EXPECT_EQ(asked.primaries[0], first.face);
   ASSERT_EQ(para.lay(GFNT_LAYOUT_UNBOUNDED), GFNT_OK);
   const GFNT_Line & line = para.layout.lines[0];
   bool found = false;

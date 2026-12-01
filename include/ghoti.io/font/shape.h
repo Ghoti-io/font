@@ -479,6 +479,29 @@ GFNT_API GFNT_Result gfnt_language_from_bcp47(const char * tag, size_t length, G
  */
 GFNT_API GFNT_Direction gfnt_shape_script_direction(GFNT_Tag script);
 
+/**
+ * @brief A source of faces for characters a run's own faces lack.
+ *
+ * Asked once for each such character of an item, before it is shaped; a face it returns joins
+ * the item's face list after the caller's own faces. The faces must outlive whatever the caller
+ * keeps of the result. Paragraph layout asks one for every character outside its span's faces
+ * except controls and spaces; ::gfnt_fontfallback_provider (`provider.h`) answers one from a
+ * scanned set.
+ */
+typedef struct GFNT_FontProvider {
+  void * ctx; ///< Passed to the callback untouched.
+  /**
+   * @brief A face that maps @p codepoint, or NULL for none.
+   *
+   * @param script The OpenType script tag of the item, or 0.
+   * @param language The language tag of the text, or 0.
+   * @param primary The first of the faces the text was given, whose style (weight, width,
+   *   slant, family) a fallback should match; NULL when it has none.
+   */
+  const GFNT_Face * (*font_for)(void * ctx, uint32_t codepoint, GFNT_Tag script,
+      GFNT_Tag language, const GFNT_Face * primary);
+} GFNT_FontProvider;
+
 #ifdef __cplusplus
 }
 #endif

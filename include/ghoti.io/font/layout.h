@@ -500,27 +500,6 @@ typedef struct GFNT_Hyphenator {
       uint8_t * allowed);
 } GFNT_Hyphenator;
 
-/**
- * @brief A source of faces for characters a span's own faces lack.
- *
- * Asked once for each such character of an item, before it is shaped; a face it
- * returns joins the span's list for that item (after the span's own faces) and
- * the run's @p fallback flag is set. The faces must outlive the paragraph and its
- * layouts. Control characters and spaces are not asked about.
- */
-typedef struct GFNT_FontProvider {
-  void * ctx; ///< Passed to the callback untouched.
-  /**
-   * @brief A face that maps @p codepoint, or NULL for none.
-   *
-   * @param script The OpenType script tag of the item, or 0.
-   * @param language The span's language tag, or 0.
-   * @param style The span's style.
-   */
-  const GFNT_Face * (*font_for)(void * ctx, uint32_t codepoint, GFNT_Tag script,
-      GFNT_Tag language, const GFNT_TextStyle * style);
-} GFNT_FontProvider;
-
 /** @brief What a paragraph is, apart from its text and styles. A zeroed one is valid. */
 typedef struct GFNT_ParagraphOptions {
   GFNT_BidiDirection direction; ///< The base direction, or ::GFNT_BIDI_AUTO.

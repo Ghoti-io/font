@@ -1046,7 +1046,7 @@ static GFNT_Result create_shape(CreateState * cs) {
             continue;
           }
           f = p->provider.font_for(p->provider.ctx, cs->cps[c], item_script,
-              style->language, style);
+              style->language, style->face_count > 0 ? style->faces[0] : NULL);
           if (!f) {
             continue;
           }

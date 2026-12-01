@@ -42,7 +42,7 @@ static GFNT_F16Dot16 width_percent(uint16_t class_) {
 }
 
 static const GFNT_Face * font_for(void * ctx, uint32_t codepoint, GFNT_Tag script,
-    GFNT_Tag language, const GFNT_TextStyle * style) {
+    GFNT_Tag language, const GFNT_Face * primary) {
   GFNT_FontFallback * fallback = ctx;
   GFNT_FontQuery wanted;
   const GFNT_Allocator * allocator = gfnt_allocator_default();
@@ -53,9 +53,7 @@ static const GFNT_Face * font_for(void * ctx, uint32_t codepoint, GFNT_Tag scrip
   bool ok = false;
 
   gfnt_fontquery_init(&wanted);
-  if (style && style->face_count > 0 && style->faces && style->faces[0]) {
-    const GFNT_Face * primary = style->faces[0];
-
+  if (primary) {
     if (gfnt_face_os2(primary, &os2, NULL) == GFNT_OK && os2) {
       wanted.weight = (GFNT_F16Dot16)((int32_t)os2->weight_class << 16);
       wanted.width = width_percent(os2->width_class);

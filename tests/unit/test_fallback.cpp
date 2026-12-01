@@ -22,7 +22,7 @@
  * @file
  *
  * The fallback: a face for a character the primary face lacks, chosen from a scanned set
- * (design.md section 11), and the provider that hands it to paragraph layout. Each test builds
+ * (design.md section 11), and the provider that hands it to layout. Each test builds
  * faces that differ in what their `cmap` maps and what their `OS/2` claims, and says which one
  * the order of families, the preference lists and the style rules choose.
  */
@@ -32,7 +32,6 @@
 #include "font_tree.h"
 
 #include <ghoti.io/font/blob.h>
-#include <ghoti.io/font/layout.h>
 #include <ghoti.io/font/provider.h>
 
 #include <gtest/gtest.h>
@@ -432,14 +431,14 @@ TEST(Fallback, EveryAllocationFailureIsReportedAndNothingLeaks) {
 
 // --- the provider -----------------------------------------------------------------
 
-TEST(FallbackProvider, ParagraphLayoutDrawsACharacterTheSpansFacesLackWithTheSetsFace) {
+TEST(FallbackProvider, ItAnswersACharacterThePrimaryFaceLacksWithTheSetsFaceThatMapsIt) {
   Fonts fonts;
   fonts.add(face("Primary", "primary", {'A'}));
   fonts.add(face("Backup", "backup", {'B'}));
   const GFNT_FontSet * set = fonts.scan();
   Fallback fb;
   ASSERT_EQ(fb.make(set), GFNT_OK);
-  // The span's own face: the set's "Primary", opened by the caller.
+  // The primary face: the set's "Primary", opened by the caller, as layout hands it over.
   const GFNT_FontRecord * prim = nullptr;
   for (size_t i = 0; i < gfnt_fontset_count(set); ++i) {
     if (std::string(gfnt_fontset_at(set, i)->family) == "Primary") {
@@ -452,33 +451,17 @@ TEST(FallbackProvider, ParagraphLayoutDrawsACharacterTheSpansFacesLackWithTheSet
   ASSERT_EQ(gfnt_blob_create_file(prim->path, nullptr, nullptr, &blob, nullptr), GFNT_OK);
   ASSERT_EQ(gfnt_face_load(blob, prim->index, nullptr, nullptr, &primary, nullptr), GFNT_OK);
 
-  GFNT_ParagraphOptions options{};
-  options.font_provider = gfnt_fontfallback_provider(fb.f);
-  const GFNT_Face * faces[1] = {primary};
-  const std::string text = "AB";
-  GFNT_TextSpan span{};
-  span.length = text.size();
-  span.style.faces = faces;
-  span.style.face_count = 1;
-  span.style.size = 16 * 64;
-  GFNT_Paragraph * paragraph = nullptr;
-  ASSERT_EQ(gfnt_paragraph_create(text.data(), text.size(), &span, 1, &options, nullptr,
-                &paragraph, nullptr), GFNT_OK);
-  GFNT_Layout layout{};
-  ASSERT_EQ(gfnt_paragraph_layout(paragraph, GFNT_LAYOUT_UNBOUNDED, &layout, nullptr), GFNT_OK);
-  bool backup_run = false;
-  for (size_t i = 0; i < layout.lines[0].run_count; ++i) {
-    const GFNT_LineRun & run = layout.lines[0].runs[i];
-    if (run.fallback) {
-      backup_run = true;
-      EXPECT_NE(run.face, primary);
-      EXPECT_EQ(run.start, 1u);
-      EXPECT_NE(run.glyphs[0].glyph, 0u) << "drawn with a face that maps B";
-    }
-  }
-  EXPECT_TRUE(backup_run);
-  gfnt_layout_free(&layout);
-  gfnt_paragraph_free(paragraph);
+  const GFNT_FontProvider provider = gfnt_fontfallback_provider(fb.f);
+  ASSERT_NE(provider.font_for, nullptr);
+  const GFNT_Face * found = provider.font_for(provider.ctx, 'B', 0, 0, primary);
+  ASSERT_NE(found, nullptr);
+  EXPECT_NE(found, primary);
+  uint32_t glyph = 0;
+  ASSERT_EQ(gfnt_face_glyph_for_codepoint(found, 'B', &glyph, nullptr), GFNT_OK);
+  EXPECT_NE(glyph, 0u) << "the face it answers with maps B";
+  // With no primary face it still answers; for a character no face maps it answers NULL.
+  EXPECT_NE(provider.font_for(provider.ctx, 'B', 0, 0, nullptr), nullptr);
+  EXPECT_EQ(provider.font_for(provider.ctx, 0x4E00, 0, 0, primary), nullptr);
   gfnt_face_free(primary);
   gfnt_blob_destroy(blob);
 }

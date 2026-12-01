@@ -1,15 +1,15 @@
 # Design
 
 The library reads supported font containers and tables, produces outlines and
-coverage, shapes text, lays out paragraphs, discovers and matches fonts, and
-writes and subsets fonts. The current inventory and remaining gaps are
+coverage, shapes text, discovers and matches fonts, and writes and subsets
+fonts; paragraph layout, built here, is now `layout-inline` (§10). The current inventory and remaining gaps are
 summarized in §18; the phase-by-phase notes below record how the implementation
-developed. Layout and script shaping use the `unicode` library. Reading a file,
+developed. Script shaping uses the `unicode` library. Reading a file,
 drawing an outline and applying a font's lookups do not.
 
 `font` is the suite's font library: font files in - every family of them, not
-one - and positioned glyphs, coverage bitmaps and laid-out paragraphs out, with
-the mapping from characters to glyphs surviving the trip. It reads and writes.
+one - and shaped glyphs, outlines and coverage bitmaps out, with the mapping
+from characters to glyphs surviving the trip. It reads and writes.
 It exists because `cjelly` has to draw text and has written down that it
 intends to own its text stack (`libs/cjelly/docs/Overview.md` §8: *"we will
 build our own text shaper and font manager over time"*); because `image` has
@@ -30,7 +30,7 @@ Each word is a mechanism:
 
 | Property | Mechanism |
 | --- | --- |
-| **Correct** | Every format is parsed byte by byte from its specification with explicit shifts, and every parse is checked against an outside reader - fontTools, FreeType, HarfBuzz - never against this library's own opinion (§14). Every quantity that is a policy (which ascent, which strike, which line-break strictness) is a named enum with a documented default (§2 M4, M9). Measurement and painting are one code path (§10.2). |
+| **Correct** | Every format is parsed byte by byte from its specification with explicit shifts, and every parse is checked against an outside reader - fontTools, FreeType, HarfBuzz - never against this library's own opinion (§14). Every quantity that is a policy (which ascent, which strike) is a named enum with a documented default (§2 M4, M9). Measurement and painting are one code path (§2 M5). |
 | **Secure** | The file is the attacker (§1.2). Every read of file data passes through one bounds-checked reader (§6); every recursion has a limit the Standard sets and the library enforces regardless of what the file claims; every unbounded quantity is capped by `GFNT_Limits`; and there is no bytecode interpreter (§2 M3). Fuzzers cover each format that is implemented, because the reads are offset arithmetic over hostile input. |
 | **Deterministic** | Outlines, shaping and rasterisation are integer arithmetic in fixed point (§5.2, §8). The same font, size and text produce **byte-identical coverage on every platform and architecture**, and a golden-bitmap gate proves it on x86-64 and on the big-endian 32-bit cross container (§14.4). No platform rasteriser, no platform shaper, no `float` in a core type. |
 | **Cross-platform** | Reading, outlines, shaping and layout touch no operating-system API and behave identically everywhere by construction. Font discovery is the only code that does, one file per platform, with the Windows and macOS branches marked `TODO(windows)` and `TODO(macos)` until they are run there. |
@@ -44,10 +44,9 @@ FreeType's face/glyph/outline model, HarfBuzz's buffer-and-cluster model, and
 fontTools' table-object model are the references for what a font library
 exposes, and each has decades of consumers. Where this library departs, §2
 names the reason; where it does not, the reader can assume the reference's
-semantics and conformance behaviour are the target. Layout borrows
-its vocabulary - min-content, max-content, line-break strictness, the
-typographic and ink boxes - from CSS Text and CSS Inline Layout, because those
-are the specifications a GUI toolkit's authors already know.
+semantics and conformance behaviour are the target. Paragraph layout, which
+borrowed its vocabulary from CSS Text and CSS Inline Layout, is now
+`layout-inline` (§10).
 
 ### 1.2 The threat model
 
@@ -83,11 +82,11 @@ field's, and font engineering has a long list.
 | M1 | Reading file data through a struct cast, or trusting an offset because the table directory said so | The font-parser CVE class, every major parser, for two decades | One bounds-checked reader (§6); offsets validated against the table's own extent |
 | M2 | Unbounded recursion through file-supplied references | Composite glyphs referencing themselves; charstring subroutines; nested lookups | A depth limit on every recursion, set by the Standard or by `GFNT_Limits`, never by the file (§6.2) |
 | M3 | A bytecode interpreter over programs the file supplies, run in a trusted context | TrueType instructions; Type 1 `OtherSubrs`; the kernel-mode parsers that led to Windows' `fontdrvhost` sandbox | The TrueType interpreter (§8.5) honors those rules; `CFF` and Type 1 are hinted from their declared stems and run no program |
-| M4 | Line height from whichever metrics table the first platform used | Windows using `usWinAscent`/`usWinDescent`, macOS `hhea`, browsers a compromise; the same font a different height on each | `GFNT_LineMetrics` policy (§10.3), with the documented default following `OS/2` `fsSelection` bit 7 (`USE_TYPO_METRICS`) as the font's own request |
-| M5 | Measuring with fractional advances and painting with rounded ones | Every text box whose last glyph is clipped | Measure and paint are one code path in 26.6 fixed point (§10.2). Rounding, if any, is a named policy applied in both |
+| M4 | Line height from whichever metrics table the first platform used | Windows using `usWinAscent`/`usWinDescent`, macOS `hhea`, browsers a compromise; the same font a different height on each | `GFNT_LineMetrics` policy (`metrics.h`; layout-inline lays lines out by it, §10), with the documented default following `OS/2` `fsSelection` bit 7 (`USE_TYPO_METRICS`) as the font's own request |
+| M5 | Measuring with fractional advances and painting with rounded ones | Every text box whose last glyph is clipped | Shaping and rendering share 26.6 fixed point, and layout-inline measures and places with the same values (§10). Rounding, if any, is a named policy applied in both |
 | M6 | Shaping output that discards which characters made which glyphs | Every renderer that could draw text but not select it; `cjelly`'s `semantics.md` names this as the rewrite to avoid | The cluster map is a field of `GFNT_ShapedRun`, not an option (§9.3) |
 | M7 | A process-wide font cache and a default face | fontconfig's `FcConfig` global; every toolkit with a singleton font manager | No globals (§15.3). Caches are objects; discovery returns a set the caller owns |
-| M8 | Silent substitution: a glyph drawn from a font the caller did not name, with no way to find out | Every fallback chain that "just works" until the wrong glyph ships | Fallback is a provider the caller supplies, and every glyph in a shaped run records the face that answered it (§10.5) |
+| M8 | Silent substitution: a glyph drawn from a font the caller did not name, with no way to find out | Every fallback chain that "just works" until the wrong glyph ships | Fallback is a provider the caller supplies, and every glyph in a shaped run records the face that answered it (§9.3) |
 | M9 | A bitmap strike scaled as though it were an outline, or an outline ignored because a strike existed | Blurry 13px text; crisp 12px next to smeared 14px | Strikes are a first-class list; "which strike answers this size" is `GFNT_StrikePolicy` (§5.3) |
 | M10 | `cmap` format 4 `idRangeOffset` arithmetic done in 16 bits, or relative to the wrong base | The single most-implemented and most-misimplemented subtable | Checked arithmetic through `safemath`; the subtable validated against fontTools over every codepoint (§14) |
 | M11 | Refusing a whole face because one glyph is corrupt, or accepting the whole face and crashing on that glyph | Fonts in the wild routinely have one bad `loca` entry | Face load validates only what indexing needs; each glyph fails on its own with `ERR_CORRUPT` and renders as `.notdef` under a named policy (§7.8) |
@@ -122,7 +121,7 @@ which of them this library takes, and which of those it reads today.
 | | `CBDT`/`CBLC` | **implemented** (§7.5): the strike list, a glyph's PNG or BGRA bytes and metrics, and a decode to RGBA (8 or 16 bits) by `image`; shaped extents as HarfBuzz measures them |
 | | `sbix` | **implemented** (§7.5): PNG, JPEG and TIFF pictures, `dupe` followed; shaped extents as HarfBuzz measures them (PNG only) |
 | | variations: `fvar`/`avar` (versions 1 and 2)/`gvar`, `HVAR`/`MVAR`, `cvar`, `STAT`, `FeatureVariations` | **implemented** for `glyf` outlines, for advances, side bearings and line metrics, for control values, for axis value names and for which layout-feature substitution applies at a location (§7.7). `VVAR` is not (no vertical metrics are read): a metric the font does not say how to vary is refused, not guessed |
-| | OpenType layout: `GDEF`/`GSUB`/`GPOS` | **required**, implemented: every lookup type, `FeatureVariations`, variation-indexed device tables. `BASE` is read for baseline alignment; `JSTF` is parsed for the justifier (§10.6) |
+| | OpenType layout: `GDEF`/`GSUB`/`GPOS` | **required**, implemented: every lookup type, `FeatureVariations`, variation-indexed device tables. `BASE` is read for baseline alignment; `JSTF` is parsed for a justifier (layout-inline's does not read it yet) |
 | | WOFF 2 | **implemented** (§7.1): one Brotli stream through `compress`, `glyf`/`loca` and `hmtx` transforms undone, collections rebuilt as `ttcf`; the metadata and private blocks are range-checked and not read. **Written** too (§12.4), one font at a time |
 | | `CFF2` outlines, including their variation (`blend`, `vsindex`) | **implemented** (§7.7) |
 | | AAT: `morx`/`mort`, `kerx` (formats 0, 1, 2, 4, 6), `trak` | **implemented** in shaping (§9.6); `feat` (the feature and setting names) is read by `feat.h`; the rest of AAT is not read |
@@ -141,8 +140,9 @@ which of them this library takes, and which of those it reads today.
 
 ## 4. Modules
 
-The library implements reading, outlines and rasterisation, shaping, paragraph
-layout, discovery and matching, and writing/subsetting. The table below gives
+The library implements reading, outlines and rasterisation, shaping, discovery
+and matching, and writing/subsetting; paragraph layout, built here, is now
+`layout-inline` (§10). The table below gives
 the current module boundaries; detailed coverage and explicit gaps follow in
 their respective sections. A header does not include one it does not need, and
 `make check-layering` enforces that, as `chron` does.
@@ -152,15 +152,15 @@ their respective sections. A header does not include one it does not need, and
 | Reading | blob, checked readers, supported table parsers, metrics, `cmap`, strikes, glyph access | `cutil`, `compress` | everyone | sfnt and supported standalone containers; unsupported formats/tables are named |
 | Outlines and raster | outlines as paths; rasterisation to coverage | the reader | `image`, `cjelly`, PDF | `glyf`, CFF/CFF2 charstrings and scan conversion |
 | Shaping | `GDEF`/`GSUB`/`GPOS`, script shapers, cluster map | the reader, `unicode` | `cjelly`, PDF (for text extraction) | implemented, with documented AAT/JSTF and differential gaps (§9) |
-| Layout | itemisation, bidi, breaking, paragraphs, boxes, hit testing | shaping, `unicode` | `cjelly`, `image` | paragraph layout implemented; inline objects/flow and ruby remain out (§10) |
+| Layout | moved to `layout-inline` (§10) | - | - | - |
 | Discovery | directories, matching, platform APIs | the reader, the OS | `cjelly` | scanning, matching and fallback provider; native Windows/macOS enumeration remains TODO (§11) |
 | Writing | writing and subsetting | the reader | PDF, tools | implemented; PDF-specific helpers are not (§12–13) |
 
-`image` wants the reader, rasterisation and layout ("draw this wrapped
-label") and never pays for discovery; a PDF reader wants the reader, shaping
-and writing; `cjelly` wants all of it. Keeping layout in its own headers
-leaves "should layout be its own library" an open option that costs nothing
-to keep open.
+`image` wants the reader and rasterisation and never pays for discovery; a PDF
+reader wants the reader, shaping and writing; `cjelly` wants all of it.
+Keeping layout in its own headers, behind its own tier, is what let "should
+layout be its own library" be answered by moving it (§10) rather than
+rewriting it; tier 3 was layout's and is now empty.
 
 ### 4.1 The modules
 
@@ -179,7 +179,6 @@ to keep open.
 | `raster.h` | the scan converter; `GFNT_Coverage`; the `GIMG_Raster` bridge. The scan converter and `GFNT_Coverage` are implemented; the bridge waits on `image` |
 | `charstring.h` | the Type 1 and Type 2 interpreters, container-independent (§7.4). Implemented; of the four containers that feed them, `CFF ` inside an sfnt is read |
 | `shape.h` | `GFNT_ShapedRun`, features, `gfnt_face_shape()` and script shapers; see §9 for unsupported tables and known differential gaps |
-| `layout.h` | `GFNT_Paragraph`, `GFNT_Line`, boxes, hit testing, fallback providers; paragraph layout with inline objects, per-line flow constraints, columns, ruby and emphasis annotation tracks and decoration geometry (§10); list markers, the box model and painting are the caller's |
 | `discover.h` | `GFNT_FontSet`, directory scanning, serialization, matching and fallback; native Windows/macOS enumeration remains TODO (§11) |
 | `write.h` | sfnt/WOFF/bitmap/standalone writers and subsetting; PDF-specific helpers are not implemented (§12–13) |
 | `font.h` | umbrella for what is implemented |
@@ -1491,7 +1490,7 @@ concern and belong with font discovery when it wants them.
 The library runs a TrueType font's own instructions to fit outlines to the pixel
 grid. Hinting is **on by default**: the zero value of `GFNT_RasterOptions::hint_mode`
 is `GFNT_HINT_MODE_FONT`, the font's own request (the library's rule for a policy,
-§10.3), so `gfnt_face_render_glyph()` returns the rendering the font was designed
+decision 14 in §17), so `gfnt_face_render_glyph()` returns the rendering the font was designed
 to give. `GFNT_HINT_MODE_NONE` asks for the outline as drawn;
 `GFNT_HINT_MODE_FONT_STRICT` is `FONT` where a program that fails fails the call;
 `GFNT_HINT_MODE_AUTO` fits any outline face from its shapes (§8.5.2), the face's `gasp`
@@ -2037,7 +2036,7 @@ cursive attachment, mark-to-base, mark-to-ligature, mark-to-mark, contextual,
 chaining, extension), coverage formats 1-2, class definitions 1-2, the
 script/language-system/feature/lookup hierarchy, `FeatureVariations` for
 variable fonts, and `BASE` for baseline alignment across scripts. `JSTF` is
-parsed and exposed for the justifier (§10.6) and otherwise unused.
+parsed and exposed for a justifier and otherwise unused (layout-inline's does not read it yet).
 
 The applier walks a `GFNT_Buffer` of glyph infos - glyph id, cluster, mask,
 the shaper's per-glyph scratch - applying the selected lookups in the order the
@@ -2078,7 +2077,7 @@ shaper that silently produces wrong output.
 The output of shaping one run: parallel arrays of glyph id, `x_advance`,
 `y_advance`, `x_offset`, `y_offset` in 26.6 at the requested scale, **the
 cluster of every glyph** (the byte offset in the source text of the cluster
-it belongs to), the face that answered each glyph (§10.5), flags (unsafe to
+it belongs to), the face that answered each glyph (M8), flags (unsafe to
 break before, unsafe to concatenate, per HarfBuzz's definitions), and the
 script, direction and language the run was shaped with.
 
@@ -2133,8 +2132,8 @@ here; the caller supplies a full tag or accepts the default.
 
 `GFNT_ShapeOptions::caps` and `::position` are CSS Fonts 4's `font-variant-caps`
 (6.5) and `font-variant-position` (6.4), and the shaper, not its caller, decides
-what stands in for a feature the face lacks, so that every caller (the paragraph
-layout here, a vector library that sets its own text) falls back the same way.
+what stands in for a feature the face lacks, so that every caller (`layout-inline`'s
+paragraph layout, a vector library that sets its own text) falls back the same way.
 For each kind of letter a value turns into small capitals, the face's feature is
 used when the feature list of the run's script has it; petite capitals fall back
 to small ones and unicase to small capitals of the uppercase letters, as 6.5
@@ -2246,658 +2245,19 @@ a later HarfBuzz may change any of them. Each has a test that names the case.
 
 ## 10. Layout
 
-Text layout is in this library: the paragraph, and the mechanisms that let a
-line be shared with something that is not text. A constraint-based layout
-system needs **min-content and max-content** widths from every piece of text,
-both of which require break analysis over shaped runs, so either this library
-exposes them or the GUI toolkit grows a second shaper. And the cluster map does
-not survive a line boundary someone else drew; that is why inline objects,
-per-line constraints and ruby are here as well (decided 2026-10-13, §17). The
-rule is that this library owns what can be computed from text, styles, faces and
-geometry the caller passes in, so that a program with no GUI can use it; what
-needs a widget tree, a window, markup or the CSS cascade is the caller's.
+Paragraph layout - itemisation, bidirectional reordering, line breaking, placement, justification, hit testing,
+inline objects, flow around shapes, columns, ruby and emphasis tracks, decoration geometry - was built in this
+library and moved on 2026-12-01 to a library of its own,
+[layout-inline](https://github.com/Ghoti-io/layout-inline), so that a box layout engine and a vector graphics
+library share one implementation without depending on a font library for line breaking. Its design document is
+where it is described now; its names changed with it (`gfnt_paragraph_*` became `glayinline_paragraph_*`).
 
-### 10.1 What is here and what is `cjelly`'s
+Everything it reads stays here: faces and their metrics, with the line-metrics policy whose zero value is the
+font's own request (`GFNT_LineMetrics`, `metrics.h`; decision 14 in §17); shaping, which records the face that
+answered every glyph (§9); outlines and ligature carets, for ink and hit testing; and the fallback provider,
+`GFNT_FontProvider` (`shape.h`), which a caller supplies and which `provider.h` answers from a scanned set (§11).
 
-| # | Thing | Where |
-| --- | --- | --- |
-| 1 | Shaping | `font` shaping - implemented, including the script shapers (§9.6) |
-| 2 | Run measurement: advance sum, ink extents | `font` shaping and layout |
-| 3 | Itemisation: by script, direction, style span, and by which face has the glyph | `font` layout, implemented with a caller-supplied fallback provider (§10.8) |
-| 4 | Break opportunities: UAX #14 lines, UAX #29 graphemes and words | `unicode`, applied here |
-| 5 | Paragraph layout: wrap, stack, justify, align, truncate, tabs | `font` layout; see §10.8 |
-| 6 | Inline layout: inline objects, per-line constraints (flow around boxes), ruby and emphasis tracks | `font` returns text and geometry; application-specific painting remains with the caller. Resolved text-decoration geometry is available through the paragraph decoration API. |
-| 6a | List markers, and what an inline object contains and how it is painted | `cjelly` |
-| 7 | Box model: margins, padding, where a float sits, flex, grid, constraints | `cjelly` (its Task 3.1); a float's band reaches `font` as a per-line constraint |
-
-### 10.2 The promises
-
-- **Two boxes, always.** The *typographic* box (line count × line height,
-  width from advances) answers "how much room do I reserve"; the *ink* box
-  (the union of positioned glyph bounds) answers "which pixels get touched".
-  They differ for nearly every string. Both are returned, both are named.
-- **Measurement without rasterisation.** Layout never touches the scan
-  converter. Ink bounds come from outline bounds and strike metrics.
-- **Measure and paint are one code path** (M5): the positions layout hands
-  the painter are the positions it measured with, in 26.6, and any rounding
-  is a `GFNT_AdvanceRounding` policy applied in layout so the painter sees
-  rounded positions.
-- **Shape once, break many.** A `GFNT_ShapedRun` outlives the line breaker; a
-  paragraph re-broken at a new width re-uses its runs and re-shapes only
-  where a break fell inside a cluster that the `unsafe_to_break` flag says
-  cannot be split - the HarfBuzz protocol, which is what makes window resizing
-  smooth.
-
-### 10.3 Line metrics
-
-`GFNT_LineMetrics`:
-
-```c
-typedef enum {
-  GFNT_LINE_METRICS_DEFAULT = 0, /* OS/2 typo metrics if fsSelection bit 7,
-                                    else hhea; the font's own request      */
-  GFNT_LINE_METRICS_HHEA,
-  GFNT_LINE_METRICS_TYPO,        /* OS/2 sTypoAscender/Descender/LineGap    */
-  GFNT_LINE_METRICS_WIN          /* OS/2 usWinAscent/usWinDescent, gap 0    */
-} GFNT_LineMetrics;
-```
-
-M4. The zero value is the one the font asked for, which is the only default
-that is not "whichever platform was written first". A paragraph with runs from
-several faces takes the maximum ascent and descent across them per line,
-which is CSS's rule and the one users expect.
-
-### 10.4 The paragraph
-
-`GFNT_Paragraph` is built from UTF-8 text plus a list of style spans (face,
-size, variation, features, language, letter-spacing) and paragraph properties
-(base direction or `AUTO`, alignment, justification, tab stops, line-break
-tailoring per `unicode`'s `GUNI_LineBreakTailoring`, the `GUNI_BreakProvider`
-for `SA` scripts, a hyphenation provider). It is itemised and shaped once.
-`gfnt_paragraph_layout(width)` produces `GFNT_Line`s - each a list of
-positioned run slices with its own metrics, both boxes, and its logical range.
-`gfnt_paragraph_min_content()` and `_max_content()` answer the constraint
-system without producing lines.
-
-Justification widens spaces and ideograph gaps, or lengthens Arabic words by
-kashida (§10.8), with `JSTF` as a later option; alignment is
-start/end/left/right/center with bidi-aware start/end; truncation is an
-ellipsis string shaped in the paragraph's own style; tabs are stops or a default
-interval.
-
-**The surface at a glance.** Where each capability is described, and what holds it.
-Every option is zero-valid, and a zeroed value is the behaviour the library had before
-the option was added (`make check-layout-unit-snapshot` compares the unit layouts
-field by field with their recorded baseline).
-
-| Capability | API (`layout.h`) | Held to |
-| --- | --- | --- |
-| Lines, bidi, fallback, ink box, hit testing | `gfnt_paragraph_create()`, `_layout()`, `_min_content()`, `_max_content()`, `gfnt_layout_hit_test()`, `_caret()`, `_range_rects()` | ICU, HarfBuzz, fontTools (`check-oracle-layout`) |
-| Vertical writing modes | `writing_mode`, `text_orientation` | Chromium, Pango (`check-oracle-css`, `-pango`, `-orientation`) |
-| Line height, baseline shift, strut | `GFNT_TextStyle.line_height`, `vertical_align`, `GFNT_ParagraphOptions.strut` | Chromium (`check-layout-l1`) |
-| Inline objects | a one-character U+FFFC span with `GFNT_InlineObject` | Chromium, Pango, Firefox (`check-layout-l2`) |
-| Flow around boxes | `gfnt_paragraph_layout_flow()`, `GFNT_LineConstraint`, `GFNT_Exclusions` | Chromium (`check-layout-l3`, `check-oracle-flow`) |
-| Columns | `gfnt_paragraph_layout_columns()` | Chromium (`check-layout-l3b`) |
-| Ruby and emphasis marks | `GFNT_ParagraphOptions.annotations`, `GFNT_Annotation` | Chromium, Firefox (`check-layout-l4`) |
-| Decoration geometry | `gfnt_paragraph_decoration_layout()` | Chromium (`check-oracle-css`) |
-| Text properties | `white_space`, `word_break`, `overflow_wrap`, `line_break`, `text_align_last`, `text_wrap_style`, `text_autospace`, `text_spacing_trim`, `GFNT_TextStyle.word_spacing`, `text_transform` | Chromium and Firefox (`check-oracle-css`) |
-| Justification, kashida | `justify`, `space_share`, `justify_last` | Chromium; the Chromium patch's screenshots (`check-oracle-kashida`) |
-| Japanese phrase breaking | `GFNT_WORD_BREAK_AUTO_PHRASE`, `content_language` | Chromium, with a first-party model (`check-phrase-model`) |
-
-### 10.5 Itemisation and fallback
-
-A paragraph is split by style span, then by script (`unicode`'s script runs,
-with `Common` and `Inherited` merged into their neighbours), then by bidi level
-(`unicode`'s UAX #9), then by **face**: for each glyph the span's face cannot
-map, the `GFNT_FontProvider` (`shape.h`) is asked for one that can, given the
-codepoint, script, language and the span's first face (whose style a fallback
-matches), and the run is split at face boundaries. The
-provider is a vtable the caller supplies; discovery, when it exists, ships one over a `GFNT_FontSet`
-(§11), and a caller with its own policy supplies its own. **Every glyph records
-its face**, and a run whose face is not the span's is flagged - M8 - so that
-"why did that glyph look wrong" has an answer.
-
-### 10.6 Hit testing
-
-Both directions, which is what the cluster map is for: a logical byte range to
-a **list** of rectangles (several, once bidi puts one logical range in two
-visual places); and a point to a byte offset plus a caret affinity (which side
-of a direction boundary the caret belongs on). Caret positions inside a
-ligature use `GDEF`'s ligature caret list when the font has one and even
-division when it does not.
-
-### 10.8 What is built
-
-`layout.h`, tier 3 over the shaper. `gfnt_paragraph_create()` decodes the UTF-8
-(an ill-formed sequence is one U+FFFD), runs UAX #9 over it once, and cuts it
-into items at span edges, script edges (`guni_script_items`) and level
-changes; each item is shaped with its span's face list by
-`gfnt_faces_shape()`. The result is kept as *units* - the glyphs of one cluster
-with the code points they stand for, in logical order, already scaled to 26.6 -
-so `gfnt_paragraph_layout(width)` is a pass over units and never calls the
-shaper again. It breaks greedily at the UAX #14 opportunities (`unicode`'s
-`guni_break_all_codepoints`) and at newline characters; a stretch with no
-opportunity overflows. Trailing spaces hang: they are placed, and not counted in
-the line's width. Each line's units are cut into slices of one face and one
-level, ordered by rule L2, and placed; the trailing spaces take the paragraph's
-level (rule L1). Alignment is start/end/left/right/centre; a line wider than its
-box overflows toward the end side. A line's ascent and descent are the greatest
-of its faces' (per-span metrics policy), its height adds the greatest line gap,
-split half above and half below the glyphs. Every placed glyph carries its byte
-offset in the text, the pen position and the draw position. Each run records
-which face of the span's list shaped it, and flags a fallback face (M8).
-
-**Line-height and baseline alignment (L1).** `GFNT_TextStyle.line_height` is
-zero-default `normal` (the legacy metrics path), a nonnegative 16.16 multiple
-of the style's font size, or a nonnegative 26.6 pixel length. Explicit
-values form a per-run inline box centered around its baseline; half-leading is
-split above and below, including negative half-leading when the requested
-height is below the face metrics. The half is rounded toward zero to whole
-pixels to match Chromium; any remaining leading stays below the box. `vertical_align` selects baseline, sub, super,
-signed length, signed percentage of that style's computed line-height,
-text-top, text-bottom, middle, top or bottom. Positive lengths and percentages
-raise horizontal text. The line box is the union of shifted inline boxes;
-top/bottom runs align to the final line-box edges. `GFNT_ParagraphOptions.strut`
-is off by default. When enabled, the first span's style (the root style)
-contributes its inline box to every line, including empty lines. In vertical
-writing the same shifts affect the cross axis and line thickness. This API takes
-resolved values and does not parse CSS or perform cascade. Sub/super and
-font-relative alignment follow Chromium measurements for the bundled oracle
-font; other fonts may differ because those offsets are not fully specified by
-CSS 2.1.
-
-`gfnt_paragraph_min_content()` is the widest unbreakable stretch and
-`_max_content()` the widest line when only newlines break; no line of any layout
-is wider than the larger of the width and the min-content, or than the max. Hit
-testing is built from the *boxes* of a line, one per grapheme in visual order:
-`gfnt_layout_hit_test()` gives the nearer edge of the character under a point as
-a byte offset with an affinity, `gfnt_layout_caret()` returns the point for an
-offset and affinity (a soft break and a direction boundary each have two places
-for one offset), and `gfnt_layout_range_rects()` gives the selection rectangles,
-merging those that touch, so right-to-left text inside left-to-right gives
-several. A cluster of several graphemes (a ligature) is divided at the font's
-`GDEF` carets when it lists one fewer than the graphemes, and evenly otherwise.
-A newline is not a box, so nothing lands after one.
-
-**Inline objects (L2).** A span may carry `GFNT_TextStyle.inline_object` only
-when it covers exactly one U+FFFC. The descriptor is caller-owned for the life
-of the paragraph and supplies an along-line advance, ascent, descent, alignment,
-optional break opportunities, and a caller identity. Layout treats the marker
-as one unbreakable unit and emits one `GFNT_GLYPH_NONE` placed glyph in a run
-with a NULL face; `GFNT_LineRun.object` returns the identity. The object's
-pixels are caller-painted and do not contribute to `GFNT_Layout.ink`. Its
-advance participates in wrapping, content sizing and selection geometry. A
-marker without a descriptor keeps the ordinary character path. Negative
-dimensions, an invalid alignment, or a descriptor on any other span range is
-rejected when the paragraph is created. Descriptor storage and identity remain
-owned by the caller and must outlive the paragraph and layouts.
-
-**Per-line flow constraints (L3).** `gfnt_paragraph_layout_flow()` asks a caller
-for one along-line band at each line's block position. It first asks with a
-zero height, breaks and measures the line, then asks again with that height;
-when the band changes it rebreaks until the band is stable or the bounded
-callback budget returns `GFNT_ERR_LIMIT`. A later `next_top` lets a caller move
-an unbreakable stretch below an exclusion; with no later band the stretch
-overflows to guarantee progress. Each line retains its own start and width for
-alignment, justification, boxes and hit testing. A whole-width callback keeps
-the legacy geometry. `text_indent` and `hanging_indent` adjust the first line or
-the later lines, and `tabs_from_container` chooses the tab-stop origin. Negative
-band starts are allowed, widths are nonnegative, and the band end must fit the
-26.6 coordinate range. The callback owns its geometry and remains independent
-of any GUI or markup system.
-
-`GFNT_Exclusions` supplies a ready callback context for one-sided rectangular,
-circular and polygonal exclusions. Its caller-owned array describes paragraph
-coordinates, nonnegative margins and whether text stays to the left or right;
-polygon points and the array must remain alive during layout. The band is the
-intersection across the complete line height, and `next_top` moves an
-unbreakable line past the active exclusions. Polygon margins conservatively
-expand the clipped horizontal extent. The arithmetic is exact integer arithmetic,
-the same on every target and with nothing from libm (the shape family's AD-22): a
-circle's edge at a line is the ceiling of an integer square root (computed with
-no division and no float), and a polygon edge's crossing of a scan line is the
-floor and the ceiling of a rational whose numerator is under 2^64, taken by an
-unsigned division. Until the change that made it so, the code used `long double`
-(a 64-bit mantissa on x87, 113 bits on aarch64 Linux, 53 on MSVC) and `sqrtl`,
-`floorl` and `ceill`; every answer on x86-64 was unchanged by the move (the 59
-boundary cases of `tests/exclusion_cases.h` and 400,000 random ones were
-compared), and a boundary that a `long double` of 53 bits could round the other
-way is now exact.
-
-When several active exclusions narrow a band, `next_top` is the nearest block
-edge at which the returned band can change; layout asks again there and can
-continue clearing until the line fits.
-
-`gfnt_paragraph_layout_columns()` lays out one multicol row. It uses complete
-line boxes as break points, applies the CSS initial `orphans` and `widows`
-values of two, and defaults to balanced filling (`column-fill: balance`);
-`GFNT_COLUMN_FILL_AUTO` fills the supplied columns in order. A line taller
-than an empty column overflows by default to guarantee progress, as CSS
-Fragmentation requires when no lower break point can make progress. Callers
-may select `GFNT_COLUMN_OVERFLOW_ERROR` to reject an over-tall line only when
-that line would be placed. If a break cannot satisfy both configured orphan
-and widow counts, the layout preserves the orphan count and lets the widow
-count yield, matching Chromium's 3/1 split for four lines with `orphans: 3` and
-`widows: 2`. The result identifies each column's line range and
-the byte offset where any remaining text can resume. A `max_lines` paragraph
-is accepted unless layout actually truncates it; a truncated paragraph cannot
-provide an unambiguous continuation offset.
-In vertical writing, fragment columns progress down the inline axis. Each
-fragment restarts its block-axis line positions at the right edge for
-`vertical-rl` or at the left edge for `vertical-lr`. Horizontal RTL changes
-the direction in which columns advance across x; vertical writing keeps column
-advancement down y and uses the writing mode to place each fragment's lines.
-The L3b Chromium oracle checks forced line positions in both vertical modes,
-including the block-axis reset at each fragment boundary. Its balance cases
-include unequal 10px and 30px lines and a discriminating 40/10/10/10px case.
-The latter requires a 1/3 partition (40px and 30px column extents), distinguishing
-minimax balancing from a 2/2 split by line count.
-
-Justification (`GFNT_ALIGN_JUSTIFY`) widens the spaces of a line, sharing the
-slack out in whole 1/64 pixels; a line that ends a paragraph or a newline, a
-truncated one, one with no space but a hanging one, and every line of an
-unbounded layout are start-aligned instead. Truncation is `max_lines` plus an
-`ellipsis` string (at most 8 characters, copied): when text is left over past the
-last line, or that line overflows a bounded width, units are dropped from its
-end until the mark, shaped in the style of the text it follows with that span's
-first face, fits; with no string the lines are only counted. The mark is a
-`GFNT_LineRun` with `ellipsis` set, stands for no bytes and is not a box for hit
-testing.
-
-**Annotation tracks (L4, implemented subset).** `GFNT_ParagraphOptions.annotations` accepts
-UTF-8 byte ranges for ruby text and emphasis marks. Ruby text is shaped once in
-its own style, can keep its base range indivisible with `group_break`, and is
-placed against the rendered line. Over/under tracks contribute to line metrics and
-emit `GFNT_LineAnnotation` runs and boxes in the paragraph coordinate frame.
-Nested descriptors are copied and emitted recursively, including on breakable
-ruby. When a breakable ruby range crosses lines, annotation text is split at
-UTF-8 codepoint boundaries in proportion to each line fragment's base codepoint
-count; a fragment assigned zero reading codepoints has no ruby track. Nested
-ranges are clipped to the fragment and a nested ruby whose reading text maps to
-no codepoints on that fragment is also omitted. A point hit on a
-top-level track maps to an edge of its base range; range rectangles cover selected
-base text and exclude annotation text, matching DOM Range selection geometry.
-Preset emphasis marks
-are emitted per eligible cluster, with defaults selected from each cluster's
-script and writing mode. A cluster is eligible as CSS Text Decoration 4's
-`text-emphasis-style` says (`gfnt_emphasis_marks_unit`, public so that a caller
-that draws its own marks decides the same way): not a separator on its own,
-not punctuation that does not NFKD-normalize to one of the symbols the section
-lists, not a control, format or unassigned character.
-`merge=true` concatenates consecutive adjacent ruby siblings when both records
-request merging, have no children, and have identical style, position, alignment,
-overhang, and group-breaking descriptors. Inter-character positioning is supported only for
-vertical writing, on the right side of the base. AUTO overhang placement uses
-only adjacent plain units that remain on the rendered line. It is clamped to
-the line box when the track fits; an over-wide track stays attached to its
-visual neighbor and may overflow the line box, matching Chromium. When a plain
-following unit fits on that same line, its presence allows the corresponding
-reserved ruby advance to be reclaimed during breaking; otherwise the full
-annotation advance remains reserved. Tabs include ruby reservation in their
-position-dependent stop advance.
-In vertical writing, `over` ruby is on the right and `under` ruby is on the left
-in both `vertical-rl` and `vertical-lr`, following CSS Ruby. A base can carry
-several tracks on either side; tracks on each side stack outward in descriptor
-order.
-
-Letter-spacing (`GFNT_TextStyle.letter_spacing`) is added to the advance of the
-last glyph of every cluster, in reading order, before any line is broken, so it
-counts in the widths; ligatures are not switched off, as CSS does.
-Word-spacing (`GFNT_TextStyle.word_spacing`) adds a signed amount after each
-U+0020 space before line breaking; it affects wrapping and content-size
-measurements. Chromium's oracle shows U+3000 ideographic spaces are not affected.
-The CSS oracle covers positive and negative values, wrapping and vertical writing.
-A tab advances to the next multiple of `tab_width`
-from the start of its line (0 means
-eight spaces of the first span's first face); stops restart on each line, a tab
-is a break opportunity, and `min_content` measures from the start of the
-unbreakable stretch, which is an approximation. A `GFNT_FontProvider` is asked
-once per character of an item that none of the span's faces maps (spaces and
-controls excepted) and a face it returns is appended to that item's list, so the
-run is flagged as a fallback and the item is split at face boundaries by the
-fallback shaping already there. The **ink box** (`GFNT_Line.ink`,
-`GFNT_Layout.ink`) is the union of the main-text and annotation glyphs' exact outline bounds
-(`gfnt_outline_bounds`) at their placed positions, read once per glyph when the
-paragraph is made and never by rasterising; a glyph with no outline (a space, a
-bitmap strike) has none.
-
-**Hyphenation.** `GFNT_ParagraphOptions::hyphens` is CSS's `hyphens`: by default (`MANUAL`) a soft
-hyphen (U+00AD) is a place a line may break and a line that does break there ends in a hyphen; `NONE`
-makes it no place at all; `AUTO` adds the points a caller's `GFNT_Hyphenator` names in each word of
-two or more letters (a stretch of letters and marks inside one span, with that span's language),
-asked once when the paragraph is made. The hyphen is U+2010 if the span's first face maps it and
-U+002D if not, set in that face and level; it is a run of its own (`GFNT_LineRun::hyphen`) that
-stands for no text, as the ellipsis does, and it counts in the line's width: of the places a line
-could end, the last whose text and hyphen fit is taken, and when none does the first (the
-overflow is the least). `min_content` ends a stretch at a point with its hyphen on it. A last line
-cut by `max_lines` shows the ellipsis and no hyphen. The library carries no hyphenation data
-(§10.7); the tests use a callback that names offsets.
-
-**Vertical text** (`GFNT_ParagraphOptions::writing_mode` and `text_orientation`, CSS Writing
-Modes). The coordinates stay
-physical: lines are columns that stack from the right (`VERTICAL_RL`, `SIDEWAYS_RL`) or the left
-(`VERTICAL_LR`), the room given to `gfnt_paragraph_layout()` is a height, and a line reports its
-`box`, where its text begins (`offset`) and how long it is (`extent`). Each run says how its
-glyphs sit (`GFNT_Orientation`): upright runs are shaped top to bottom, on the font's vertical
-advances and vertical forms (`vert`), and a glyph is centred on the column's axis by the shaper's
-own vertical origin; turned runs are shaped as a row, take horizontal advances, and have their
-glyphs drawn turned a quarter clockwise about the placed origin, the alphabetic baseline lying
-half of (ascent - descent) before the axis so the em box is centred on it. `MIXED` orients each
-character by UAX #50 (`Tr` upright only when the face has a vertical form for it; `MIXED_PANGO` instead
-turns every `Tr` character and the few others Pango sets differently, 0 disagreements with Pango 1.56 over the
-54,174 non-mark BMP characters alone and between ideographs, `make check-oracle-orientation`) and lets marks,
-joiners and variation selectors follow their base; a run is a stretch of one script, one bidi level
-and one orientation. A column is as thick as its thickest box, every box being centred on the same
-axis. `SIDEWAYS_LR` (text reads upward, columns stack from the left, glyphs turned the other way)
-is `SIDEWAYS_RL` turned half a turn about the paragraph box, and hit testing turns the point back.
-Breaking, hanging, tabs, truncation and the bidirectional algorithm are the horizontal rules along
-the other axis. Soft hyphens follow Chromium (measured, `make check-oracle-css`): the hyphen a line
-ends in is upright on its vertical advance in a `vertical-rl` or `vertical-lr` column with orientation
-mixed or upright, and turned otherwise; and after an ideograph a soft hyphen is invisible and no place
-to break (`GFNT_HYPHENS_MANUAL_PANGO`: a place to break, as Pango has it, and the hyphen turned with
-the text). A caret is a horizontal bar, and a range's rectangles are
-as thick as the text they cover (its ascent and descent, as a DOM Range's are), not the column. `make check-oracle-css` holds the layout to Chromium (the `chrome` image,
-CSS Writing Modes): the rectangle of every character in 218 cases (5,957 characters), and the ink
-of 124 glyphs in 14 cases read from screenshots, agree to 0.05 and 1.6 pixels; a wrong orientation
-or direction fails both.
-
-**Held to Pango too** (`make check-oracle-pango`, the pinned `pango` image): with
-`GFNT_ORIENT_MIXED_PANGO` and `GFNT_HYPHENS_MANUAL_PANGO` the line each character lies on and where
-along it, in rows and in columns, for wrapping, mixed orientation, digits, punctuation, soft hyphens
-(Latin and ideographic) and newlines: 127 characters in 13 cases, 0 differences; Chromium's rules
-against Pango's differ in 2 of them.
-
-**Justification** (`GFNT_ParagraphOptions::justify`, CSS `text-justify`): `AUTO` (the default) widens
-the spaces of a line and the gaps next to ideographs, `INTER_WORD` the spaces only, `INTER_CHARACTER`
-every gap, `NONE` nothing. `AUTO` is Chromium's rule, measured on a font made for the purpose: a space
-is one opportunity, whatever stands beside it; the gap after an ideograph, kana, bopomofo, CJK
-symbol or punctuation, or full- or half-width form is one, and so is the gap before one that follows
-something other than a space; there is none after the last character of the line; the slack is shared
-equally. Hangul, the em dash and the ellipsis are not ideographs here (as in Chromium), and the
-katakana phonetic extensions and Yi are not either. The space a gap adds goes *before* the glyph
-of the character it is attributed to when that is the character after the gap, so the placed glyph
-and the character's rectangle both include it (`PlacedGlyph::advance` is then the gap, the advance
-and the gap after). The same rule holds along a column. In a right-to-left paragraph holding
-left-to-right runs of mixed Latin, spaces and ideographs Chromium fills some lines short and counts
-one more opportunity on others, so it is no reference there; this library fills the line.
-
-**Kashida** (`GFNT_JUSTIFY_KASHIDA`) lengthens the stroke inside Arabic-script words instead of
-widening the gaps between them. No released engine does it (Chromium 154 has no
-`text-justify: kashida`; Pango 1.56 widens only the spaces), so the model is the unmerged Chromium
-patch (CL 7957320) as its published page describes it, and the IE6 connection-priority scheme that
-patch follows. One place per word, chosen from Unicode's joining data (`kashida.c`): an author's
-own tatweel; after a seen or sad; before a final letter, by class (heh and dal, then alef, tah,
-lam, kaf and gaf, then waw, ain, qaf and feh, then any other); before a medial beh followed by a
-reh or yeh; and last, before any medial letter. "Final" is last in a joined group, not in the
-word. Ties go to the place nearest the word's end; a lam-alef and the lam-lam-heh of Allah are
-never cut.
-
-The word is reshaped, locally, as the patch does. A place is a candidate if shaping the units
-of the word around it (the whole word, or eight units either side) with a tatweel in it and
-without gives, without, the paragraph's own glyphs and, with, a tatweel the face has and some
-growth. When a line is justified each place on it is shaped with as many tatweels as fit
-(Amiri draws a run of up to seven as one longer glyph and longer ones as a flat glyph of its
-own, so one probed glyph repeated would be wrong, and the letters beside the stroke take the
-forms the font gives them there: a jeem before an alef is not the jeem before a tatweel), and
-those glyphs replace the paragraph's for the units they cover. A face with no tatweel, a place
-inside a ligature the font makes of two letters, and a place whose units the probe cannot
-reproduce fall to the next best place; a word with none is left to its spaces. A line's slack is
-divided by `space_share`: that part to the spaces, the rest equally to the words that have a
-place, each stroke as many whole tatweels as fit (at most 128, never shortened: a flat stroke
-would hide the overlap, Amiri's does not) with what a word cannot use carried to the next, and
-whatever the strokes cannot take left to the spaces; if the line has none it falls short by less
-than a tatweel, as the patch's own screenshots do. A stroke's glyphs carry the cluster of the
-letter before them, so hit testing and carets land on it. Not done: vertical text (set as
-inter-word), a face the shaper proves cannot take a tatweel (Nastaliq; the probe skips what it
-can see), line breaks chosen with the stretch in mind, and the font's own `JSTF` preferences,
-which the patch does not read either. `make check-oracle-kashida` holds all this to the
-screenshots of the patch's published page (23 words and phrases in Amiri, and the three
-`text-kashida-space` settings), which agree to within one tatweel at every stroke.
-
-Nested ruby survives fragmentation with its containing ruby text. Ruby text is
-currently divided among line fragments by code-point proportions; CSS Ruby
-recommends proportional balancing but permits user-agent choice. The Chromium
-oracle compares nested track cross-axis placement and size; for the outer nested
-track it also compares inline center. The nested child inline geometry is not
-compared: Chromium lays it out inside an outer `rt` box expanded to the base width,
-while this API reports paragraph-frame coordinates for the shaped child track.
-For wrapped ruby it compares base-fragment inline start and advance, and reading
-fragment inline center plus cross-axis placement and size. Reading-fragment width
-is not compared because Chromium distributes the reading over the allocated base
-track while this API reports its shaped glyph advance. These comparisons use a
-1.5px tolerance. For AUTO overhang, the oracle compares the annotation box to
-1.5px and checks that both the library and Chromium pull the following text
-toward the ruby; CSS leaves the amount of overhang to the user agent, so the
-amount is not compared. A constrained-width case also compares the line-break
-decision: AUTO reclaims reserved ruby advance so the first following ideograph
-stays on the base line, while `none` wraps it. Chromium checks count and inline
-placement for fixtures using filled circle, shape-omitted default, dot, open
-circle, double circle, triangle, open sesame and literal-string emphasis marks
-in horizontal, vertical-rl and vertical-lr writing; that geometry comparison
-does not infer the emitted mark shape from ink. The unit test checks the API's
-default glyph choice for Latin and vertical CJK text. The filled-circle control compares both
-axes within 8px horizontally and 12px vertically; the style matrix compares
-inline placement because browser ink bounds and font-glyph boxes have different
-cross-axis metrics. Firefox checks the same emphasis-style matrix and reports a
-style as unsupported when its CSS support probe fails. Double-sided ruby and
-vertical annotation sides are checked in Chromium and Firefox; Chromium supplies
-comparable track geometry, while the Firefox screenshot oracle checks that the
-tracks remain separate on the correct sides. Both pinned browser oracles report `ruby-merge` and
-`ruby-position:inter-character` unsupported, so those behaviors are covered by
-library unit tests rather than browser comparison.
-
-**CSS oracle gaps are explicit.** The pinned oracle set is Chromium 154 and
-Firefox 153.4; it does not include Safari/WebKit. The browser oracles cannot
-currently verify `ruby-merge` or `ruby-position: inter-character`, because both
-pinned engines report those values unsupported. Safari supports the latter, but
-we have no pinned Safari runner, so this implementation's inter-character
-geometry is unit-tested only. No browser comparison currently covers CSS ruby
-annotation selection geometry inside nested `rt` boxes, the browser-dependent
-width of wrapped ruby readings, or the exact amount of `ruby-overhang: auto`;
-those are either compared only through the narrower measurements above or
-explicitly excluded. These limits identify missing oracle evidence.
-
-`text-align-last` now has an explicit paragraph option and six Chromium 154
-cases for start, end, left, right, center and justify; all six agree in the
-218-case CSS matrix. Chromium also checks `line-break: anywhere` breaking
-before closing punctuation and its precedence over `word-break: keep-all`, and compares
-`line-break: strict` and `loose` for small-kana wrapping. `overflow-wrap:
-anywhere` and `break-word` now have
-emergency grapheme-boundary wrapping at shaped-unit boundaries. Chromium
-checks their line geometry and intrinsic min-content width; only `anywhere`
-reduces that width. The cases cover Latin text whose emergency boundaries
-coincide with shaped-unit boundaries. Breaks inside an indivisible shaping
-cluster or ligature are not currently compared and remain a known gap.
-`word-break: break-all`, `break-word`, and `keep-all` are also covered: Chromium checks
-break-all geometry and min-content width, Korean and CJK keep-all line boundaries,
-and CJK `break-word` geometry and intrinsic width. The legacy `word-break: break-word` value is implemented as
-`normal` plus `overflow-wrap: anywhere`, including min-content sizing; Chromium
-checks its geometry and intrinsic width even with `overflow-wrap: break-word`
-specified. Japanese `auto-phrase` uses a first-party, oracle-trained boundary
-model. Its authored corpus and the observed Chromium break choices are in
-`tools/layout/phrase_corpus_ja.json` and
-`tools/layout/phrase_observations_ja.json`; the generated weights are in
-`src/layout/phrase_model_ja.h`. The feature extractor uses local character
-context, line-start context, available line width, and broad Unicode character
-classes. The training corpus contains no copied phrase lists, source, or model
-weights. Regenerate observations with
-`python3 tools/oracle/oracle_run.py chrome -- python3 tools/layout/collect_phrase_oracle.py`,
-then regenerate the checked-in weights with
-`python3 tools/layout/train_phrase_model.py`. `make check-phrase-model` checks
-that the generated header is reproducible.
-
-The model matches all 22 existing Japanese CSS geometry cases in pinned
-Chromium 154. On a separate authored set of 20 sentences at 10 widths, exact
-line-break layouts match in 107 of 200 comparisons. The model therefore has
-measured coverage; across all held-out break endpoints its precision is 0.892,
-recall is 0.908, and F1 is 0.900. It is not claimed to match arbitrary
-Japanese text.
-These held-out results remain a known quality gap; expand the corpus and
-improve generalization before treating Japanese `auto-phrase` as complete.
-The content language is an explicit
-`GFNT_ContentLanguage` on each text style; when it is unspecified, normal
-breaking is used. Chromium 154 compares 23 Japanese cases across narrow and
-wide widths, including punctuation, halfwidth kana, voiced kana, fullwidth
-Latin and mixed Latin/digit text. The mixed-script cases compare line membership
-only: in this fixture Chromium reports a 31.8px advance for the digit `3`, while
-the library's character range reports 30px, so comparing inline geometry would
-conflate line breaking with the separate range-advance discrepancy. The
-Japanese patterns are maintained as first-party source and introduce no
-third-party phrase model data. Other languages do not yet have phrase rules and
-therefore use normal line breaking; the pinned Firefox rejects `auto-phrase`.
-`white-space: pre` prohibits soft wraps while preserving explicit breaks and spaces.
-The added `break-spaces` value preserves each space, includes line-end spaces in line and intrinsic
-widths, and allows a break after each preserved space; Chromium compares line geometry and
-min-content width for both. `normal` and `nowrap` collapse whitespace sequences and segment breaks;
-`normal` also removes a segment break between ideographs. `pre-line` collapses spaces while
-preserving segment breaks. Chromium compares repeated spaces across a span boundary, tabs, LF/CRLF
-segment breaks, Latin and ideographic segment breaks, `nowrap` overflow, `pre-line` empty lines,
-min-content widths and vertical layout. The CRLF `pre-line` case compares which line each visible
-character occupies; it does not compare the carriage return's zero-width range rectangle. A CSS
-Text spec case for `text-align-last: justify` on a
-forced-break `pre` line is unit-tested, because Chromium 154 leaves those
-preserved-space lines start-aligned instead of justifying them. `pre-wrap`
-remains the default. Source-preserving `text-transform` implements
-`capitalize`, `uppercase`, and `lowercase` with full Unicode mappings and an
-explicit case-tailoring option. The browser differential covers those three
-values; expansion and contextual mappings are covered by unit cases because
-the oracle font lacks the required glyphs. `full-width` and `full-size-kana`
-now use Unicode compatibility mappings and the CSS Text full-size Kana mapping
-table, and can combine with the case modes. Unit cases verify representative
-Latin and Kana mappings. Firefox compares full-width, combined case/full-width,
-and full-size-kana inline positions and range sizes using the shared fixture
-font, which has the needed glyphs. Firefox's Range boxes have a 5px line-box
-offset for this fixture, so the comparison excludes that vertical coordinate;
-inline positions, advances and range-box sizes agree. Chromium does not support
-these values, so its unchanged text is not used as an oracle for them.
-`GFNT_TEXT_WRAP_BALANCE` implements CSS `text-wrap-style: balance` for
-static-width paragraphs. It preserves the greedy line count for groups of up to
-ten resulting lines, balances each forced-break group independently, and uses
-the ordinary greedy breaker for longer groups.
-The Ghoti `pretty` policy uses the same bounded optimizer;
-`avoid-short-last-line` is a separate final-line adjustment: if the last line
-uses less than one third of its available measure, the breaker moves the
-smallest trailing word sequence from the previous line that reaches the
-threshold while both lines still fit. Moves are considered only after
-whitespace break opportunities; if there is no whitespace boundary or no move
-that fits, the greedy breaks remain. That one-third threshold is Ghoti's
-deterministic user-agent policy. These two
-styles therefore have documented Ghoti behavior even though CSS leaves their
-optimization details to the user agent. The adjustment preserves the greedy
-line count and never moves text across a forced break. Static-width balancing
-and last-line adjustment include position-dependent tab stops, ruby-reserved
-advance and AUTO ruby overhang, autospace, and text-spacing trims when scoring
-candidate lines. Callback-constrained flow supports the same balance and
-pretty policies. Its callback contract requires repeat-safe output for identical
-arguments and allows hypothetical ranges and heights to be queried in any
-order. The flow planner retains the greedy line count within each forced-break
-group and commits a candidate only when it preserves the next group's block
-position. It searches groups of at most ten lines under a bounded candidate
-budget; longer groups, exhausted searches, and groups without a better valid
-candidate retain their greedy breaks. `avoid-short-last-line` also considers
-whitespace moves in callback-constrained flow and commits only when the moved
-lines fit and the following group keeps its original block position. Candidate
-callback errors or invalid bands make that candidate unavailable; errors from
-the initial committed greedy layout still fail the layout. Unit cases cover
-short text, unbounded width, each added value, line counts, forced-break groups,
-tabs, annotations, callback-provided bands, clear-position retries, and bounded
-speculative callback work for `avoid-short-last-line`.
-The Chromium oracle compares balance geometry at multiple measures and for
-different paragraph lengths, and checks CSS parse support for all values. It
-does not claim a geometry match for `pretty`, whose optimization
-is user-agent-defined. Chromium 154 accepts `pretty`; its geometry is reported
-as non-comparable. Chromium 154 rejects `avoid-short-last-line`; the oracle
-reports that fact and checks local validity without presenting it as a browser
-match. The forced-break group case is also unit-tested because Chromium 154
-does not balance a later group after a forced break in the corresponding
-probe.
-`GFNT_TEXT_WRAP_STABLE` uses the ordinary greedy breaker, which already makes
-each break without considering later lines; Chromium compares that equivalence
-in the CSS matrix.
-`text-autospace` implements the spec-default `normal` (ideograph-alpha plus
-ideograph-numeric) and `no-autospace`, with spacing at direct same-line
-boundaries and in intrinsic sizing. Chromium 154 compares normal, disabled,
-both boundary directions, numeric boundaries, and suppression by a space or
-fullwidth Latin. `ideograph-alpha` and `ideograph-numeric` are available as
-options too, but Chromium 154 rejects those keywords, so those individual
-modes currently have no browser differential. The CSS `punctuation`, `insert`,
-and `replace` keywords are not implemented; the pinned browser does not expose
-them as accepted values. `math-auto` remains unimplemented because its CSS
-behavior depends on MathML operator context not represented in this text layout
-API. `text-spacing-trim` exposes Chromium's accepted values `normal`, `space-all`,
-`space-first`, and `trim-start`. The implementation applies the CSS Text 4
-adjacent-punctuation rules, half-ideographic trimming, line-start policies,
-line-end fit behavior, and intrinsic sizing. Unit cases cover adjacent opening
-and closing marks, `space-all`, paragraph and forced-break starts, soft-wrap
-starts under `space-first`, a closing mark that is reduced only when it
-otherwise cannot fit, and Japanese fullwidth colon classification. Japanese
-fullwidth colons and semicolons use the spec's middle-dot convention; its
-fullwidth comma and full stop use the closing-punctuation convention. The
-Chromium CSS probe confirms the accepted and computed property values. Its
-`vertical-text.ttf` fixture includes same-shape `halt` and
-`vhal` alternates, but Chromium currently produces the same geometry for
-`normal`/`trim-start` as for `space-all` in the trim-sensitive cases. The probe
-checks that no-op against explicit baselines and labels those measurements
-inconclusive; it does not count them as browser matches. Firefox 153.4 rejects
-all tested `text-spacing-trim` values.
-`trim-both` and `trim-all` are not exposed by either pinned browser and are not
-implemented. Full CSS comparison remains an explicit gap until a pinned browser
-and a fixture font can expose the spacing behavior.
-
-Adding `text_spacing_trim` changes the public `GFNT_ParagraphOptions` layout.
-The package, SONAME and symbol namespace therefore move to ABI major 7; callers
-must rebuild against the matching `ghoti.io-font-0` headers and library.
-
-Resolved decoration geometry is implemented for underline, overline and
-line-through, including byte-range selection and glyph-ink gaps. The caller
-supplies the resolved offset and thickness and paints the returned rectangles;
-CSS cascade, decoration style/color, font-derived offset/thickness and text
-decoration propagation are outside this API. A pinned Chromium comparison
-covers horizontal underlines with `text-decoration-skip-ink: none`, `auto` and
-`all` for the bundled fixture font. The `auto` result is browser-specific and
-the library currently follows this pinned Chromium behavior. Unit tests cover
-overline, line-through and selected ranges, but browser comparisons do not yet
-cover those lines, vertical writing, multiple decorated inline boxes, or
-line-edge behavior. Those remain explicit oracle coverage gaps.
-
-Chromium and Firefox 153.4 reject the tested `hanging-punctuation` values, so
-those behaviors currently lack a pinned browser oracle. Shaping-facing CSS such as
-`font-optical-sizing`, `font-variant-caps`, `font-size-adjust` and
-`text-combine-upright`, plus `initial-letter`, also remains outside the current
-oracle matrix. Each should be added only with named CSS cases and an explicit
-comparison boundary. Optimal (Knuth–Plass) line breaking has no CSS browser
-behavior to match, so it is documented separately from this list.
-
-### 10.7 Deliberately not here
-
-Hyphenation data (the `GFNT_Hyphenator` seam is built), dictionary word breaking
-for the `SA` scripts (a caller-supplied `unicode` break provider is supported),
-Knuth-Plass optimal breaking, and the behaviours below are not built. Inline
-objects, flow, columns, ruby, emphasis marks, decoration geometry and vertical
-writing modes are built and described in §10.8; this is what is left.
-
-- **Flow.** Lines split into several segments by a box in the middle (there is
-  no browser that does it, so no oracle); the built-in `GFNT_Exclusions` helper
-  in vertical writing modes (a vertical paragraph takes a custom
-  `GFNT_LineBandFn`); exclusions that leave text on both sides.
-- **Ruby.** The subset `GFNT_Annotation` documents. Not built: `ruby-position:
-  alternate`; `ruby-merge: auto` beyond the boolean `merge`; and no browser
-  oracle for `ruby-merge`, for `inter-character`, or for the exact amount of
-  `ruby-overhang: auto` (§10.8). The library takes ruby as data and parses no
-  `<ruby>` markup.
-- **Decorations.** The caller supplies the offset and thickness; deriving them from
-  the face (`post` underline position, `OS/2` strikeout) is not done, nor are
-  decoration style, colour or propagation across inline boxes.
-- **Line breaking and spacing.** An optimal (Knuth–Plass) `text-wrap-style`;
-  `text-autospace` `punctuation`, `insert`, `replace` and `math-auto`; `text-spacing-trim` `trim-both` and `trim-all`;
-  `hanging-punctuation` (neither pinned browser accepts it).
-- **Properties that touch shaping or the style:** `font-optical-sizing`,
-  `font-variant-caps` synthesis, `font-size-adjust`, `text-combine-upright`,
-  `unicode-bidi` at span level (the Unicode bidi control characters in the text go to UAX #9 with it, but no test pins their effect on layout),
-  `initial-letter`, and synthetic bold and oblique.
-- **Kashida** in vertical text, and the `JSTF` table.
-
----
+The section keeps its number so that §11 to §18 keep theirs.
 
 ## 11. Discovery and fallback
 
@@ -2957,7 +2317,7 @@ among those that can map the character. A face whose `OS/2` Unicode range bits c
 (or that sets none, which claims everything) is tried first, in every family; the rest are tried only
 if no claimant maps it, and a face is accepted only if its `cmap` really maps the character, so a
 claim is a hint and never a proof. Faces are opened from their files on first need and stay open
-until the fallback is freed, because a paragraph keeps the pointers it was given. Script
+until the fallback is freed, because a paragraph laid out with them keeps the pointers it was given. Script
 preferences are the caller's (the faces on a machine do not say which Han face is Japanese).
 Synthetic bold and oblique are §16.
 
@@ -3272,33 +2632,8 @@ advance; composites renumbered; side bearings; hinting removal in simple and
 composite glyphs; the closure seen to matter, with and without; retained ids
 shaping every `GSUB` and `GPOS` fixture case as the original does). Five
 mutations of the code, each breaking one thing, are each caught by a named test.
-`make check-oracle-layout` (`tools/oracle/layout_diff.py`) holds paragraph layout
-(§10) to three references, none of which is a layout engine: ICU (the image
-`libs/unicode` builds, driven by `icu_layout.cpp`) gives every character's
-embedding level and script, the line-break opportunities and the visual order of
-each line's runs; HarfBuzz shapes each item; fontTools gives the line metrics the
-font asks for and each glyph's exact outline bounds. The greedy breaking rule and
-the placement arithmetic are written a second time in the script, structured as
-chunks between opportunities where `layout.c` scans with a candidate, from the
-same reading of §10 and CSS Text: **that part is a second reading and not an
-independent oracle**, and the gate says so. For every font that maps the glyphs
-(505 of the corpus; fontTools cannot read `mona.ttf` or `NotoColorEmoji.ttf`) it
-lays seven Latin, two Hebrew, one Arabic and three mixed-direction paragraphs out
-at their min-content, max-content and fractions of it, in the directions and
-alignments that apply, and compares every line's byte range, width and offset, and
-every glyph in visual order with its cluster, pen position and advance, then the
-two content widths. The hit-testing functions are held to each other and to the
-glyphs (a hit test at a caret returns it, a caret is on its cluster's edge, a
-line's selection rectangles add up to its glyphs), the line height to the font's
-own request, and each line's ink box to fontTools' bounds of the placed glyphs
-within a 64th of a pixel. Result: 22,887 layouts, 91,990 lines (16,953 wrapped, 9,656
-with more than one embedding level), 1.39 million glyphs, 0 differences. Nine
-mutations of `layout.c` and `hit.c`, each breaking one thing (the fit test, centring,
-the line height, the ink corner, the hang offset, min-content, the visual reorder, the
-hit test's half, the caret side, a selection rectangle), are each caught. It does not
-see: more than one face or size in a paragraph, justification, truncation, tabs and
-letter-spacing (the rule would be written twice from one reading); those are held by
-`test_layout.cpp` alone.
+The paragraph layout's differentials (`check-oracle-layout` against ICU, HarfBuzz and fontTools, and the
+browser and Pango comparisons) moved with it to `layout-inline` (§10).
 
 `make check-oracle-subset` (`tools/oracle/subset_diff.py`) subsets the sfnt fonts
 of the image that it can (450 of 522: 66 are declined as CFF or variable, 6 are
@@ -3334,9 +2669,9 @@ path to score).
 The reader, outlines, shaping, layout and discovery, and, for its GPU path, an atlas. `cjelly` owns the atlas and the
 draw batching; this library gives it `GFNT_Coverage` at any sub-pixel offset,
 the shaped runs with cluster maps its accessibility tree needs
-(`semantics.md`), the paragraph layout with both boxes and hit testing its
-widgets need, min-content and max-content for its constraint solver (Task
-3.1), and `GFNT_FontSet` for its font manager. The atlas *format* - glyph key
+(`semantics.md`), and the faces, shaping and fallback provider on which `layout-inline` gives
+it the paragraph layout, with both boxes and hit testing, its widgets need and
+the min-content and max-content its constraint solver (Task 3.1) needs; and `GFNT_FontSet` for its font manager. The atlas *format* - glyph key
 (face, glyph, ppem, sub-pixel bin, variation) to rectangle plus metrics - is
 defined here as `GFNT_AtlasEntry` so that a build step can bake one and
 `cjelly` can load it, and so that the same key serves as the glyph cache key.
@@ -3345,8 +2680,8 @@ rasterisation, and nothing else.
 
 ### 13.2 `image`
 
-The reader, rasterisation and layout: `gimg_draw_text()` is a paragraph laid out here and
-rasterised into a `GIMG_Raster` through the bridge in §8.2, with the
+The reader and rasterisation: `gimg_draw_text()` is a paragraph laid out by `layout-inline`
+over faces from here and rasterised into a `GIMG_Raster` through the bridge in §8.2, with the
 compositing (colour, blending, effects) on `image`'s side. `image` never links
 font discovery; the caller hands it a face.
 
@@ -3388,8 +2723,6 @@ memory.** Fonts have three excellent oracles and one of them can also
 | shaping is identical | **HarfBuzz** `hb-shape --output-format=json`: glyph ids, advances, offsets and clusters for every string in a per-script corpus, per font | `tools/oracle/hb_diff.py`, `make check-oracle-hb` | `harfbuzz`, built here: `hb-shape` from the pinned apt package, driven by `--text-file` and `--output-format=json` (a batch protocol already) |
 | subsetting keeps what it should | fontTools `pyftsubset` with matching options; the closure sets compared | `tools/oracle/subset_diff.py` | `fonttools` |
 | written fonts are valid | read back by this library, fontTools and FreeType (§12.5) | `make check-writer` | `fonttools`, `freetype` |
-| line breaking and bidi | `unicode`'s conformance gates, already passed there | - | none: `unicode`'s committed conformance files |
-| paragraph layout | **Pango** `pango-view --output` positions for a paragraph corpus, with the line-breaking differences that come from Pango's ICU tailorings recorded as known | `tools/oracle/pango_diff.py` | `pango`, built here: `pango-view` from the pinned apt package, `C.UTF-8` pinned in the image |
 | bitmap formats | **Pillow**'s `PcfFontFile` and `BdfFontFile`, every pixel of every glyph; a *second* reading of PCF and the only reading of PSF and `.hex` would need `bdftopcf` and `psftools` | `tools/oracle/bitmap_diff.py`, `make check-oracle-bitmap` | `fonttools` (Pillow is pinned in it); the `xfonts` image is not built |
 | **embedded** bitmap strikes are read identically | **fontTools**' `EBLC`/`EBDT`: every strike's ppem both ways, depth and baseline, each strike's present/absent/corrupt glyph counts over *every* glyph, and every sampled glyph's box, bearings, advance and pixels | `tools/oracle/eblc_diff.py`, `make check-oracle-eblc` | `fonttools`; the image carries the **whole** Debian population of the table - 33 fonts, from a scan of all 589 font packages |
 | an **`EBSC`** record says the same thing | **fontTools**' `bitmapScaleTables`: each record's ppem, its substitute's ppem, which strike that resolves to, and its baseline. The **only** reference for this table - FreeType does not read it - so this row is one reader deep, which is why nothing here scales a pixel | `tools/oracle/eblc_diff.py`, `make check-oracle-eblc` | `fonttools`; 11 of the 33 corpus fonts carry one |
@@ -3755,14 +3088,13 @@ include/ghoti.io/font/
   bitmap.h  color.h  charstring.h
   outline.h  raster.h
   shape.h
-  layout.h
   discover.h
   write.h
   font.h                                                         umbrella for what is implemented
 src/
   core/ reader/ blob/ sfnt/ woff/ tables/ cmap/ name/ glyf/ cff/ type1/
   charstring/ bitmap/ color/ var/ outline/ raster/ layout_tables/ shape/
-  shapers/ layout/ discover/ write/ data/   (the language registry, the AGL,
+  shapers/ discover/ write/ data/   (the language registry, the AGL,
                                              the encodings, the fallback face)
 tools/
   fixtures/make_fixtures.py   oracle/{ttx_diff,cmap_diff,hb_diff,subset_diff,
@@ -3771,26 +3103,10 @@ tests/
   unit/  conformance/  fuzz/  data/fonts/<family>/  data/golden/  data/built/
 ```
 
-**`src/layout/`** is one file per concern, all sharing `layout_internal.h` (the shaped paragraph, the
-layout state, and the functions the files call across each other, named `gfnt_lay_*`). Public entry
-points are in `paragraph.c` (`gfnt_paragraph_create`), `layout.c` (the layout calls and the line loop),
-`content.c`, `decoration.c`, `columns.c`, `exclusions.c` and `hit.c`.
-
-| File | Concern |
-| --- | --- |
-| `paragraph.c` | Making a paragraph: decode, itemise, shape, keep the units |
-| `textrules.c`, `transform.c`, `orientation.c`, `hyphenate.c` | Character rules (white-space, word-break, autospace, spacing trim), `text-transform`, vertical orientation, hyphenation points |
-| `annotation.c`, `annotation_line.c` | Ruby and emphasis marks: validation and shaping at creation, tracks on each line |
-| `kashida.c`, `kashida_layout.c` | The kashida chooser, and reshaping a word with tatweels |
-| `break.c`, `flow_wrap.c` | Line breaking: greedy, balanced, last-line adjustment; the same for flow layouts |
-| `line_measure.c`, `line_place.c`, `justify.c` | Measuring a line, placing its glyphs and aligning it, spreading its slack |
-| `layout.c`, `columns.c`, `exclusions.c` | The line loop and layout state, columns, the exclusion callback |
-| `content.c`, `decoration.c`, `hit.c`, `phrase.c` | Min and max content, decoration geometry, hit testing, the Japanese phrase model |
-
 ### 15.1 Allocation
 
 Everything the library allocates goes through `GFNT_Allocator`, a typedef of
-`GCU_Allocator`. Faces, outlines, coverage, shaped runs and paragraphs are
+`GCU_Allocator`. Faces, outlines, coverage and shaped runs are
 `_create`/`_destroy` or `_load`/`_free`, the suite's naming for an object that is made and released. Property-like
 queries - a glyph's advance, a name record - allocate nothing.
 
@@ -3834,7 +3150,7 @@ So `gfnt_table_cached()` takes a release hook, required of any such memo and NUL
 only for the ones that are plain data or offsets into the blob. It went unnoticed
 until `EBLC` because every allocating memo before it is parsed during the *load*,
 where there is one thread and no race to lose.
-Every other object - outline, coverage, buffer, shaped run, paragraph, font
+Every other object - outline, coverage, buffer, shaped run, font
 set, cache - is used from one thread at a time. There is no process-wide
 state: no default face, no global cache, no environment read outside
 `discover.h`. Caches (glyph coverage, shaped runs) are objects the caller
@@ -3854,7 +3170,7 @@ file or the request names it, and nowhere is there a function that pretends.
 - **The rest of AAT** (`feat` is read, as names, by `feat.h`: it lists features and settings and applies none; `kerx` format 3 is read by nothing the oracle runs - HarfBuzz 10.2.0 applies no kerning from a format 3 subtable, random ones included (`kerx_random_diff.py --kinds 3`, 300 fonts, none differ), and this library applies none either; `morx`, `kerx` 0/1/2/4/6 and `trak` are built, §9.6), **`.dfont`**,
   **Windows FNT/FON**, **`.eot`**, **Type 3**, **Type 42**, **Multiple Master**.
 - **Synthetic bold and oblique**, LCD filtering, stem darkening.
-- **Hyphenation data**, **`SA` dictionaries**, **Knuth-Plass**, and the layout items listed in §10.7.
+- **Hyphenation data**, **`SA` dictionaries**, and **Knuth-Plass** (layout's own non-goals are `layout-inline`'s, §10).
 - **Predefined CJK CMaps** for PDF.
 - **Font *rendering* of colour**: `COLR` v1 is returned as a paint graph, not
   composited.
@@ -3866,13 +3182,15 @@ file or the request names it, and nowhere is there a function that pretends.
 Listed so that they were decided on purpose. 1-3 were put to the author and
 answered on 2026-09-23/24; the rest stand as recommended.
 
-1. **Layout is in this library.** Decided (§10): paragraph layout, as first
-   decided 2026-09-23/24, and from 2026-10-13 also inline objects, per-line
-   constraints (flow), annotation tracks and decoration geometry, because a
-   program that sets text on an image or a video must not have to link a GUI
-   toolkit to get ruby. The rule is that the library owns what can be computed
-   from text, styles, faces and geometry the caller passes in; the box model,
-   markup and CSS parsing, list markers and painting stay the caller's.
+1. **Layout was in this library, and is now `layout-inline`.** Paragraph
+   layout was decided here on 2026-09-23/24, and from 2026-10-13 also inline
+   objects, per-line constraints (flow), annotation tracks and decoration
+   geometry, because a program that sets text on an image or a video must not
+   have to link a GUI toolkit to get ruby. On 2026-12-01 it moved to a library
+   of its own (§10), so that a box layout engine and a vector graphics library
+   share it without depending on a font library for line breaking. What stays
+   here is what it reads: faces, metrics, shaping, outlines and the fallback
+   provider.
 2. **Hinting is implemented.** The earlier decision to exclude a TrueType
    interpreter from the first release is superseded; see §8.5 for current
    status and security constraints.
@@ -3899,7 +3217,7 @@ answered on 2026-09-23/24; the rest stand as recommended.
     fixtures are built here and the real fonts live in the oracle image, are
     the reasons both were dropped. Decided 2026-09-24.
 13. **Cluster level is monotone graphemes by default** (§9.3).
-14. **The zero line-metrics policy is the font's own request** (§10.3), not a
+14. **The zero line-metrics policy is the font's own request** (`metrics.h`), not a
     platform's.
 15. **A table's parse runs outside the face's lock** (§15.3). Decided by a
     deadlock: the first implementation held the lock across the parse, and the
@@ -4908,7 +4226,7 @@ What that cost in findings:
 `name` encodings; native Windows and macOS font enumeration; `JSTF`
 and the AAT features listed in §9;
 PDF-specific writing helpers; and `COLR` v1 compositing and SVG drawing/rewriting.
-Layout gaps are listed in §10.7 and the browser comparison limits in §10.8.
+Layout's gaps and comparison limits are `layout-inline`'s (§10).
 WOFF 2 collection
 writing is implemented (§12.4). The formats and features in §16 remain
 first-release non-goals. These statements supersede the earlier phase notes in
@@ -4934,9 +4252,8 @@ renderings on three big-endian targets.
   Charstring Format), #5015 (Type 1 Font Format supplement), the *Adobe Type 1
   Font Format* book; #5004 (AFM); the Adobe Glyph List and its specification.
 - WOFF File Format 1.0 and WOFF File Format 2.0 (W3C Recommendations).
-- CSS Fonts Module Level 4 (matching); CSS Text Module Level 3 (`line-break`,
-  min/max-content); CSS Inline Layout Module Level 3 (line metrics).
-- UAX #9, #14, #24, #29 and the OpenType script development specifications
+- CSS Fonts Module Level 4 (matching).
+- UAX #9, #24, #29 and the OpenType script development specifications
   (Arabic, Indic, USE), via `unicode`.
 - HarfBuzz's documentation of clusters, `unsafe_to_break`, and its shaper
   pipeline; FreeType's `ftgrays.c` and the libart rasteriser it descends from;

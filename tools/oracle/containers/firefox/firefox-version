@@ -1,2 +1,0 @@
-#!/bin/sh
-firefox-esr --version | sed -n 's/^Mozilla Firefox \([0-9.]*\)esr.*/Firefox \1/p' | head -1

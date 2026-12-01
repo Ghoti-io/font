@@ -532,7 +532,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 # mangle_path check-symbols is right to reject in a shipping library and
 # wrong to reject in an instrumented one. Spelled as text's TEST_GATES is.
 TEST_GATES ?= check-symbols check-layering check-aliasing check-stamps \
-	check-reader check-seeds check-layout-unit-snapshot check-phrase-model \
+	check-reader check-seeds \
 	check-float-free check-scene-hash check-scene-example fuzz-replay \
 	check-fp-contract check-edges check-libm check-no-x87 check-gates
 
@@ -770,22 +770,19 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: fuzz fuzz-clean fuzz-sfnt fuzz-cmap fuzz-glyf fuzz-raster
 .PHONY: fuzz-gvar fuzz-variation fuzz-run-gvar fuzz-run-variation
 .PHONY: fuzz-cff2 fuzz-run-cff2 fuzz-metvar fuzz-run-metvar fuzz-vartables fuzz-run-vartables
-.PHONY: fuzz-shape fuzz-run-shape fuzz-subset fuzz-run-subset fuzz-fontset fuzz-run-fontset fuzz-svg fuzz-run-svg fuzz-layout fuzz-run-layout
+.PHONY: fuzz-shape fuzz-run-shape fuzz-subset fuzz-run-subset fuzz-fontset fuzz-run-fontset fuzz-svg fuzz-run-svg
 .PHONY: fuzz-cff fuzz-charstring
 .PHONY: fuzz-run-sfnt fuzz-run-cmap fuzz-run-glyf fuzz-run-raster
 .PHONY: fuzz-run-cff fuzz-run-charstring fuzz-run-type1
 # Oracle commands
-.PHONY: oracle-build oracle-build-firefox oracle-version oracle-corpus oracle-corpus-clean
+.PHONY: oracle-build oracle-version oracle-corpus oracle-corpus-clean
 .PHONY: check-oracle check-oracle-ttx check-oracle-cmap check-oracle-cmap-exhaustive
-.PHONY: check-hint-cff-mutations check-oracle-hint-variable check-oracle-hint-batteries check-hint check-hint-mutations check-oracle-tt-decode check-oracle-hint check-oracle-hint-cff check-oracle-autohint check-autohint-mutations check-oracle-hint-probe check-hint-point-mutations check-layout check-layout-unit-snapshot check-layout-l1-mutations check-layout-l1 check-layout-l2-mutations check-layout-l2 check-layout-l3-mutations check-layout-l3 check-layout-l3b-mutations check-layout-l3b check-oracle-layout-l3b check-layout-l4-mutations check-layout-l4 check-oracle-layout-l2 check-oracle-layout-l4 check-oracle-flow check-oracle-subset check-oracle-subset-rename check-oracle-layout check-oracle-css check-oracle-css-l1 check-oracle-pango check-oracle-instances check-oracle-orientation check-oracle-kashida check-oracle-color check-oracle-colr-scene check-oracle-color-extents check-oracle-subset-color check-oracle-subset-math check-oracle-math check-oracle-strike-images check-oracle-svg check-oracle-subset-strikes check-oracle-woff2 check-oracle-woff2-real check-oracle-woff2-write check-oracle-bitmap-write check-oracle-type1-write check-oracle-collection-write
+.PHONY: check-hint-cff-mutations check-oracle-hint-variable check-oracle-hint-batteries check-hint check-hint-mutations check-oracle-tt-decode check-oracle-hint check-oracle-hint-cff check-oracle-autohint check-autohint-mutations check-oracle-hint-probe check-hint-point-mutations check-oracle-subset check-oracle-subset-rename check-oracle-instances check-oracle-color check-oracle-colr-scene check-oracle-color-extents check-oracle-subset-color check-oracle-subset-math check-oracle-math check-oracle-strike-images check-oracle-svg check-oracle-subset-strikes check-oracle-woff2 check-oracle-woff2-real check-oracle-woff2-write check-oracle-bitmap-write check-oracle-type1-write check-oracle-collection-write
 .PHONY: check-oracle-placement
 .PHONY: check-oracle-glyf check-oracle-glyf-exhaustive check-oracle-hb check-oracle-gsub check-oracle-gpos check-oracle-would check-oracle-morx check-oracle-norm check-oracle-fallback check-oracle-uvs
 .PHONY: check-oracle-var check-oracle-var-exhaustive check-oracle-metrics
 .PHONY: check-oracle-cff check-oracle-cff-exhaustive
 
-.PHONY: check-phrase-model
-check-phrase-model: ## Check that the first-party Japanese phrase model is reproducible
-	@python3 tools/layout/train_phrase_model.py --check
 .PHONY: check-oracle-bitmap check-oracle-bitmap-exhaustive check-oracle-eblc
 # Fixture commands
 .PHONY: fixtures fixtures-list check-fixtures
@@ -1081,18 +1078,10 @@ oracle-build: ## Build the oracle images from their pinned Containerfiles
 	podman build -t ghoti-font-oracle-harfbuzz:10.2.0 \
 		-f $(ORACLE)/containers/harfbuzz/Containerfile \
 		$(ORACLE)/containers/harfbuzz
-	@printf "\n### Building the Chromium oracle image ###\n"
-	podman build -t ghoti-font-oracle-chrome:154.0.8037.92 \
-		-f $(ORACLE)/containers/chrome/Containerfile \
-		$(ORACLE)/containers/chrome
 	@printf "\n### Building the Pango oracle image ###\n"
 	podman build -t ghoti-font-oracle-pango:1.56.3 \
 		-f $(ORACLE)/containers/pango/Containerfile \
 		$(ORACLE)/containers/pango
-	@printf "\n### Building the Firefox ESR oracle image ###\n"
-	podman build -t ghoti-font-oracle-firefox:153.4.0 \
-		-f $(ORACLE)/containers/firefox/Containerfile \
-		$(ORACLE)/containers/firefox
 
 oracle-version: ## Print which references would answer, and fail if one would not
 oracle-version:
@@ -1115,7 +1104,7 @@ check-oracle: ## Run every oracle differential there is
 check-oracle: check-oracle-ttx check-oracle-cmap check-oracle-glyf check-oracle-placement check-oracle-tt-decode check-oracle-hint check-oracle-hint-cff check-oracle-hint-probe check-oracle-hint-batteries check-oracle-hint-variable
 check-oracle: check-oracle-cff check-oracle-bitmap check-oracle-eblc
 check-oracle: check-oracle-var check-oracle-metrics check-oracle-hb
-check-oracle: check-oracle-layout check-oracle-css check-oracle-css-l1 check-oracle-flow check-oracle-layout-l2 check-oracle-layout-l3b check-oracle-layout-l4 check-oracle-pango check-oracle-instances check-oracle-orientation check-oracle-color check-oracle-colr-scene check-oracle-color-extents check-oracle-subset-color check-oracle-subset-math check-oracle-math check-oracle-subset-rename check-oracle-strike-images check-oracle-svg check-oracle-subset-strikes check-oracle-woff2 check-oracle-woff2-real check-oracle-woff2-write check-oracle-bitmap-write check-oracle-type1-write check-oracle-collection-write
+check-oracle: check-oracle-instances check-oracle-color check-oracle-colr-scene check-oracle-color-extents check-oracle-subset-color check-oracle-subset-math check-oracle-math check-oracle-subset-rename check-oracle-strike-images check-oracle-svg check-oracle-subset-strikes check-oracle-woff2 check-oracle-woff2-real check-oracle-woff2-write check-oracle-bitmap-write check-oracle-type1-write check-oracle-collection-write
 check-oracle: check-oracle-gsub check-oracle-gpos check-oracle-would check-oracle-morx check-oracle-norm check-oracle-fallback check-oracle-uvs check-oracle-uvs
 
 check-oracle-cmap: ## Diff every codepoint of every corpus font against fontTools
@@ -1313,66 +1302,6 @@ check-oracle-hb: $(EXAMPLES)
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_diff.py --quiet \
 		--check-golden tests/data/golden/shape.txt
 
-check-oracle-layout: ## Lay out paragraphs in every corpus font and hold them to ICU, HarfBuzz and fontTools
-check-oracle-layout: $(EXAMPLES)
-	@$(ORACLE_RUN) icu,harfbuzz,fonttools -- python3 $(ORACLE)/layout_diff.py --all --quiet \
-		--snapshot-check tests/data/golden/layout-snapshot.jsonl.gz
-
-check-oracle-css: ## Compare CSS text and transform geometry with Chromium and Firefox
-check-oracle-css: $(EXAMPLES)
-	@GHOTI_LAYOUT_SNAPSHOT_MODE=$${GHOTI_LAYOUT_SNAPSHOT_MODE:-check} $(ORACLE_RUN) chrome,firefox -- python3 $(ORACLE)/css_layout_diff.py
-
-check-oracle-css-l1: $(EXAMPLES) ## Compare mixed-size, mixed-alignment character rectangles with Chromium
-	@$(ORACLE_RUN) chrome -- python3 $(ORACLE)/css_layout_diff.py mixed-size-length
-
-check-oracle-pango: ## Lay out paragraphs, vertical ones included, and hold the Pango options to Pango
-check-oracle-pango: $(EXAMPLES)
-	@GHOTI_LAYOUT_SNAPSHOT_MODE=check $(ORACLE_RUN) pango -- python3 $(ORACLE)/pango_layout_diff.py
-
-check-layout-l1-mutations: $(APP_DIR)/testLayout$(EXE_EXTENSION)
-	@PREFIX="$(PREFIX)" BUILD="$(BUILD)" python3 $(ORACLE)/layout_l1_mutation_check.py
-
-check-layout-l1: check-layout-unit-snapshot check-layout-l1-mutations check-oracle-css-l1 check-oracle-css check-oracle-pango check-oracle-orientation
-
-check-layout-l2-mutations: $(APP_DIR)/testLayout$(EXE_EXTENSION)
-	@PREFIX="$(PREFIX)" BUILD="$(BUILD)" python3 $(ORACLE)/layout_l2_mutation_check.py
-
-check-oracle-layout-l2: $(EXAMPLES)
-	@GHOTI_LAYOUT_L2_ORACLES="$${GHOTI_LAYOUT_L2_ORACLES:-chrome,pango,firefox}" \
-	  $(ORACLE_RUN) "$${GHOTI_LAYOUT_L2_ORACLES:-chrome,pango,firefox}" -- \
-	  python3 $(ORACLE)/layout_l2_oracle.py
-
-check-oracle-layout-l4: $(APP_DIR)/examples/font-layout-annotation$(EXE_EXTENSION)
-	@$(ORACLE_RUN) chrome,firefox -- python3 $(ORACLE)/layout_l4_oracle.py
-
-# The unit cases cover all five writing modes; the focused live object geometry is compared
-# with Chromium and Pango, then the established paragraph regressions and mutations run.
-check-layout-l2: check-layout-unit-snapshot check-layout-l2-mutations check-oracle-layout-l2 check-oracle-css check-oracle-pango check-oracle-orientation
-
-check-layout-l3-mutations: $(APP_DIR)/testLayout$(EXE_EXTENSION)
-	@PREFIX="$(PREFIX)" BUILD="$(BUILD)" python3 $(ORACLE)/layout_l3_mutation_check.py
-
-check-oracle-flow: $(EXAMPLES) ## Compare float-constrained line rectangles with Chromium
-	@$(ORACLE_RUN) chrome -- python3 $(ORACLE)/css_layout_diff.py flow
-
-check-layout-l3: check-layout-unit-snapshot check-layout-l3-mutations check-oracle-flow check-oracle-css check-oracle-pango check-oracle-orientation
-
-check-oracle-layout-l3b: $(APP_DIR)/examples/font-layout-columns$(EXE_EXTENSION)
-	@$(ORACLE_RUN) chrome -- python3 $(ORACLE)/layout_l3b_oracle.py
-
-check-layout-l3b-mutations: $(APP_DIR)/testLayout$(EXE_EXTENSION)
-	@PREFIX="$(PREFIX)" BUILD="$(BUILD)" python3 $(ORACLE)/layout_l3b_mutation_check.py
-
-check-layout-l3b: check-layout-unit-snapshot check-layout-l3b-mutations check-oracle-layout-l3b $(APP_DIR)/testLayout$(EXE_EXTENSION)
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLayout$(EXE_EXTENSION) --gtest_filter='LayoutColumns.*' --gtest_brief=1
-
-check-layout-l4-mutations: $(APP_DIR)/testLayout_vertical$(EXE_EXTENSION)
-	@PREFIX="$(PREFIX)" BUILD="$(BUILD)" python3 $(ORACLE)/layout_l4_mutation_check.py
-
-check-layout-l4: check-layout-unit-snapshot check-layout-l4-mutations check-oracle-layout-l4 $(APP_DIR)/testLayout_vertical$(EXE_EXTENSION)
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLayout$(EXE_EXTENSION) --gtest_filter='LayoutAnnotation.*' --gtest_brief=1
-	@LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLayout_vertical$(EXE_EXTENSION) --gtest_filter='LayoutVertical.RubyAndEmphasisTracksUseTheColumnCrossAxis' --gtest_brief=1
-
 check-oracle-tt-decode: ## Decode every TrueType program of the corpus and compare with fontTools
 check-oracle-tt-decode: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools -- \
@@ -1512,9 +1441,6 @@ check-hint: check-oracle-tt-decode check-hint-mutations check-oracle-hint check-
 		LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/$$t$(EXE_EXTENSION) --gtest_brief=1 || exit 1; \
 	done
 
-check-layout: ## Every layout feature gate: unit snapshot, mutation checks and the browser and Pango comparisons
-check-layout: check-layout-l1 check-layout-l2 check-layout-l3 check-layout-l3b check-layout-l4
-
 check-oracle-math: ## Read every MATH table through the public reader and hold it to fontTools
 check-oracle-math: $(EXAMPLES)
 	@$(ORACLE_RUN) fonttools -- python3 $(ORACLE)/math_read_diff.py
@@ -1522,26 +1448,6 @@ check-oracle-math: $(EXAMPLES)
 check-oracle-instances: ## List the named instances of the variable corpus fonts as fontconfig does
 check-oracle-instances: $(EXAMPLES)
 	@$(ORACLE_RUN) pango -- python3 $(ORACLE)/instance_diff.py
-
-check-oracle-orientation: ## Set every BMP character as Pango does in vertical text (GFNT_ORIENT_MIXED_PANGO)
-check-oracle-orientation: $(EXAMPLES)
-	@GHOTI_LAYOUT_SNAPSHOT_MODE=check $(ORACLE_RUN) fonttools,pango -- python3 $(ORACLE)/orientation_survey.py --pango
-
-# Not in check-oracle: its oracle is a set of screenshots of an unmerged Chromium patch, fetched
-# over the network by `tools/oracle/kashida_compare.py --fetch` (pinned by the hash of the font
-# they were made with), and read with the host's numpy and Pillow, not from a pinned image.
-check-oracle-kashida: ## Hold kashida justification to the screenshots of the Chromium patch (after --fetch)
-check-oracle-kashida: $(EXAMPLES)
-	@GHOTI_LAYOUT_SNAPSHOT_MODE=check \
-		GHOTI_LAYOUT_DRIVER=$(APP_DIR)/examples/font-layout$(EXE_EXTENSION) \
-		python3 $(ORACLE)/kashida_compare.py
-
-check-layout-unit-snapshot: $(APP_DIR)/testLayout$(EXE_EXTENSION) ## Compare unit layout cases field by field with their baseline snapshot
-	@mkdir -p build/oracle/layout
-	@: > build/oracle/layout/unit-layout-snapshot.jsonl
-	@GHOTI_UNIT_LAYOUT_SNAPSHOT=build/oracle/layout/unit-layout-snapshot.jsonl \
-		LD_LIBRARY_PATH="$(TEST_LD_PATH)" $(APP_DIR)/testLayout$(EXE_EXTENSION) --gtest_brief=1
-	@cmp tests/data/golden/unit-layout-snapshot.jsonl build/oracle/layout/unit-layout-snapshot.jsonl
 
 check-oracle-color: ## Read every CPAL palette and COLR layer of the color fixtures and diff against fontTools
 check-oracle-color: $(EXAMPLES)
@@ -1873,7 +1779,7 @@ TIER0_FILES := include/ghoti.io/font/core.h include/ghoti.io/font/blob.h \
 	src/cmap/*.c src/cmap/*.h src/name/*.c src/name/*.h \
 	src/bitmap/*.c src/bitmap/*.h src/color/*.c src/color/*.h src/var/*.c src/var/*.h \
 	src/glyph/*.c src/glyph/*.h src/data/*.c src/data/*.h src/font.c
-TIER0_FORBIDDEN := font/(outline|raster|shape|layout|discover|write)\.h
+TIER0_FORBIDDEN := font/(outline|raster|shape|discover|write)\.h
 
 # The outline *producers* are tier 1, not tier 0, and this list said otherwise
 # until the first of them existed. design.md section 4.1 gives `glyf` and the
@@ -1888,24 +1794,21 @@ TIER1_FILES := include/ghoti.io/font/outline.h include/ghoti.io/font/raster.h \
 	src/glyf/*.c src/glyf/*.h src/cff/*.c src/cff/*.h \
 	src/type1/*.c src/type1/*.h src/charstring/*.c src/charstring/*.h \
 	include/ghoti.io/font/scene.h src/scene/*.c src/scene/*.h
-TIER1_FORBIDDEN := font/(shape|layout|discover|write)\.h
+TIER1_FORBIDDEN := font/(shape|discover|write)\.h
 
 TIER2_FILES := include/ghoti.io/font/shape.h \
 	src/layout_tables/*.c src/layout_tables/*.h src/shape/*.c src/shape/*.h \
 	src/shapers/*.c src/shapers/*.h
-TIER2_FORBIDDEN := font/(layout|discover|write)\.h
-
-TIER3_FILES := include/ghoti.io/font/layout.h src/layout/*.c src/layout/*.h
-TIER3_FORBIDDEN := font/(discover|write)\.h
+TIER2_FORBIDDEN := font/(discover|write)\.h
 
 TIER4_FILES := include/ghoti.io/font/discover.h include/ghoti.io/font/match.h src/discover/*.c src/discover/*.h
-TIER4_FORBIDDEN := font/(outline|raster|shape|layout|write)\.h
+TIER4_FORBIDDEN := font/(outline|raster|shape|write)\.h
 
 TIER5_FILES := include/ghoti.io/font/provider.h src/provider/*.c src/provider/*.h
 TIER5_FORBIDDEN := font/write\.h
 
 TIERW_FILES := include/ghoti.io/font/write.h src/write/*.c src/write/*.h
-TIERW_FORBIDDEN := font/(outline|raster|shape|layout|discover)\.h
+TIERW_FORBIDDEN := font/(outline|raster|shape|discover)\.h
 
 LAYERING_EXEMPT :=
 
@@ -1934,7 +1837,6 @@ check-layering: ## Fail if a lower tier includes a higher tier's header
 	$(call layering-check,0,$(TIER0_FORBIDDEN),$(TIER0_FILES))
 	$(call layering-check,1,$(TIER1_FORBIDDEN),$(TIER1_FILES))
 	$(call layering-check,2,$(TIER2_FORBIDDEN),$(TIER2_FILES))
-	$(call layering-check,3,$(TIER3_FORBIDDEN),$(TIER3_FILES))
 	$(call layering-check,4,$(TIER4_FORBIDDEN),$(TIER4_FILES))
 	$(call layering-check,5,$(TIER5_FORBIDDEN),$(TIER5_FILES))
 	$(call layering-check,W,$(TIERW_FORBIDDEN),$(TIERW_FILES))
@@ -2429,8 +2331,6 @@ $(eval $(call fuzz-rule,fuzz_subset,subset))
 $(eval $(call fuzz-rule,fuzz_fontset,fontset))
 # fuzz_svg takes a whole `SVG ` table after an options byte and runs every reader of it.
 $(eval $(call fuzz-rule,fuzz_svg,svg))
-# fuzz_layout takes two option bytes, a room and a text, and asks the layout every question it answers.
-$(eval $(call fuzz-rule,fuzz_layout,layout))
 # fuzz_cff takes the whole `CFF ` table, because a CFF is a nest of offsets that
 # point at each other - the Top DICT at the charset and the CharStrings INDEX, the
 # Private DICT at its local subroutines *relative to itself* - and a fuzzer given
@@ -2466,7 +2366,7 @@ $(eval $(call fuzz-rule,fuzz_type1,type1))
 $(eval $(call fuzz-rule,fuzz_bitmap,bitmap))
 $(eval $(call fuzz-rule,fuzz_scene,scene))
 
-FUZZERS := sfnt cmap glyf raster cff cff2 charstring type1 bitmap gvar variation metvar vartables shape subset fontset svg layout scene
+FUZZERS := sfnt cmap glyf raster cff cff2 charstring type1 bitmap gvar variation metvar vartables shape subset fontset svg scene
 
 fuzz: ## Build and run every fuzzer for $(FUZZ_TIME) seconds each
 fuzz: $(addprefix fuzz-run-,$(FUZZERS))
@@ -2707,7 +2607,3 @@ $(FUZZ_FLAGS_STAMP): force-flags
 	@printf '%s\n' '$(FUZZ_CC) $(FUZZ_CXX) $(FUZZ_SAN) $(FUZZ_LIB_FLAGS) $(FUZZ_BIN_FLAGS) $(INCLUDE) $(DEP_LIBS)' > $@.new
 	@cmp -s $@.new $@ 2>/dev/null && rm -f $@.new || mv -f $@.new $@
 
-oracle-build-firefox: ## Build the pinned Firefox ESR oracle image
-	podman build -t ghoti-font-oracle-firefox:153.4.0 \
-		-f $(ORACLE)/containers/firefox/Containerfile \
-		$(ORACLE)/containers/firefox

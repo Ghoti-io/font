@@ -2,9 +2,10 @@
 
 Font files in, and glyph identities, advances and names out. The aim is every
 family a document might name — sfnt (`glyf` and `CFF`), the bitmap formats,
-Type 1, WOFF — a checked reader, fixed-point rasterisation,
-shaping, and paragraph layout with inline objects, flow around boxes, columns, ruby and
-emphasis marks. TrueType hinting (the font's own instructions) is on by default; see design §8.5.
+Type 1, WOFF — a checked reader, fixed-point rasterisation
+and shaping. Paragraph layout, built here, is now its own library,
+[layout-inline](https://github.com/Ghoti-io/layout-inline), which sets text with the faces,
+shaping and fallback this library provides. TrueType hinting (the font's own instructions) is on by default; see design §8.5.
 
 ## What is implemented
 
@@ -29,7 +30,7 @@ This is what the library implements.
 
 **What shaping does not do**, stated rather than approximated: Apple's AAT beyond `morx`/`mort`, `kerx` (formats 0, 1, 2, 4 and 6) and `trak`, `GSUB`/`GPOS` `BASE` and `JSTF`, and a hinting device table unless the caller gives a pixel size. A mixed-direction paragraph is shaped by `gfnt_faces_shape_bidi()` (UAX #9 from the `unicode` library, one line, visual order); breaking it into lines is `gfnt_paragraph_layout()`'s (see `layout.h` below). A few characters in nine scripts are sorted into a different category than HarfBuzz sorts them into, and `tools/oracle/hb_diff.py` names them as a known gap.
 
-**Remaining gaps and stated limits:** `JSTF` justification, some AAT features, and hinting device-table adjustments without a pixel size are unsupported. In layout: lines split into several segments by a box in the middle, `hanging-punctuation`, `initial-letter`, `text-combine-upright`, `font-optical-sizing`, `font-size-adjust`, synthesised small caps, bold and oblique, optimal (Knuth–Plass) breaking, ruby beyond the subset `GFNT_Annotation` documents, decoration offsets derived from a face, and kashida in vertical text (design §10.7). HarfBuzz differential tests record a small set of script-character classification differences. Multibyte Macintosh and Microsoft `name` encodings are refused rather than guessed. Windows registry/DirectWrite and macOS CoreText discovery are marked platform TODOs in the design. `COLR` v1 is exposed as a paint graph, not rasterized, and `SVG ` documents are read and carried where safe but not drawn or rewritten. See design §§9–11 and §16 for these limits and remaining first-release non-goals.
+**Remaining gaps and stated limits:** `JSTF` justification, some AAT features, and hinting device-table adjustments without a pixel size are unsupported. HarfBuzz differential tests record a small set of script-character classification differences. Multibyte Macintosh and Microsoft `name` encodings are refused rather than guessed. Windows registry/DirectWrite and macOS CoreText discovery are marked platform TODOs in the design. `COLR` v1 is exposed as a paint graph, not rasterized, and `SVG ` documents are read and carried where safe but not drawn or rewritten. See design §§9–11 and §16 for these limits and remaining first-release non-goals.
 ## Before you call it
 
 - A table this library does not parse yet comes back as `GFNT_ERR_UNSUPPORTED` and names what it could not read. An empty result is reserved for a font that states the thing is absent.
@@ -138,7 +139,6 @@ vector generators.
 | --- | --- |
 | `make examples` | The programs under `examples/` |
 | `make check-oracle` | Differentials against fontTools, FreeType and HarfBuzz, in pinned containers |
-| `make check-layout`, or `check-layout-l1` … `l4`, `check-layout-l3b` | One layout feature each (line box, inline objects, flow, columns, ruby and emphasis): the unit snapshot, a mutation check that must fail, and the Chromium, Firefox and Pango comparisons. The comparisons are also in `check-oracle`; both need the browser images (`tools/oracle/containers`) |
 | `make check-golden` | The same pixels, rebuilt for three big-endian targets |
 | `make fuzz` | The sfnt, cmap, glyf, raster, CFF and charstring fuzzers |
 | `make docs` | The Doxygen manual, into `./docs` |
@@ -167,17 +167,6 @@ asks which glyph a code point maps to does not link a rasteriser or a shaper.
 - **`outline.h`** — `GFNT_Outline`: a glyph as a path, from either producer. It holds the font's own points rather than a path derived from them, so `gfnt_outline_decompose()` is where `glyf`'s implicit on-curve points appear. Bounds come two ways, because the box `glyf` states is the box of the coordinates and the curve's own box is smaller; a CFF glyph states no box at all, and the refusal says so.
 - **`raster.h`** — the scan converter and `GFNT_Coverage`: exact-area coverage, non-zero or even-odd, and no `float` between a font's bytes and a pixel.
 - **`color.h`** — `CPAL` palettes (colors, usability flags, labels) and `COLR` version 0 layers: `gfnt_face_color_layer_count()` and `gfnt_face_color_layer()` give a glyph's layers as (glyph, palette index) pairs for the caller to draw in the palette's colors. `COLR` version 1 is read as a paint graph - `gfnt_face_color_paint()` for a node, `gfnt_face_color_paint_walk()` for a glyph's whole graph, with the variable forms and the clip list - and is described, never composited.
-- **`layout.h`** — `gfnt_paragraph_create()` itemises UTF-8 text by span, script and bidirectional level, shapes it with each span's fallback list of faces, and keeps it; `gfnt_paragraph_layout(width)` breaks it into lines at UAX #14 opportunities, orders each line visually, aligns it and returns positioned glyphs in 26.6 pixels with line metrics, so a resize does not shape again. `gfnt_paragraph_min_content()`/`_max_content()` give the constraint widths, and `gfnt_layout_hit_test()`, `_caret()` and `_range_rects()` map between points and byte offsets. Beyond that, all built, each with an option whose zero is the older behaviour:
-  - **Line box:** `line-height`, `vertical-align`, an optional strut, `text-indent` (first line or hanging), tab stops from the line or the container, `max_lines` with an ellipsis, and the ink box.
-  - **Inline objects:** an atomic U+FFFC with a caller-given advance, ascent, descent and alignment; the library places it and returns the caller's pointer, and never paints it.
-  - **Flow and columns:** `gfnt_paragraph_layout_flow()` asks a caller's callback for the room on each line, and `GFNT_Exclusions` supplies it for rectangles, circles and polygons; `gfnt_paragraph_layout_columns()` fills equal columns with orphans, widows and a resume offset.
-  - **Ruby and emphasis marks:** nested and double-sided ruby, group breaking, overhang, and dot, circle, double-circle, triangle, sesame or string marks, over, under or (vertical) inter-character.
-  - **Decorations:** underline, overline and line-through rectangles for a byte range, with skip-ink; the caller gives the offset and thickness and paints.
-  - **Line breaking and spacing:** `white-space` (`pre`, `pre-wrap`, `pre-line`, `normal`, `nowrap`, `break-spaces`), `word-break`, `overflow-wrap`, `line-break`, soft and automatic hyphenation through a caller's dictionary, `text-wrap-style` (`balance`, `stable`, `pretty`, `avoid-short-last-line`), Japanese `auto-phrase` from a first-party model, `text-autospace`, `text-spacing-trim`, `word-spacing`, `letter-spacing`, `text-transform` and `text-align-last`.
-  - **Justification:** spaces, ideograph gaps, every character, or Arabic **kashida** by reshaping the word with tatweels.
-  - **Vertical writing:** `vertical-rl`, `vertical-lr`, `sideways-rl` and `sideways-lr`, with `text-orientation` mixed, upright or sideways.
-
-  Held to Chromium, Firefox, Pango, ICU and HarfBuzz by `make check-oracle-layout`, `check-oracle-css`, `check-oracle-pango`, `check-oracle-flow` and the `check-layout-l*` gates. The library parses no markup or CSS and paints nothing: it takes resolved values and returns geometry. See design §10 for the details, the oracle coverage and what is not built (§10.7).
 - **`shape.h`** — `gfnt_face_shape()`: code points in, a `GFNT_ShapedRun` out - glyph, cluster, advance and offset in font units - under the features, script, language, direction and location the caller names; `gfnt_faces_shape()`, which does font fallback - each cluster goes to the first face of a list that has it, and a combining mark the base's face lacks is borrowed from another and centred over the base and stacked above or below what is already there; and `gfnt_face_layout_dump()`, which lists a face's `GSUB` and `GPOS`.
 
 [What is implemented](#what-is-implemented) is the inventory.

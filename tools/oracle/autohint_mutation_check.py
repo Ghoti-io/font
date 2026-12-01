@@ -40,6 +40,9 @@ ARCHIVE = APPS / "libghoti.io-font-0.a"
 SOURCE = "src/hint/autofit.c"
 
 MUTANTS = [
+    ("  if (x_axis) {\n    af_even_stems(g);\n  }\n", "", "an m's stems are not evened in x"),
+    ("  return e1 < e2 || (lower && e1 == e2) ? p1 - u : p1 + d;", "  (void)lower;\n  return e1 < e2 ? p1 - u : p1 + d;",
+     "the anchor in x takes the upper pixel at a tie"),
     ("s->dead = g->x_axis && s->runlen < 64;", "s->dead = g->x_axis && s->runlen < 32;",
      "in x a segment is an edge from half a pixel long and not from a pixel"),
     ("if (ax > 14 * ay) {", "if (ax > 12 * ay) {", "a segment's direction needs a ratio of 12 and not 14"),

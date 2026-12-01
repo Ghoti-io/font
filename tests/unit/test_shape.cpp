@@ -5674,6 +5674,91 @@ TEST(ShapeFallback, ARightToLeftTextComesBackLastStretchFirst) {
   gfnt_face_runs_free(&out);
 }
 
+TEST(ShapeFallback, EachFaceIsShapedAtItsOwnLocationWhenTheListGivesOne) {
+  // The first face has only "A", so "B" goes to the second, a variable face whose feature variations turn
+  // B into glyph 5 at wght=900 and leave it glyph 3 at its default. A location for the whole list moves it;
+  // one per face moves it only when the location is the second face's.
+  Faces f;
+  f.add(small_font({}, 2));  // A
+  f.fonts.push_back(std::make_unique<Font>("variable-featurevars.ttf"));
+  ASSERT_EQ(f.fonts.back()->result, GFNT_OK);
+  f.faces.push_back(f.fonts.back()->face);
+  std::vector<GFNT_F2Dot14> heavy = normalised_location(f.faces[1], "wght=900");
+  GFNT_Variation at900{heavy.data(), heavy.size(), GFNT_DELTA_ROUND_HALF_UP};
+  std::vector<uint32_t> text = cps("AB");
+  auto b_glyph = [&](const GFNT_ShapeOptions & o) {
+    GFNT_FaceRuns out{};
+    EXPECT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), 2, &o, nullptr, &out, nullptr), GFNT_OK);
+    EXPECT_EQ(out.count, 2u);
+    uint32_t g = out.count == 2 ? out.runs[1].run.glyphs[0].glyph : 0;
+    EXPECT_EQ(out.count == 2 ? out.runs[1].face : 0, 1u);
+    gfnt_face_runs_free(&out);
+    return g;
+  };
+  GFNT_ShapeOptions all{};
+  all.variation = &at900;
+  EXPECT_EQ(b_glyph(all), 5u) << "one location for the list";
+  const GFNT_Variation * second[2] = {nullptr, &at900};
+  GFNT_ShapeOptions own{};
+  own.face_variations = second;
+  EXPECT_EQ(b_glyph(own), 5u) << "the second face's own location";
+  const GFNT_Variation * first[2] = {&at900, nullptr};
+  GFNT_ShapeOptions other{};
+  other.variation = &at900;    // given per face, the list's location is not used
+  other.face_variations = first;
+  EXPECT_EQ(b_glyph(other), 3u) << "the location belongs to the first face, not the one that shaped B";
+}
+
+TEST(ShapeFallback, ABorrowedMarkIsStackedOnTheInkOfItsBaseAtTheBasesOwnLocation) {
+  // B is in the variable face only (its top is 300 units at wght=100 and 330 at 900) and the acute in a
+  // second face only, which draws it as a square from 700 to 800. The acute is borrowed and stacked over B's
+  // ink, so its offset follows B's top; with the location given for the variable face alone, B's ink must be
+  // read there, as it is when one location is given for the whole list.
+  Faces f;
+  f.fonts.push_back(std::make_unique<Font>("variable-gvar.ttf"));
+  ASSERT_EQ(f.fonts.back()->result, GFNT_OK);
+  f.faces.push_back(f.fonts.back()->face);
+  {
+    std::vector<std::vector<uint8_t>> shapes = {{},
+        gfnttest::build_glyf_glyph({{{0, 700, true}, {0, 800, true}, {200, 800, true}, {200, 700, true}}})};
+    std::vector<uint8_t> glyf, loca;
+    bool long_form = false;
+    gfnttest::build_glyf_and_loca(shapes, &glyf, &loca, &long_form);
+    f.add(gfnttest::build_sfnt(GFNT_FLAVOUR_TRUETYPE, {
+        {GFNT_TAG('h', 'e', 'a', 'd'), gfnttest::build_head(1000, long_form ? 1 : 0)},
+        {GFNT_TAG('h', 'h', 'e', 'a'), gfnttest::build_hhea(800, -200, 0, 2)},
+        {GFNT_TAG('h', 'm', 't', 'x'), gfnttest::build_hmtx({{500, 0}, {0, 0}})},
+        {GFNT_TAG('m', 'a', 'x', 'p'), gfnttest::build_maxp(2)},
+        {GFNT_TAG('c', 'm', 'a', 'p'), gfnttest::build_cmap({{3, 1, gfnttest::build_cmap_format4(
+            {{0x301, 0x301, static_cast<int16_t>(1 - 0x301), {}}, {0xFFFF, 0xFFFF, 1, {}}})}})},
+        {GFNT_TAG('g', 'l', 'y', 'f'), glyf},
+        {GFNT_TAG('l', 'o', 'c', 'a'), loca},
+    }));
+  }
+  std::vector<uint32_t> text = {'B', 0x301};
+  auto mark_offset = [&](const GFNT_ShapeOptions & o) {
+    GFNT_FaceRuns out{};
+    EXPECT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), 2, &o, nullptr, &out, nullptr), GFNT_OK);
+    EXPECT_EQ(out.count, 2u);
+    const int32_t y = out.count == 2 ? out.runs[1].run.glyphs[0].y_offset : 0;
+    gfnt_face_runs_free(&out);
+    return y;
+  };
+  std::vector<int32_t> seen;
+  for (const char * weight : {"wght=100", "wght=900"}) {
+    std::vector<GFNT_F2Dot14> where = normalised_location(f.faces[0], weight);
+    GFNT_Variation located{where.data(), where.size(), GFNT_DELTA_ROUND_HALF_UP};
+    GFNT_ShapeOptions all{};
+    all.variation = &located;
+    const GFNT_Variation * own[2] = {&located, nullptr};
+    GFNT_ShapeOptions each{};
+    each.face_variations = own;
+    EXPECT_EQ(mark_offset(each), mark_offset(all)) << weight;
+    seen.push_back(mark_offset(each));
+  }
+  EXPECT_NE(seen[0], seen[1]) << "the weight must move B's ink for this to say anything";
+}
+
 TEST(ShapeFallback, RefusesNoFacesAndEmptyTextIsEmpty) {
   Faces f;
   f.add(small_font({}, 4));

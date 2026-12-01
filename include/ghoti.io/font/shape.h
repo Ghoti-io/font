@@ -147,6 +147,13 @@ typedef struct GFNT_ShapeOptions {
   const GFNT_ShapeFeature * features; ///< Or NULL.
   size_t feature_count;               ///< How many entries @p features has.
   const GFNT_Variation * variation;   ///< The location in the design space, or NULL.
+  /**
+   * For ::gfnt_faces_shape() and ::gfnt_faces_shape_bidi(): each face's own location, one entry per face
+   * of the list (NULL for that face's default), in place of @p variation, for a list whose faces are
+   * located apart (CSS clamps `font-weight` and the other axes to each face's own range). NULL to use
+   * @p variation for every face. ::gfnt_face_shape() ignores it.
+   */
+  const GFNT_Variation * const * face_variations;
   float point_size;                   ///< The size in points, or 0 for none: Apple's `trak` tracks by it.
   uint32_t ppem;                      ///< The size in pixels per em, or 0 for none: a hinting `Device` table is read for it.
   /**
@@ -366,7 +373,9 @@ GFNT_API size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph
  * @param count How many code points.
  * @param options As for ::gfnt_face_shape(). When it names no script, the text's
  *   own is used for every stretch, so they agree. A feature's range is cut to
- *   each stretch. A variation location applies to every face.
+ *   each stretch. A variation location applies to every face, unless
+ *   ::GFNT_ShapeOptions::face_variations gives each face its own (and the extents
+ *   that place a borrowed mark are read at its face's location).
  * @param allocator Or NULL for the default. The result keeps the pointer.
  * @param out Receives the stretches; written only on success.
  * @param error Receives a diagnostic on failure, or NULL.

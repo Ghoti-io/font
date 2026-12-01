@@ -147,6 +147,11 @@ typedef struct Stack {
   double advance;  ///< How wide the base is.
 } Stack;
 
+/** The location face @p f of a list is shaped at: its own when the options give one per face. */
+static const GFNT_Variation * variation_of(const GFNT_ShapeOptions * options, size_t f) {
+  return options->face_variations ? options->face_variations[f] : options->variation;
+}
+
 static double em_of(const GFNT_Face * face) {
   uint16_t upem = 0;
   return gfnt_face_units_per_em(face, &upem, NULL) == GFNT_OK && upem
@@ -317,6 +322,7 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
   for (size_t i = 0; i < count && r == GFNT_OK;) {
     size_t end = i + 1;
     GFNT_ShapeOptions part = resolved;
+    GFNT_ShapeOptions located = resolved;   /* the stretch's face's location, for the ink of its marks */
     GFNT_ShapeFeature * features = NULL;
     GFNT_FaceRun * run = &result.runs[result.count];
     while (end < count && pick[end] == pick[i]) {
@@ -330,6 +336,9 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
       break;
     }
     part.features = features;
+    part.variation = variation_of(&resolved, pick[i]);
+    part.face_variations = NULL;
+    located.variation = part.variation;
     run->face = pick[i];
     run->start = i;
     run->length = end - i;
@@ -344,9 +353,9 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
       }
       result.count++;
       if (!vertical && is_mark(codepoints[i])) {
-        stack_over(run, faces[pick[i]], codepoints, &resolved, rtl, &stack);
+        stack_over(run, faces[pick[i]], codepoints, &located, rtl, &stack);
       }
-      measure(run, faces[pick[i]], codepoints, &resolved, &stack);
+      measure(run, faces[pick[i]], codepoints, &located, &stack);
     }
     i = end;
   }

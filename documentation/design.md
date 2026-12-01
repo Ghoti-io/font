@@ -2198,6 +2198,16 @@ stays behind its base. The data is `unicode`'s (the font's third dependency). A
 font with no `GPOS` has its marks **positioned by the shaper**, from the base's
 box and the mark's combining class (`fallback.c`).
 
+**A list of faces** (`gfnt_faces_shape()`, and `gfnt_faces_shape_bidi()` for a
+mixed paragraph) gives each cluster to the first face that maps all of it, shapes
+each stretch of one face on its own (no ligature or join across a change of face),
+and returns which face shaped each stretch (M8). A mark taken from a later face than
+its base is centred over the base's ink and stacked on the cluster's marks so far.
+The faces are shaped at one location (`GFNT_ShapeOptions::variation`) or each at its
+own (`face_variations`, one entry per face), because CSS clamps the weight, width
+and slant to each face's own range, so the faces of one list are located apart; the
+extents that place a borrowed mark are read at its base's face's location.
+
 A run is shaped by **a shaper chosen from its script** (`shaper.c`): the default,
 the Arabic one for the scripts that join (joining forms from a state machine over
 each letter's joining type, run one feature at a time in the specification's

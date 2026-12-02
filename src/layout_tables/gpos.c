@@ -331,6 +331,7 @@ static bool gfnt_gpos_pair(GFNT_LApply * c, size_t sub) {
             &b->pos[b->idx]);
         (void)gfnt_gpos_apply_value(c, format2, set, record + 2 + 2 * (size_t)len1,
             &b->pos[at]);
+        gfnt_lbuf_unsafe_range(b, b->idx, at);
         b->idx = at;
         if (len2) {
           b->idx++;
@@ -357,6 +358,7 @@ static bool gfnt_gpos_pair(GFNT_LApply * c, size_t sub) {
     (void)gfnt_gpos_apply_value(c, format1, sub, record, &b->pos[b->idx]);
     (void)gfnt_gpos_apply_value(c, format2, sub, record + 2 * (size_t)len1,
         &b->pos[at]);
+    gfnt_lbuf_unsafe_range(b, b->idx, at);
     b->idx = at;
     if (len2) {
       b->idx++;
@@ -445,6 +447,7 @@ static bool gfnt_gpos_cursive(GFNT_LApply * c, size_t sub) {
   }
   i = it.idx;
   j = b->idx;
+  gfnt_lbuf_unsafe_range(b, i, j);
   gfnt_gpos_anchor(c, exit_anchor, &exit_x, &exit_y);
   gfnt_gpos_anchor(c, entry, &entry_x, &entry_y);
   if (c->vertical) {

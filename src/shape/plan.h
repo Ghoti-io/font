@@ -147,6 +147,13 @@ struct GFNT_Shaper {
   bool fallback_position;
   /** The GPOS script this shaper insists on, or 0 for any. */
   GFNT_Tag gpos_tag;
+  /**
+   * A cut between any two clusters of a run this shaper shaped may change the shaping (its syllables are
+   * reordered, composed or split across the cut), so every glyph that begins a cluster is flagged
+   * ::GFNT_GLYPH_UNSAFE_TO_BREAK. The shaper that does it by what its rules read, as Arabic's joining does, leaves this
+   * off and flags by that.
+   */
+  bool unsafe_everywhere;
 };
 
 /** The plan: the features with their bits, and the lookups of each table. */

@@ -1506,4 +1506,5 @@ const GFNT_Shaper gfnt_shaper_indic = {
   .setup_masks = indic_setup_masks,
   .zero_width_marks = 0,
   .fallback_position = false,
+  .unsafe_everywhere = true,
 };

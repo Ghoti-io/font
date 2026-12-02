@@ -877,6 +877,30 @@ TEST(ShapeKern, APairIsSharedBetweenTheTwoGlyphsAndTheSecondMovesWithItsShare) {
   EXPECT_EQ(g[3].x_offset, -25);
 }
 
+TEST(ShapeKern, ATablePairFlagsTheGlyphItKernsAgainstAndNoOtherCutIsUnsafe) {
+  // A B -50, B C +20, C D -51: a cut before B, C or D would shape the halves apart and lose the pair. A cut before
+  // A is no cut. "AC" has no pair, so it is safe to cut between them.
+  Font font(small_font({{GFNT_TAG('k', 'e', 'r', 'n'),
+      kern_format0({{1, 2, -50}, {2, 3, 20}, {3, 4, -51}})}}));
+  auto flags = [&](const std::vector<uint32_t> & text) {
+    GFNT_ShapeOptions options{};
+    GFNT_ShapedRun run{};
+    std::vector<int> out;
+
+    options.script = tag4("latn");
+    EXPECT_EQ(gfnt_face_shape(font.face, text.data(), text.size(), &options, nullptr, &run, nullptr), GFNT_OK);
+    for (size_t i = 0; i < run.count; i++) {
+      out.push_back((run.glyphs[i].flags & GFNT_GLYPH_UNSAFE_TO_BREAK) != 0);
+    }
+    gfnt_shaped_run_free(&run);
+    return out;
+  };
+
+  EXPECT_EQ(flags(cps("ABCD")), (std::vector<int>{0, 1, 1, 1}));
+  EXPECT_EQ(flags(cps("AC")), (std::vector<int>{0, 0}));
+  EXPECT_EQ(flags(cps("ABD")), (std::vector<int>{0, 1, 0}));
+}
+
 TEST(ShapeKern, KerningOffLeavesTheTableAlone) {
   Glyphs g = shape_bytes(
       small_font({{GFNT_TAG('k', 'e', 'r', 'n'), kern_format0({{1, 2, -50}})}}),

@@ -136,4 +136,5 @@ const GFNT_Shaper gfnt_shaper_thai = {
   .normalization = GFNT_NORM_COMPOSED_DIACRITICS,
   .zero_width_marks = 2,
   .fallback_position = false,
+  .unsafe_everywhere = true,
 };

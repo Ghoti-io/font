@@ -2082,10 +2082,8 @@ The output of shaping one run: an array of `GFNT_ShapedGlyph`, each a glyph id,
 of every glyph** (the index of the first code point of the cluster it belongs
 to), and whether it is a synthetic form (9.5.1); and the run's script, language,
 synthetic scales and lookup counts. A list of faces returns the face that shaped
-each stretch (M8, 9.6). No unsafe-to-break or unsafe-to-concatenate flags are
-reported yet: a caller that breaks lines cannot tell where reshaping a line's
-edge would change it, which a line layout needs before it can reshape there
-(HarfBuzz's definitions are the ones to follow when they are added).
+each stretch (M8, 9.6). Each glyph also says whether a cut of the text just before its cluster is unsafe
+(`GFNT_GLYPH_UNSAFE_TO_BREAK`, 9.3.1); no unsafe-to-concatenate flag is reported.
 
 Cluster semantics follow HarfBuzz's *monotone graphemes* level by default:
 clusters are non-decreasing in logical order, a grapheme cluster is never
@@ -2096,6 +2094,36 @@ levels are options. M6 is why the cluster array is not optional.
 Distances come out in font units, unscaled, so that a caller wanting a PDF's
 1000/em widths and one wanting pixels each scale them once, its own way; a
 synthetic glyph's are already reduced by its scale.
+
+#### 9.3.1 Unsafe to break
+
+A line layout cuts a run of text into lines after shaping it whole, and a line edge keeps the glyphs it had inside
+the run unless the cut is known to change nothing. `GFNT_ShapedGlyph::flags` carries that: a glyph with
+`GFNT_GLYPH_UNSAFE_TO_BREAK` is one whose cluster begins at a code point where cutting the text and shaping the two
+halves apart (as the same script, direction and features) may give other glyphs, advances or offsets than the whole's.
+It is HarfBuzz's `HB_GLYPH_FLAG_UNSAFE_TO_BREAK` and is a guarantee one way only: a cut at the start of a cluster
+none of whose glyphs has it is safe, and one that has it may or may not be. A cut at a code point that begins no
+cluster (inside a ligature or a composed character) is not safe and no glyph says so. The halves must be shaped as the
+run was: with its script given, not found again from the half, which for a tatweel and a mark (Common) is another
+shaper, and with its direction.
+
+What sets it, by what each reads: a context or chain lookup that matched (its input, backtrack and lookahead, the
+glyphs a skipped mark lies between included); a `GPOS` pair, cursive or mark attachment, for the glyphs from the
+glyph it reads to the one it moved; a `kern` table pair; a mark, wherever it is placed against what it follows;
+Arabic joining, wherever the state machine's action for a letter, or what it does from there on, differs from what it
+would do at the start of a run (so the first letter after a letter that cannot join forward is not flagged); and,
+for every cluster of the run, the shapers that reorder, compose or split syllables (Indic, Universal, Khmer,
+Myanmar, Hangul, Thai) and any run with a `kerx`, a `morx`, or a `kern` state machine or cross-stream table, whose
+machines are not followed. A flag is recorded on the glyph that follows the pair in the order the lookups ran in,
+and turned into the code point it cuts at (the later cluster of the two) only when the run is done, so that it
+comes out right in either direction.
+
+It is held to its definition by `tests/unit/test_unsafe_break.cpp`, which needs no other shaper's answer: for every text
+over a fixture's characters up to three long, and some thousands of random ones, it shapes the whole and the two
+halves of every cut and requires that any cut that changes the result be flagged. The layout fixtures, the Arabic joining
+fixture and (with `GFNT_UNSAFE_FONTS` naming files) real Latin, Arabic and Hebrew fonts pass with nothing missed;
+the layout fixtures are run with no feature, with every stylistic set on and with each one alone (their contexts sit under those). Not exercised by any fixture here: the Indic, Universal, Khmer, Myanmar, Hangul and Thai shapers (flagged everywhere, which is safe by construction), a `kern` or `kerx` state machine, and a chain lookup with two backtrack glyphs. Over the layout fixtures and most Latin fonts the flags are exactly the cuts that change the shaping, and over
+DejaVu and a few others a good deal more (a context that matched without changing anything still flags).
 
 ### 9.4 Kerning
 

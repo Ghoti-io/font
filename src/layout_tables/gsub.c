@@ -393,8 +393,7 @@ static bool gfnt_gsub_reverse_chain(GFNT_LApply * c, size_t sub) {
     }
     end_index = it.idx + 1;
   }
-  (void)start_index;
-  (void)end_index;
+  gfnt_lbuf_unsafe_context(b, backtrack_count != 0, start_index, end_index);
   {
     GFNT_LInfo * cur = gfnt_lbuf_cur(b);
     uint32_t out = gfnt_lu16(c, substitutes_at + 2 + 2 * (size_t)index);

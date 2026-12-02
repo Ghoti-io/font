@@ -486,4 +486,5 @@ const GFNT_Shaper gfnt_shaper_myanmar = {
   .setup_masks = myanmar_setup_masks,
   .zero_width_marks = 1,
   .fallback_position = false,
+  .unsafe_everywhere = true,
 };

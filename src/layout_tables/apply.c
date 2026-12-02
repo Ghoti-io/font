@@ -409,6 +409,7 @@ static bool gfnt_l_context_rule(GFNT_LApply * c, size_t rule,
           positions, NULL)) {
     return false;
   }
+  gfnt_lbuf_unsafe_context(c->buf, false, 0, match_end);
   gfnt_l_apply_lookup(c, input_count, positions, lookup_count, records,
       match_end);
   return true;
@@ -483,6 +484,7 @@ bool gfnt_l_context_apply(GFNT_LApply * c, size_t subtable) {
             positions, NULL)) {
       return false;
     }
+    gfnt_lbuf_unsafe_context(c->buf, false, 0, match_end);
     gfnt_l_apply_lookup(c, input_count, positions, lookup_count, records,
         match_end);
     return true;
@@ -551,6 +553,7 @@ static bool gfnt_l_chain_rule(GFNT_LApply * c, size_t at,
           &start_index)) {
     return false;
   }
+  gfnt_lbuf_unsafe_context(c->buf, backtrack_count != 0, start_index, end_index);
   gfnt_l_apply_lookup(c, input_count, positions, lookup_count, records_at,
       match_end);
   return true;

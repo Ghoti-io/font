@@ -269,6 +269,16 @@ static void gfnt_arabic_apply_masks(const GFNT_ArabicData * data,
       continue;
     }
     entry = &gfnt_arabic_states[state][type];
+    {
+      // A cut before this letter restarts the machine, so it is unsafe if the letter or the letter before would
+      // come out differently from a start. (Where only the next state differed, so would an action; checked
+      // over the table.)
+      const GFNT_ArabicStateEntry * fresh = &gfnt_arabic_states[0][type];
+
+      if (entry->prev_action != fresh->prev_action || entry->curr_action != fresh->curr_action) {
+        buf->info[i].flags |= GFNT_GF_UNSAFE_TO_BREAK;
+      }
+    }
     if (entry->prev_action != GFNT_AR_NONE && prev != (size_t)-1) {
       action[prev] = entry->prev_action;
     }

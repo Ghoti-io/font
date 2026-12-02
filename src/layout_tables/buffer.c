@@ -345,6 +345,29 @@ void gfnt_lbuf_merge_clusters(GFNT_LBuffer * b, size_t start, size_t end) {
   }
 }
 
+void gfnt_lbuf_unsafe_context(GFNT_LBuffer * b, bool back, size_t back_start, size_t end) {
+  const size_t bl = gfnt_lbuf_backtrack_len(b);
+  size_t i;
+
+  if (back && back_start < bl) {
+    for (i = back_start + 1; i < bl; i++) {
+      b->out_info[i].flags |= GFNT_GF_UNSAFE_TO_BREAK;
+    }
+    if (b->idx < b->len) {
+      b->info[b->idx].flags |= GFNT_GF_UNSAFE_TO_BREAK;
+    }
+  }
+  for (i = b->idx + 1; i < end && i < b->len; i++) {
+    b->info[i].flags |= GFNT_GF_UNSAFE_TO_BREAK;
+  }
+}
+
+void gfnt_lbuf_unsafe_range(GFNT_LBuffer * b, size_t first, size_t last) {
+  for (size_t i = first + 1; i <= last && i < b->len; i++) {
+    b->info[i].flags |= GFNT_GF_UNSAFE_TO_BREAK;
+  }
+}
+
 size_t gfnt_lbuf_backtrack_len(const GFNT_LBuffer * b) {
   return b->have_output ? b->out_len : b->idx;
 }

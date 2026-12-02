@@ -103,6 +103,7 @@ extern "C" {
 #define GFNT_GF_HIDDEN 0x08u
 #define GFNT_GF_MARK 0x10u          ///< General category Mn, Mc or Me.
 #define GFNT_GF_CONTINUATION 0x20u  ///< Belongs to the grapheme before it.
+#define GFNT_GF_UNSAFE_TO_BREAK 0x80u ///< A break just before this glyph's cluster would change the shaping.
 #define GFNT_GF_RTLM 0x40u          ///< Right-to-left text left this character as it was: `rtlm` applies.
 
 /** One glyph of the run, in the order HarfBuzz keeps: parallel to ::GFNT_LPos. */
@@ -335,6 +336,14 @@ bool gfnt_lbuf_output_glyph(GFNT_LBuffer * b, uint32_t glyph);
 bool gfnt_lbuf_skip_glyph(GFNT_LBuffer * b);
 bool gfnt_lbuf_delete_glyph(GFNT_LBuffer * b);
 void gfnt_lbuf_merge_clusters(GFNT_LBuffer * b, size_t start, size_t end);
+/**
+ * Say that a cut anywhere inside what a lookup just read would change the shaping: the glyphs it matched (from the
+ * cursor to @p end, exclusive, in the input) and, when @p back is true, the backtrack glyphs from backtrack index
+ * @p back_start. Each glyph after the first of that stretch is flagged, for a cut just before it.
+ */
+void gfnt_lbuf_unsafe_context(GFNT_LBuffer * b, bool back, size_t back_start, size_t end);
+/** The same for glyphs [@p first, @p last] of an array that is worked in place (positioning). */
+void gfnt_lbuf_unsafe_range(GFNT_LBuffer * b, size_t first, size_t last);
 size_t gfnt_lbuf_backtrack_len(const GFNT_LBuffer * b);
 size_t gfnt_lbuf_lookahead_len(const GFNT_LBuffer * b);
 uint32_t gfnt_lbuf_allocate_lig_id(GFNT_LBuffer * b);

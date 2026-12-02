@@ -409,4 +409,5 @@ const GFNT_Shaper gfnt_shaper_khmer = {
   .setup_masks = khmer_setup_masks,
   .zero_width_marks = 0,
   .fallback_position = false,
+  .unsafe_everywhere = true,
 };

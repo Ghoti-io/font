@@ -964,4 +964,5 @@ const GFNT_Shaper gfnt_shaper_use = {
   .setup_masks = use_setup_masks,
   .zero_width_marks = 1,
   .fallback_position = false,
+  .unsafe_everywhere = true,
 };

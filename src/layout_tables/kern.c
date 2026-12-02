@@ -471,6 +471,8 @@ static void gfnt_kern_run(const GFNT_Reader * r, GFNT_LApply * c, GFNT_LBuffer *
           int32_t kern1 = kern >> 1;
           int32_t kern2 = kern - kern1;
 
+          gfnt_lbuf_unsafe_range(b, i, j);
+
           b->pos[i].x_advance += kern1;
           b->pos[j].x_advance += kern2;
           b->pos[j].x_offset += kern2;

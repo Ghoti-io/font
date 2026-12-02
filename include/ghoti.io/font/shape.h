@@ -218,7 +218,25 @@ typedef struct GFNT_ShapedGlyph {
    * superscript's offset already holds its shift.
    */
   uint8_t synthetic;
+  /**
+   * GFNT_GLYPH_UNSAFE_TO_BREAK, or 0. See that flag.
+   */
+  uint8_t flags;
 } GFNT_ShapedGlyph;
+
+/**
+ * @brief ::GFNT_ShapedGlyph::flags: breaking the text just before this glyph's cluster is unsafe.
+ *
+ * If the text is cut at the first code point of this glyph's cluster and the two halves are shaped on their own,
+ * the glyphs may differ from the whole run's (a ligature, a contextual form, a kerning pair, a joining form
+ * or a mark's attachment crosses the cut), so a caller that wraps lines there has to shape each side again.
+ * A cut at the first code point of a cluster none of whose glyphs has the flag is safe: the halves shaped alone are
+ * the whole run's glyphs, the same advances and offsets, split there. A cut at a code point that begins no
+ * cluster (inside a ligature or a composed character) is not safe either, and is not flagged, as no glyph
+ * begins there. HarfBuzz's HB_GLYPH_FLAG_UNSAFE_TO_BREAK, with the same meaning; the flag may be set where a
+ * cut would in fact be safe (it is a guarantee one way only), never left off where it would not.
+ */
+#define GFNT_GLYPH_UNSAFE_TO_BREAK 1u
 
 /** @brief ::GFNT_ShapedGlyph::synthetic: a synthetic small capital. */
 #define GFNT_SYNTHETIC_SMALL_CAP 1u

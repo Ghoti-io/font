@@ -399,6 +399,8 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   GFNT_ShapedRun run;
   uint32_t space = 0;
   GFNT_LInfo * chars = NULL;
+  uint8_t * unsafe_cut = NULL;
+  bool blanket;
   size_t chars_len = 0;
   size_t chars_capacity = 0;
   bool native_rtl;
@@ -814,6 +816,34 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
         !native_rtl && !gfnt_morx_present(face, vertical), !native_rtl,
         !native_rtl, vertical);
   }
+  // Where a cut of the text would change the shaping, as the code point it is before: the lookups flagged the
+  // glyphs whose neighbour before them (in the order they ran in, which is the text's) they read, and a mark
+  // is flagged for what it is placed against. The glyph that begins the later of the two clusters is the one that
+  // says so, in whichever order the run is drawn in.
+  unsafe_cut = allocator->calloc_fn(allocator->ctx, count + 1, 1);
+  if (!unsafe_cut) {
+    result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+        "no memory for the shaped run");
+    goto done;
+  }
+  // What `kerx` and `morx`, and a `kern` that is a state machine or runs across the stream, do is read from the
+  // glyphs by machines that are not followed here: with any of them in play every cut is called unsafe. (A `kern`
+  // pair table flags the pairs it adjusts.)
+  blanket = plan.shaper->unsafe_everywhere || plan.apply_kerx || plan.kern_state_machine
+      || plan.kern_cross_stream || gfnt_morx_present(face, vertical);
+  for (i = 1; i < buf.len; i++) {
+    const uint32_t a = buf.info[i - 1].cluster, b = buf.info[i].cluster;
+
+    if (a != b && (blanket
+            || (buf.info[i].flags & (GFNT_GF_UNSAFE_TO_BREAK | GFNT_GF_MARK | GFNT_GF_CONTINUATION))
+            || (buf.info[i].props & GFNT_PROP_MARK))) {
+      const uint32_t cut = a > b ? a : b;
+
+      if (cut <= count) {
+        unsafe_cut[cut] = 1;
+      }
+    }
+  }
   // The run is turned into the order it is drawn in before the default-ignorables
   // are dealt with, so that the clusters of those taken out go the way HarfBuzz
   // sends them in right-to-left text.
@@ -880,7 +910,9 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   for (i = 0; i < buf.len; i++) {
     run.glyphs[i] = (GFNT_ShapedGlyph){buf.info[i].glyph, buf.info[i].cluster,
         buf.pos[i].x_advance, buf.pos[i].y_advance, buf.pos[i].x_offset,
-        buf.pos[i].y_offset, 0};
+        buf.pos[i].y_offset, 0,
+        (uint8_t)(buf.info[i].cluster <= count && unsafe_cut[buf.info[i].cluster]
+                ? GFNT_GLYPH_UNSAFE_TO_BREAK : 0)};
   }
   run.count = buf.len;
   run.script = plan.tables[0].present ? plan.tables[0].script
@@ -891,6 +923,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   result = GFNT_OK;
 
 done:
+  allocator->free_fn(allocator->ctx, unsafe_cut);
   allocator->free_fn(allocator->ctx, chars);
   gfnt_lbuf_free(&buf);
   gfnt_plan_free(&plan);

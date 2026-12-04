@@ -191,7 +191,7 @@ case "$(uname -s)" in
     stubs="$work/stubs"
     mkdir -p "$stubs"
     printf 'int gstub_ref(void) { return 1; }\n' > "$work/stub.c"
-    link_family="$(printf '%s\n' cutil cutil-extra $FAMILY runtime-core lang-tang text $allowed_list | sort -u)"
+    link_family="$(printf '%s\n' cutil cutil-extra $FAMILY "$lib" runtime-core lang-tang text $allowed_list | sort -u)"
     stub_ok=1
     for s in $link_family; do
       $CC -shared -fPIC -o "$stubs/libghoti.io-$s-0.so" "$work/stub.c" \

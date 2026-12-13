@@ -105,24 +105,23 @@ static void choose(const GFNT_Face * const * faces, size_t n,
   }
 }
 
-/** The features of the run, cut to [start, start + length) and rebased. */
-static GFNT_Result cut_features(const GFNT_ShapeOptions * options, size_t start,
+/** The features of a list, cut to [start, start + length) and rebased. */
+static GFNT_Result cut_features(const GFNT_ShapeFeature * from, size_t from_count, size_t start,
     size_t length, const GFNT_Allocator * allocator, GFNT_ShapeFeature ** out,
     size_t * out_count) {
   GFNT_ShapeFeature * list = NULL;
   size_t m = 0;
   *out = NULL;
   *out_count = 0;
-  if (!options->feature_count) {
+  if (!from_count) {
     return GFNT_OK;
   }
-  list = allocator->calloc_fn(allocator->ctx, options->feature_count,
-      sizeof *list);
+  list = allocator->calloc_fn(allocator->ctx, from_count, sizeof *list);
   if (!list) {
     return GFNT_ERR_OOM;
   }
-  for (size_t k = 0; k < options->feature_count; k++) {
-    GFNT_ShapeFeature f = options->features[k];
+  for (size_t k = 0; k < from_count; k++) {
+    GFNT_ShapeFeature f = from[k];
     size_t end = f.end == GFNT_SHAPE_END ? GFNT_SHAPE_END : f.end;
     if (f.start >= start + length || (end != GFNT_SHAPE_END && end <= start)) {
       continue;
@@ -257,8 +256,12 @@ static void stack_over(GFNT_FaceRun * run, const GFNT_Face * face,
   }
 }
 
-GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
-    const uint32_t * codepoints, size_t count, const GFNT_ShapeOptions * options,
+/**
+ * gfnt_faces_shape() of a text that begins @p base code points into the one the options' feature ranges are
+ * counted in (a level run of gfnt_faces_shape_bidi()).
+ */
+static GFNT_Result faces_shape_at(const GFNT_Face * const * faces, size_t face_count,
+    const uint32_t * codepoints, size_t count, size_t base, const GFNT_ShapeOptions * options,
     const GFNT_Allocator * allocator, GFNT_FaceRuns * out, GFNT_Error * error) {
   static const GFNT_ShapeOptions defaults;
   GFNT_ShapeOptions resolved;
@@ -284,6 +287,16 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
   }
   if (!allocator) {
     allocator = gfnt_allocator_default();
+  }
+  if (options->face_features) {
+    if (!options->face_feature_counts) {
+      return GFNT_ERR_INVALID;
+    }
+    for (size_t f = 0; f < face_count; f++) {
+      if (options->face_feature_counts[f] && !options->face_features[f]) {
+        return GFNT_ERR_INVALID;
+      }
+    }
   }
   memset(&result, 0, sizeof result);
   result.allocator = allocator;
@@ -328,8 +341,9 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
     while (end < count && pick[end] == pick[i]) {
       end++;
     }
-    r = cut_features(&resolved, i, end - i, allocator, &features,
-        &part.feature_count);
+    r = cut_features(resolved.face_features ? resolved.face_features[pick[i]] : resolved.features,
+        resolved.face_features ? resolved.face_feature_counts[pick[i]] : resolved.feature_count,
+        base + i, end - i, allocator, &features, &part.feature_count);
     if (r != GFNT_OK) {
       gfnt_error_set(error, r, 0, 0, GFNT_GLYPH_NONE,
           "no memory for the features of a stretch");
@@ -338,6 +352,8 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
     part.features = features;
     part.variation = variation_of(&resolved, pick[i]);
     part.face_variations = NULL;
+    part.face_features = NULL;
+    part.face_feature_counts = NULL;
     located.variation = part.variation;
     run->face = pick[i];
     run->start = i;
@@ -388,28 +404,23 @@ void gfnt_face_runs_free(GFNT_FaceRuns * runs) {
   memset(runs, 0, sizeof *runs);
 }
 
+GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
+    const uint32_t * codepoints, size_t count, const GFNT_ShapeOptions * options,
+    const GFNT_Allocator * allocator, GFNT_FaceRuns * out, GFNT_Error * error) {
+  return faces_shape_at(faces, face_count, codepoints, count, 0, options, allocator, out, error);
+}
+
 /** Shape one level run into @p out, rebased to the whole text. */
 static GFNT_Result bidi_part(const GFNT_Face * const * faces, size_t face_count,
     const uint32_t * codepoints, size_t start, size_t length, bool rtl,
     const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
     GFNT_FaceRuns * out, GFNT_Error * error) {
   GFNT_ShapeOptions part = *options;
-  GFNT_ShapeFeature * features = NULL;
   GFNT_Result r;
 
   part.direction = rtl ? GFNT_DIRECTION_RTL : GFNT_DIRECTION_LTR;
-  r = cut_features(options, start, length, allocator, &features,
-      &part.feature_count);
-  if (r != GFNT_OK) {
-    return gfnt_error_set(error, r, 0, 0, GFNT_GLYPH_NONE,
-        "no memory for the features of a level run");
-  }
-  part.features = features;
-  r = gfnt_faces_shape(faces, face_count, codepoints + start, length, &part,
+  r = faces_shape_at(faces, face_count, codepoints + start, length, start, &part,
       allocator, out, error);
-  if (features) {
-    allocator->free_fn(allocator->ctx, features);
-  }
   for (size_t i = 0; r == GFNT_OK && i < out->count; i++) {
     out->runs[i].start += start;
     for (size_t g = 0; g < out->runs[i].run.count; g++) {

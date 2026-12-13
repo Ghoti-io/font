@@ -5698,6 +5698,67 @@ TEST(ShapeFallback, ARightToLeftTextComesBackLastStretchFirst) {
   gfnt_face_runs_free(&out);
 }
 
+TEST(ShapeFallback, EachFaceTakesItsOwnFeaturesWhenTheListGivesThem) {
+  // Face 0 has only "A"; the lowercase letters go to layout-gsub, whose `salt` has alternates of "a".
+  Faces f;
+  f.add(small_font({}, 2));
+  f.fonts.push_back(std::make_unique<Font>("layout-gsub.ttf"));
+  ASSERT_EQ(f.fonts.back()->result, GFNT_OK);
+  f.faces.push_back(f.fonts.back()->face);
+  const uint32_t salt = GFNT_TAG('s', 'a', 'l', 't');
+  auto glyphs = [&](const std::vector<uint32_t> & text, const GFNT_ShapeOptions & o, bool bidi) {
+    GFNT_FaceRuns out{};
+    EXPECT_EQ(bidi ? gfnt_faces_shape_bidi(f.faces.data(), 2, text.data(), text.size(), GFNT_BIDI_LTR, &o,
+                       nullptr, &out, nullptr)
+                   : gfnt_faces_shape(f.faces.data(), 2, text.data(), text.size(), &o, nullptr, &out, nullptr),
+        GFNT_OK);
+    V got;
+    for (size_t r = 0; r < out.count; r++) {
+      for (size_t g = 0; g < out.runs[r].run.count; g++) {
+        if (out.runs[r].face == 1) got.push_back(out.runs[r].run.glyphs[g].glyph);
+      }
+    }
+    gfnt_face_runs_free(&out);
+    return got;
+  };
+  const GFNT_ShapeFeature third[1] = {{salt, 3, 0, GFNT_SHAPE_END}};
+  const GFNT_ShapeFeature second[1] = {{salt, 2, 0, GFNT_SHAPE_END}};
+  const GFNT_ShapeFeature * lists[2] = {third, second};
+  const size_t counts[2] = {1, 1};
+  GFNT_ShapeOptions o{};
+  o.features = third;     // given per face, the list's features are not used
+  o.feature_count = 1;
+  o.face_features = lists;
+  o.face_feature_counts = counts;
+  EXPECT_EQ(glyphs(cps("Aa"), o, false), (V{kAAlt2})) << "the second face's own list, not the first's";
+
+  const GFNT_ShapeFeature * none[2] = {third, nullptr};
+  const size_t none_counts[2] = {1, 0};
+  o.face_features = none;
+  o.face_feature_counts = none_counts;
+  EXPECT_EQ(glyphs(cps("Aa"), o, false), (V{kA})) << "a face with an empty list has no features";
+
+  // A range is into the whole text, a level run's text beginning where it does: only the last "a" of
+  // "a", alef, "a" is in it.
+  const GFNT_ShapeFeature last[1] = {{salt, 2, 2, 3}};
+  const GFNT_ShapeFeature * ranged[2] = {nullptr, last};
+  const size_t ranged_counts[2] = {0, 1};
+  o.face_features = ranged;
+  o.face_feature_counts = ranged_counts;
+  const std::vector<uint32_t> mixed = {'a', 0x5D0, 'a'};
+  EXPECT_EQ(glyphs(mixed, o, false), (V{kA, kAAlt2}));
+  EXPECT_EQ(glyphs(mixed, o, true), (V{kA, kAAlt2}));
+
+  GFNT_FaceRuns out{};
+  const std::vector<uint32_t> text = cps("Aa");
+  o.face_feature_counts = nullptr;
+  EXPECT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), 2, &o, nullptr, &out, nullptr), GFNT_ERR_INVALID);
+  o.face_features = none;
+  const size_t wrong[2] = {1, 1};
+  o.face_feature_counts = wrong;
+  EXPECT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), 2, &o, nullptr, &out, nullptr), GFNT_ERR_INVALID);
+}
+
 TEST(ShapeFallback, EachFaceIsShapedAtItsOwnLocationWhenTheListGivesOne) {
   // The first face has only "A", so "B" goes to the second, a variable face whose feature variations turn
   // B into glyph 5 at wght=900 and leave it glyph 3 at its default. A location for the whole list moves it;

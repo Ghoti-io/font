@@ -2240,7 +2240,9 @@ its base is centred over the base's ink and stacked on the cluster's marks so fa
 The faces are shaped at one location (`GFNT_ShapeOptions::variation`) or each at its
 own (`face_variations`, one entry per face), because CSS clamps the weight, width
 and slant to each face's own range, so the faces of one list are located apart; the
-extents that place a borrowed mark are read at its base's face's location.
+extents that place a borrowed mark are read at its base's face's location. Features
+likewise are one list for the faces (`features`) or one per face (`face_features`),
+since `@font-feature-values` names a `font-variant-alternates` value per family.
 
 A run is shaped by **a shaper chosen from its script** (`shaper.c`): the default,
 the Arabic one for the scripts that join (joining forms from a state machine over

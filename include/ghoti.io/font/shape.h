@@ -154,6 +154,15 @@ typedef struct GFNT_ShapeOptions {
    * @p variation for every face. ::gfnt_face_shape() ignores it.
    */
   const GFNT_Variation * const * face_variations;
+  /**
+   * For ::gfnt_faces_shape() and ::gfnt_faces_shape_bidi(): each face's own features, one list per face
+   * of the list in place of @p features, with each list's length in @p face_feature_counts (CSS
+   * `@font-feature-values` names an alternate differently for each family). Ranges are into the whole
+   * text, as in @p features. NULL to apply @p features to every face; a face with a count of 0 gets
+   * none, and its list may be NULL. ::gfnt_face_shape() ignores both.
+   */
+  const GFNT_ShapeFeature * const * face_features;
+  const size_t * face_feature_counts; ///< How many entries each list of @p face_features has.
   float point_size;                   ///< The size in points, or 0 for none: Apple's `trak` tracks by it.
   uint32_t ppem;                      ///< The size in pixels per em, or 0 for none: a hinting `Device` table is read for it.
   /**
@@ -397,7 +406,8 @@ GFNT_API size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph
  * @param allocator Or NULL for the default. The result keeps the pointer.
  * @param out Receives the stretches; written only on success.
  * @param error Receives a diagnostic on failure, or NULL.
- * @return As ::gfnt_face_shape(); ::GFNT_ERR_INVALID also for no faces or a NULL face.
+ * @return As ::gfnt_face_shape(); ::GFNT_ERR_INVALID also for no faces, a NULL face, or @p options with
+ *   ::GFNT_ShapeOptions::face_features and no counts, or a NULL list with a count.
  */
 GFNT_API GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces,
     size_t face_count, const uint32_t * codepoints, size_t count,

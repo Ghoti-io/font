@@ -37,6 +37,7 @@
 #include <ghoti.io/font/variation.h>
 
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
 /** A directory nested deeper than this is a skip and is not entered. */
@@ -1230,6 +1231,11 @@ static GFNT_Result discover_consider_file(GFNT_FontSet * set, const char * path,
 static GFNT_Result discover_walk(GFNT_FontSet * set, const char * path,
     int depth, bool root_must_open, GFNT_Error * error);
 
+/** Byte order, for the names of one directory. */
+static int discover_name_order(const void * a, const void * b) {
+  return strcmp(*(char * const *)a, *(char * const *)b);
+}
+
 static GFNT_Result discover_walk_children(GFNT_FontSet * set, const char * path,
     int depth, char ** names, size_t name_count, GFNT_Error * error) {
   size_t i;
@@ -1344,6 +1350,10 @@ static GFNT_Result discover_walk(GFNT_FontSet * set, const char * path,
     names[name_count++] = copy;
   }
   gcu_dir_close(&directory);
+  /* A directory lists its entries in no fixed order, and the order of the set decides which of two faces answers. */
+  if (name_count > 1) {
+    qsort(names, name_count, sizeof *names, discover_name_order);
+  }
 
   result = discover_walk_children(set, path, depth, names, name_count, error);
   if (result == GFNT_OK) {

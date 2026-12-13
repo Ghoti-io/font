@@ -48,7 +48,9 @@
  * entered. A file that is not a font is neither a record nor a skip. A path
  * the walk found and could not read is a skip (::GFNT_ERR_IO). A font that
  * comes back ::GFNT_ERR_CORRUPT or ::GFNT_ERR_LIMIT is a skip, and the faces
- * already listed stay listed.
+ * already listed stay listed. Each directory's entries are walked in the byte
+ * order of their names, so the set lists the same tree in the same order on
+ * every filesystem.
  *
  * **Names.** The caller's aliases are copied first. `fonts.alias` adds a name
  * the table does not already have, and does not replace one. A target that

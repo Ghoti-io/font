@@ -12,6 +12,7 @@
 
 #include "test_helpers.h"
 #include "failing_allocator.h"
+#include "font_tree.h"
 
 #include <ghoti.io/cutil/dir.h>
 #include <ghoti.io/cutil/env.h>
@@ -20,6 +21,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -1457,3 +1459,26 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+TEST(Discover, TheSetListsFacesInTheByteOrderOfTheirNamesWhateverOrderTheyWereMade) {
+  Fonts fonts;
+  Spec spec;
+  spec.family = "Family";
+  const std::vector<uint8_t> face = face_bytes(spec);
+  const std::string bytes(face.begin(), face.end());
+  const std::vector<std::string> made = {"m.ttf", "c.ttf", "x.ttf", "a.ttf", "Z.ttf", "k.ttf", "b.ttf", "t.ttf",
+      "10.ttf", "2.ttf", "q.ttf", "e.ttf"};
+  for (const std::string & name : made) {
+    fonts.add_file(name, bytes);
+  }
+  const GFNT_FontSet * set = fonts.scan();
+  std::vector<std::string> listed;
+  for (size_t i = 0; i < gfnt_fontset_count(set); i++) {
+    const std::string path = gfnt_fontset_at(set, i)->path;
+    listed.push_back(path.substr(path.find_last_of("/\\") + 1));
+  }
+  std::vector<std::string> sorted = made;
+  std::sort(sorted.begin(), sorted.end());
+  EXPECT_EQ(listed, sorted);
+}
+

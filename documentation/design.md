@@ -1485,8 +1485,7 @@ unwanted.
 No LCD/ClearType filtering (a three-channel coverage output would be a later
 option), no stem darkening, no dropout control (which only matters for
 un-anti-aliased rendering of hinted outlines, which is absent), no embolden or
-oblique synthesis in the first release - synthetic styles are a fallback
-concern and belong with font discovery when it wants them.
+oblique synthesis in the rasterizer; §11.5 says when and by how much a caller is to draw them.
 
 ### 8.5 TrueType hinting
 
@@ -2365,7 +2364,29 @@ if no claimant maps it, and a face is accepted only if its `cmap` really maps th
 claim is a hint and never a proof. Faces are opened from their files on first need and stay open
 until the fallback is freed, because a paragraph laid out with them keeps the pointers it was given. Script
 preferences are the caller's (the faces on a machine do not say which Han face is Japanese).
-Synthetic bold and oblique are §16.
+
+### 11.5 Synthetic bold and oblique
+
+Matching selects a face and never makes one. When the face chosen is lighter or more upright than the query
+asked for, `gfnt_fontmatch_synthesis()` says so and the caller draws the difference; this library draws neither.
+It was measured in the pinned Chromium 156 and Firefox 158 on Ahem (one regular weight, no italic), by
+screenshot, at 9 to 100 pixels:
+
+- **When.** Both embolden when 600 or more is asked and the face applied is lighter (500 does not; 600 does),
+  and both skew when `italic` or `oblique` is asked and the face is neither. `font-synthesis-weight: none` and
+  `-style: none` are the caller's two flags. A variable face counts at the weight it was clamped to.
+- **Bold, how much.** Chromium's ink grows by `size * (1/24 at 9 px and below, 1/32 from 36 px, linear between)`
+  (Skia's), half on each side of the outline, and its **advances do not change**. `gfnt_fontsynthesis_embolden()` is
+  that, within 3 percent of the measured growth at every size. Firefox grows by `size/48` toward the right and
+  the top, and **adds that much to each advance**. The specification gives no amount, so the library follows
+  Chromium (a symmetric centerline stroke, advances untouched) and Firefox's wider advances are a recorded
+  divergence.
+- **Oblique, how much.** Chromium skews by 0.25 (14.04 degrees) for `italic` and for `oblique` at any angle;
+  Firefox by tan 14 degrees for `italic` and by tan of the angle for `oblique <angle>`. The library follows the
+  text (CSS Fonts 4: the angle asked for, 14 degrees for the keywords), which is Firefox's reading; Chromium's
+  `oblique 20deg` is a recorded divergence. The skew leaves advances alone in both browsers.
+
+`layout-inline` shapes with the face's own advances, so they never include either synthesis.
 
 ---
 
@@ -3215,7 +3236,7 @@ file or the request names it, and nowhere is there a function that pretends.
   them, and an SVG renderer is the caller's.
 - **The rest of AAT** (`feat` is read, as names, by `feat.h`: it lists features and settings and applies none; `kerx` format 3 is read by nothing the oracle runs - HarfBuzz 10.2.0 applies no kerning from a format 3 subtable, random ones included (`kerx_random_diff.py --kinds 3`, 300 fonts, none differ), and this library applies none either; `morx`, `kerx` 0/1/2/4/6 and `trak` are built, §9.6), **`.dfont`**,
   **Windows FNT/FON**, **`.eot`**, **Type 3**, **Type 42**, **Multiple Master**.
-- **Synthetic bold and oblique**, LCD filtering, stem darkening.
+- **Drawing synthetic bold and oblique** (§11.5 reports whether and by how much), LCD filtering, stem darkening.
 - **Hyphenation data**, **`SA` dictionaries**, and **Knuth-Plass** (layout's own non-goals are `layout-inline`'s, §10).
 - **Predefined CJK CMaps** for PDF.
 - **Font *rendering* of colour**: `COLR` v1 is returned as a paint graph, not

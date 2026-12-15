@@ -594,3 +594,38 @@ GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch
   }
   return result;
 }
+
+void gfnt_fontmatch_synthesis(const GFNT_FontQuery * query, const GFNT_FontMatch * match,
+    bool allow_weight, bool allow_style, GFNT_FontSynthesis * out) {
+  if (!out) {
+    return;
+  }
+  out->bold = false;
+  out->oblique = false;
+  out->oblique_angle = 0;
+  if (!query || !match) {
+    return;
+  }
+  // CSS Fonts 4: a bold is synthesized when 600 or more is asked and the face applied is lighter.
+  GFNT_F16Dot16 wanted = query->weight ? query->weight : 400 * 65536;
+  out->bold = allow_weight && wanted >= 600 * 65536 && match->weight < 600 * 65536;
+  // A slanted style is synthesized when the match has neither the italic nor an oblique angle.
+  if (allow_style && query->slant != GFNT_SLANT_ROMAN && match->italic == 0 && match->oblique == 0) {
+    out->oblique = true;
+    out->oblique_angle = query->slant == GFNT_SLANT_OBLIQUE && query->oblique_angle_set
+        ? query->oblique_angle : GFNT_OBLIQUE_DEFAULT_ANGLE;
+  }
+}
+
+GFNT_F16Dot16 gfnt_fontsynthesis_embolden(GFNT_F16Dot16 size) {
+  if (size <= 0) {
+    return 0;
+  }
+  // Skia: size * (1/24 at 9 and below, 1/32 at 36 and above, linear between), in integers:
+  // size/24 - size * (t / 27 em) / 96, where t is how far past 9 the size is, to 27.
+  const int64_t lo = 9 * 65536, span = 27 * 65536;
+  int64_t t = size <= lo ? 0 : size >= lo + span ? span : size - lo;
+  int64_t a = (int64_t)size * 4;
+  int64_t b = (int64_t)size * t / span;
+  return (GFNT_F16Dot16)((a - b + 48) / 96);
+}

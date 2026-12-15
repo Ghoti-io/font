@@ -905,3 +905,68 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+// Synthesis. The cases are the two rules both pinned browsers follow (measured on Ahem, a face
+// with one regular weight): 600 and up is emboldened when the face is lighter, a slanted style
+// is skewed when the face is neither italic nor oblique.
+
+static GFNT_FontSynthesis synth(double weight, GFNT_Slant slant, bool angle_set, double angle,
+    double matched_weight, double italic, double oblique, bool allow_weight = true,
+    bool allow_style = true) {
+  GFNT_FontQuery q;
+  gfnt_fontquery_init(&q);
+  q.weight = (GFNT_F16Dot16)(weight * 65536);
+  q.slant = slant;
+  q.oblique_angle_set = angle_set;
+  q.oblique_angle = (GFNT_F16Dot16)(angle * 65536);
+  GFNT_FontMatch m = {};
+  m.weight = (GFNT_F16Dot16)(matched_weight * 65536);
+  m.italic = (GFNT_F16Dot16)(italic * 65536);
+  m.oblique = (GFNT_F16Dot16)(oblique * 65536);
+  GFNT_FontSynthesis s;
+  gfnt_fontmatch_synthesis(&q, &m, allow_weight, allow_style, &s);
+  return s;
+}
+
+TEST(MatchSynthesis, BoldFromSixHundredWhenTheFaceIsLighter) {
+  EXPECT_FALSE(synth(400, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0).bold);
+  EXPECT_FALSE(synth(500, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0).bold);
+  EXPECT_TRUE(synth(600, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0).bold);
+  EXPECT_TRUE(synth(700, GFNT_SLANT_ROMAN, false, 0, 500, 0, 0).bold);
+  EXPECT_FALSE(synth(700, GFNT_SLANT_ROMAN, false, 0, 600, 0, 0).bold);
+  EXPECT_FALSE(synth(700, GFNT_SLANT_ROMAN, false, 0, 700, 0, 0).bold);
+  EXPECT_FALSE(synth(0, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0).bold);   // 0 asks for 400
+  EXPECT_FALSE(synth(700, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0, false).bold);  // synthesis-weight: none
+}
+
+TEST(MatchSynthesis, SkewWhenASlantIsAskedAndTheFaceHasNone) {
+  GFNT_FontSynthesis s = synth(400, GFNT_SLANT_ITALIC, false, 0, 400, 0, 0);
+  EXPECT_TRUE(s.oblique);
+  EXPECT_EQ(s.oblique_angle, GFNT_OBLIQUE_DEFAULT_ANGLE);
+  s = synth(400, GFNT_SLANT_OBLIQUE, true, 20, 400, 0, 0);   // Firefox 158 skews at 20 degrees
+  EXPECT_TRUE(s.oblique);
+  EXPECT_EQ(s.oblique_angle, 20 * 65536);
+  s = synth(400, GFNT_SLANT_OBLIQUE, false, 0, 400, 0, 0);
+  EXPECT_EQ(s.oblique_angle, GFNT_OBLIQUE_DEFAULT_ANGLE);
+  EXPECT_FALSE(synth(400, GFNT_SLANT_ROMAN, false, 0, 400, 0, 0).oblique);
+  EXPECT_FALSE(synth(400, GFNT_SLANT_ITALIC, false, 0, 400, 1, 0).oblique);    // an italic face
+  EXPECT_FALSE(synth(400, GFNT_SLANT_ITALIC, false, 0, 400, 0, 12).oblique);   // an oblique face
+  EXPECT_FALSE(synth(400, GFNT_SLANT_ITALIC, false, 0, 400, 0, 0, true, false).oblique);
+}
+
+TEST(MatchSynthesis, TheStrokeIsSkiasAndMatchesTheMeasuredInkGrowth) {
+  // Chromium 156's ink growth of an Ahem 'X' at 700, in pixels, by font size (screenshots,
+  // coverage summed along the middle row).
+  const struct { int size; double grew; } measured[] = {{9, 0.369}, {12, 0.478}, {16, 0.612},
+      {20, 0.737}, {24, 0.839}, {36, 1.098}, {48, 1.459}, {72, 2.251}, {100, 3.098}};
+  for (const auto & m : measured) {
+    double w = gfnt_fontsynthesis_embolden(m.size * 65536) / 65536.0;
+    EXPECT_NEAR(w, m.grew, m.grew * 0.03) << m.size;
+  }
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(0), 0);
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(-65536), 0);
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(36 * 65536), 36 * 65536 / 32);   // 1/32 from 36 up
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(72 * 65536), 72 * 65536 / 32);
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(9 * 65536), 9 * 65536 / 24);     // 1/24 to 9 down
+  EXPECT_EQ(gfnt_fontsynthesis_embolden(6 * 65536), 6 * 65536 / 24);
+}

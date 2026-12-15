@@ -42,7 +42,10 @@
  * and matching reports the value to set the axis to. ::gfnt_fontmatch_location() turns
  * that into the coordinates a shaper or an outline takes.
  *
- * **Not here.** Synthetic bold and oblique (design.md section 16) and `unicode-range`. Choosing a face for a *character* is the second half of
+ * **Synthesis** is reported, never applied: ::gfnt_fontmatch_synthesis() says whether the face
+ * chosen needs a synthetic bold or oblique, and by how much; drawing it is the caller's.
+ *
+ * **Not here.** `unicode-range`. Choosing a face for a *character* is the second half of
  * this header, ::GFNT_FontFallback.
  */
 
@@ -167,6 +170,55 @@ GFNT_API GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face,
     const GFNT_FontMatch * match, GFNT_F2Dot14 * out_coordinates, size_t capacity,
     size_t * out_count, GFNT_Error * error);
 
+
+/**
+ * @brief What a match lacks that the request asked for, and is to be drawn synthetically.
+ *
+ * Measured in the pinned Chromium 156 and Firefox 158 on Ahem, a face with a regular weight and no
+ * italic. The two agree on when to synthesize; they differ on how much, and the amounts here follow
+ * Chromium (the symmetric stroke) because the specification gives none.
+ */
+typedef struct GFNT_FontSynthesis {
+  /**
+   * Draw the glyphs emboldened: the requested weight is 600 or more and the weight applied is below
+   * 600. The caller strokes each outline, centered on it, with the width
+   * ::gfnt_fontsynthesis_embolden() gives for the size and fills it. The advances of the shaped run are
+   * the face's own and do not include it (Chromium; Firefox adds one stroke width to each advance, a
+   * recorded divergence).
+   */
+  bool bold;
+  /**
+   * Draw the glyphs skewed: a slanted style was asked for and the match is neither italic nor oblique.
+   * Each point moves right by `tan(oblique_angle)` times its height above the baseline.
+   */
+  bool oblique;
+  /** The angle in degrees clockwise from upright: the query's angle, or 14 for `italic`. */
+  GFNT_F16Dot16 oblique_angle;
+} GFNT_FontSynthesis;
+
+/**
+ * @brief Whether the face a match chose is to be emboldened or skewed to meet the query.
+ *
+ * @param query What was asked for.
+ * @param match What ::gfnt_fontset_match() chose for it.
+ * @param allow_weight False for `font-synthesis-weight: none`: no bold is reported.
+ * @param allow_style False for `font-synthesis-style: none`: no oblique is reported.
+ * @param out Receives the answer. Both flags are false when nothing is to be synthesized.
+ */
+GFNT_API void gfnt_fontmatch_synthesis(const GFNT_FontQuery * query, const GFNT_FontMatch * match,
+    bool allow_weight, bool allow_style, GFNT_FontSynthesis * out);
+
+/**
+ * @brief The width of the stroke that emboldens a run at @p size, in the unit of @p size.
+ *
+ * Skia's: 1/24 of the size up to 9 pixels, 1/32 from 36 and a straight line between (the pinned
+ * Chromium's ink grows by it, within 3 percent at every size from 9 to 100 pixels measured). The
+ * ink grows by this much in all, half on each side of the outline.
+ *
+ * @param size The font size, 16.16.
+ * @return The stroke width, 16.16.
+ */
+GFNT_API GFNT_F16Dot16 gfnt_fontsynthesis_embolden(GFNT_F16Dot16 size);
 
 /**
  * @brief The families to try first for a script (and optionally a language).

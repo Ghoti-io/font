@@ -158,6 +158,7 @@ struct Request {
   GFNT_Direction vertical = GFNT_DIRECTION_LTR;  ///< TTB or BTT, to override rtl.
   float point_size = 0;  ///< For `trak`, or 0.
   uint32_t ppem = 0;     ///< For a hinting device table, or 0.
+  bool ascender_origin = false;
 };
 
 /** The normalised coordinates of a location: every axis at its default but the named. */
@@ -209,6 +210,7 @@ GFNT_Result shape(const Font & font, const std::vector<uint32_t> & text,
   options.feature_count = features.size();
   options.point_size = request.point_size;
   options.ppem = request.ppem;
+  options.vertical_origin_ascender = request.ascender_origin;
   std::vector<GFNT_F2Dot14> coordinates =
       normalised_location(font.face, request.location);
   GFNT_Variation located{coordinates.data(), coordinates.size(), GFNT_DELTA_ROUND_HALF_UP };
@@ -732,6 +734,22 @@ TEST(ShapeVariation, VerticalTextAtALocationPutsTheOriginAtTheTopPhantomPoint) {
     EXPECT_EQ(g[0].x_offset, -200) << location;
     EXPECT_EQ(g[0].y_advance, -1000) << location;
   }
+}
+
+TEST(Shape, VerticalOriginAtTheAscenderForAFaceWithNoVerticalMetrics) {
+  // variable-gvar.ttf has neither VORG nor vmtx: asked for, every origin is the ascender, not the glyph's own box.
+  Font font("variable-gvar.ttf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  GFNT_LineMetrics metrics;
+  ASSERT_EQ(gfnt_face_line_metrics(font.face, GFNT_LINE_METRICS_FONT, nullptr, &metrics, nullptr), GFNT_OK);
+  Request request;
+  Glyphs g;
+  request.vertical = GFNT_DIRECTION_TTB;
+  request.ascender_origin = true;
+  ASSERT_EQ(shape(font, cps("A"), request, &g), GFNT_OK);
+  ASSERT_EQ(g.size(), 1u);
+  EXPECT_EQ(g[0].y_offset, -metrics.ascent);
+  EXPECT_EQ(g[0].x_offset, -200);
 }
 
 // --- the kern table, default ignorables, and marks without a GPOS ----------------

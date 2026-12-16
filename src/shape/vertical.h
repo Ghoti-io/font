@@ -53,4 +53,8 @@ bool gfnt_vertical_advance(const GFNT_Face * face, uint32_t glyph,
 bool gfnt_vertical_origin(const GFNT_Face * face, uint32_t glyph,
     const GFNT_Variation * variation, int32_t * out_x, int32_t * out_y);
 
+/** The origin at the ascender, for a face with neither `VORG` nor `vmtx`; false for a face with either. */
+bool gfnt_vertical_origin_ascender(const GFNT_Face * face, uint32_t glyph,
+    const GFNT_Variation * variation, int32_t * out_x, int32_t * out_y);
+
 #endif

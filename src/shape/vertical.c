@@ -263,3 +263,18 @@ bool gfnt_vertical_origin(const GFNT_Face * face, uint32_t glyph,
   *out_y = ascent;
   return true;
 }
+
+bool gfnt_vertical_origin_ascender(const GFNT_Face * face, uint32_t glyph, const GFNT_Variation * variation, int32_t * out_x,
+    int32_t * out_y) {
+  int32_t advance = 0;
+
+  if (gfnt_face_has_table(face, GFNT_TAG('V', 'O', 'R', 'G')) || gfnt_face_has_table(face, GFNT_TAG('v', 'm', 't', 'x'))) {
+    return false;
+  }
+  if (gfnt_shape_advance(face, glyph, variation, &advance) != GFNT_OK) {
+    advance = 0;
+  }
+  *out_x = advance / 2;
+  (void)vertical_line(face, variation, out_y);
+  return true;
+}

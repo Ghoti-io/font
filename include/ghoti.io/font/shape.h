@@ -192,6 +192,12 @@ typedef struct GFNT_ShapeOptions {
    */
   GFNT_F26Dot6 font_size_px;
   /**
+   * In vertical text, put the vertical origin of every glyph of a face with neither `VORG` nor `vmtx` at the face's ascender,
+   * so that the glyphs share a baseline whatever their own boxes are, as web browsers set upright text. False: each such glyph is
+   * centered by its own box, as HarfBuzz does.
+   */
+  bool vertical_origin_ascender;
+  /**
    * Shape the run as one horizontal composition that takes the space of a
    * single character in vertical text (CSS Writing Modes 4,
    * `text-combine-upright`): left to right whatever @p direction says, and no

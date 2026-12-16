@@ -695,7 +695,9 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
         buf.pos[i].y_advance = 0;
       }
       // The glyph is drawn with its vertical origin where the pen is.
-      if (gfnt_vertical_origin(face, buf.info[i].glyph, options->variation,
+      if ((options->vertical_origin_ascender
+              && gfnt_vertical_origin_ascender(face, buf.info[i].glyph, options->variation, &origin_x, &origin_y))
+          || gfnt_vertical_origin(face, buf.info[i].glyph, options->variation,
               &origin_x, &origin_y)) {
         buf.pos[i].x_offset -= origin_x;
         buf.pos[i].y_offset -= origin_y;

@@ -127,7 +127,7 @@ MUTANTS = [
      "a hinted point's y not turned down", None),
     (SCENE, "  h.fx = (int32_t)rq->frac_x;", "  h.fx = 0;", "a hinted glyph's fraction", None),
     (SCENE, "      || scale != rq->scale) {", "      ) {", "a request's scale not checked", None),
-    (SCENE, "      && gfnt_face_gasp_gridfit(font->face, rq->ppem)) {", "      ) {", "gasp ignored", None),
+    (SCENE, "          || gfnt_face_gasp_gridfit(font->face, rq->ppem))) {", "          || 1)) {", "gasp ignored", None),
     (SCENE, "  return ((uint32_t)maxp[26] << 8 | maxp[27]) != 0;", "  return false;",
      "glyph programs not seen in maxp", None),
     (SCENE, "    if (variation->coords[i] < -GSHSCENE_F2DOT14_ONE\n", "    if (0\n",

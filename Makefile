@@ -221,7 +221,15 @@ PKG_CONFIG_LOOKUP_PATH := $(if $(PKG_CONFIG_PATH_ENV),$(PKG_CONFIG_PATH_ENV):)$(
 
 
 CXX := g++
-CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -ffp-contract=off -std=c++20 -O1 -g $(EXTRA_CXXFLAGS)
+# A 32-bit x86 host computes a double in SSE, not in the x87 stack, whose 80-bit registers round a
+# sum twice; tools/check-no-x87.sh fails when an object holds an x87 instruction.
+ifneq ($(filter i386 i486 i586 i686,$(shell uname -m)),)
+ARCH_FP_FLAGS := -msse2 -mfpmath=sse
+else
+ARCH_FP_FLAGS :=
+endif
+
+CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -ffp-contract=off -std=c++20 -O1 -g $(ARCH_FP_FLAGS) $(EXTRA_CXXFLAGS)
 CC := cc
 # -Wfloat-conversion is not in -Wall or -Wextra and catches what the
 # sanitizer cannot: an *implicit* float-to-integer conversion, typically a
@@ -325,7 +333,7 @@ CC := cc
 # FUZZ_SAN names -fstrict-aliasing separately so its codegen assumption is
 # stated rather than inherited from a compiler default; see the comment there
 # for why that is a no-op on clang and kept anyway.
-CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfloat-conversion -fstrict-aliasing -Wstrict-aliasing=1 -Wno-error=unused-function -Wfatal-errors -ffp-contract=off -std=c17 $(OPT_CFLAGS) -g $(EXTRA_CFLAGS)
+CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wfloat-conversion -fstrict-aliasing -Wstrict-aliasing=1 -Wno-error=unused-function -Wfatal-errors -ffp-contract=off -std=c17 $(OPT_CFLAGS) -g $(ARCH_FP_FLAGS) $(EXTRA_CFLAGS)
 # Library-specific compile flags (export symbols on Windows, PIC on Linux)
 # GFNT_BUILD enables DLL export on Windows (checked by GFNT_API macro)
 # GFNT_TEST_BUILD enables export of internal functions for testing (checked by GFNT_INTERNAL_API macro)

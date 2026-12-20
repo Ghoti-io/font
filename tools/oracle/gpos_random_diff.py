@@ -181,8 +181,7 @@ def gdef():
     cd.update({g: 3 for g in MARKS})
     c = u16(1, 1, 8, *[cd.get(g, 0) for g in range(1, 9)])
     attach = u16(1, 4, 3, 1, 2, 0)                 # marks D, E, F: classes 1, 2, 0
-    sets = u16(1, 2) + u32(8) + u32(14) if False else None
-    msets = u16(1, 2) + u32(8, 8 + len(cov1([4, 6]))) + cov1([4, 6]) + cov1([5])
+    msets = u16(1, 2) + u32(12, 12 + len(cov1([4, 6]))) + cov1([4, 6]) + cov1([5])
     h = 14
     return (u32(0x10002) + u16(h, 0, 0, h + len(c), h + len(c) + len(attach))
             + c + attach + msets)

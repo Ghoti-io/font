@@ -260,6 +260,12 @@ static void build_mark_sets(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
     gfnt_wbuf_init(&cw, rw->a);
     if (off && !rw->bad) {
       kept = gfnt_rw_cov_filtered(rw, list + off, &cw);
+      // A set that cannot be read holds no glyph, to a shaper here and to HarfBuzz alike. It
+      // is written as the empty set it is, and the classes the same GDEF states are kept.
+      if (rw->bad) {
+        rw->bad = false;
+        kept = 0;
+      }
     }
     if (kept == 0) {
       cw.length = 0;

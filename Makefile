@@ -1313,6 +1313,7 @@ check-oracle-hb: $(EXAMPLES)
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_diff.py --quiet \
 		--check-golden tests/data/golden/shape.txt
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_subset_golden.py
+	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_random_golden.py $(APP_DIR)/shape-random.txt >/dev/null && diff -q tests/data/golden/shape-random.txt $(APP_DIR)/shape-random.txt
 
 check-oracle-tt-decode: ## Decode every TrueType program of the corpus and compare with fontTools
 check-oracle-tt-decode: $(EXAMPLES)

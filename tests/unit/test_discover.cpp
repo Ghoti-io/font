@@ -343,6 +343,10 @@ void env_restore(EnvSlot * slot) {
   }
 }
 
+#ifdef GFNT_TEST_COVERAGE
+extern "C" void __gcov_dump(void);
+#endif
+
 bool run_isolated(void (*fn)(IsolateReport *)) {
   int fds[2];
   if (pipe(fds) != 0) {
@@ -367,6 +371,11 @@ bool run_isolated(void (*fn)(IsolateReport *)) {
     if (write(fds[1], &report, sizeof report) != (ssize_t)sizeof report) {
       _exit(1);
     }
+    // _exit() runs no atexit handler, so a coverage build would lose what
+    // this child reached: the system scan runs nowhere else.
+#ifdef GFNT_TEST_COVERAGE
+    __gcov_dump();
+#endif
     _exit(0);
   }
   close(fds[1]);

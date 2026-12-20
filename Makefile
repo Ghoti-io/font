@@ -2563,6 +2563,7 @@ coverage: ## Build instrumented, run the tests, and report line coverage
 	$(MAKE) --no-print-directory test TEST_GATES= \
 		BUILD_DIR=$(COV_BUILD_DIR) \
 		EXTRA_CFLAGS="--coverage -O0 -fprofile-update=atomic" \
+		EXTRA_CXXFLAGS="-DGFNT_TEST_COVERAGE" \
 		EXTRA_LDFLAGS="--coverage" > /dev/null || status=$$?; \
 	if [ $$status -eq 0 ]; then \
 		tools/coverage.sh $(COV_BUILD_DIR)/objects || status=$$?; \

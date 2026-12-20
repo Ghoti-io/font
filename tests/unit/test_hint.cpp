@@ -29,15 +29,12 @@ using Bytes = std::vector<uint8_t>;
 
 /** The disassembly of a program, as text. */
 std::string disassemble(const Bytes & program) {
-  char * buffer = nullptr;
-  size_t size = 0;
-  FILE * stream = open_memstream(&buffer, &size);
+  gfnttest::CapturedOutput captured;
+  FILE * stream = captured.get();
   EXPECT_NE(stream, nullptr);
   EXPECT_EQ(gfnt_program_disassemble(program.data(), program.size(), stream),
       GFNT_OK);
-  fclose(stream);
-  std::string text(buffer, size);
-  free(buffer);
+  std::string text = captured.finish();
   return text;
 }
 

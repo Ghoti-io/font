@@ -567,10 +567,11 @@ TEST_HELPER_OBJ := $(patsubst tests/%.cpp,$(OBJ_DIR)/tests/%.o,$(TEST_HELPER_SRC
 FONTLIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive $(DEP_LIBS)
 
 # Windows has no fopencookie, so FailingSink (tests/test_helpers.h) serves its
-# failures from a wrapper around the library's fprintf instead of from the
-# stream. MinGW's headers spell fprintf __mingw_fprintf in C.
+# failures from wrappers around the calls the library writes through instead of
+# from the stream. MinGW's headers make fprintf an inline function that calls
+# __mingw_vfprintf, and the compiler makes fwrite of an fputs.
 ifeq ($(OS_NAME), Windows)
-TEST_LDFLAGS := -Wl,--wrap=__mingw_fprintf
+TEST_LDFLAGS := -Wl,--wrap=__mingw_vfprintf,--wrap=fputc,--wrap=fwrite
 else
 TEST_LDFLAGS :=
 endif

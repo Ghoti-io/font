@@ -188,14 +188,28 @@ bool patch_fs_selection(const std::string & path, unsigned bits) {
   return found;
 }
 
+// A path as these tests spell one. The library reports native separators,
+// which on Windows are backslashes.
+std::string slashed(const char * path) {
+  std::string out(path);
+#ifdef _WIN32
+  for (char & c : out) {
+    if (c == '\\') {
+      c = '/';
+    }
+  }
+#endif
+  return out;
+}
+
 const GFNT_FontRecord * find_ending(const GFNT_FontSet * set,
     const char * suffix) {
   size_t suffix_len = std::strlen(suffix);
   for (size_t i = 0; i < gfnt_fontset_count(set); i++) {
     const GFNT_FontRecord * rec = gfnt_fontset_at(set, i);
-    size_t path_len = std::strlen(rec->path);
-    if (path_len >= suffix_len
-        && std::strcmp(rec->path + path_len - suffix_len, suffix) == 0) {
+    std::string path = slashed(rec->path);
+    if (path.size() >= suffix_len
+        && path.compare(path.size() - suffix_len, suffix_len, suffix) == 0) {
       return rec;
     }
   }
@@ -207,9 +221,9 @@ const GFNT_FontSkip * find_skip_ending(const GFNT_FontSet * set,
   size_t suffix_len = std::strlen(suffix);
   for (size_t i = 0; i < gfnt_fontset_skip_count(set); i++) {
     const GFNT_FontSkip * skip = gfnt_fontset_skip_at(set, i);
-    size_t path_len = std::strlen(skip->path);
-    if (path_len >= suffix_len
-        && std::strcmp(skip->path + path_len - suffix_len, suffix) == 0) {
+    std::string path = slashed(skip->path);
+    if (path.size() >= suffix_len
+        && path.compare(path.size() - suffix_len, suffix_len, suffix) == 0) {
       return skip;
     }
   }
@@ -219,7 +233,7 @@ const GFNT_FontSkip * find_skip_ending(const GFNT_FontSet * set,
 size_t count_containing(const GFNT_FontSet * set, const char * fragment) {
   size_t found = 0;
   for (size_t i = 0; i < gfnt_fontset_count(set); i++) {
-    if (std::strstr(gfnt_fontset_at(set, i)->path, fragment)) {
+    if (std::strstr(slashed(gfnt_fontset_at(set, i)->path).c_str(), fragment)) {
       found++;
     }
   }
@@ -743,6 +757,9 @@ TEST(Discover, NotAFont) {
 }
 
 TEST(Discover, Unreadable) {
+#ifdef _WIN32
+  GTEST_SKIP() << "Windows has no mode that takes a file's read permission away from its owner";
+#else
   if (geteuid() == 0) {
     GTEST_SKIP() << "a mode 0 file is still readable as root";
   }
@@ -761,6 +778,7 @@ TEST(Discover, Unreadable) {
   EXPECT_EQ(skip->result, GFNT_ERR_IO);
   EXPECT_EQ(count_containing(held.set, "/hidden.ttf"), 0u);
   chmod(hidden.c_str(), 0600);
+#endif
 }
 
 TEST(Discover, CorruptAndLimitKeepTheFacesAlreadyListed) {
@@ -812,6 +830,9 @@ TEST(Discover, Empty) {
 }
 
 TEST(Discover, Cycle) {
+#ifdef _WIN32
+  GTEST_SKIP() << "making a symbolic link on Windows takes a privilege";
+#else
   TempTree tree;
   ASSERT_TRUE(tree.ok());
   ASSERT_TRUE(tree.mkdir_p("scan"));
@@ -831,6 +852,7 @@ TEST(Discover, Cycle) {
       GFNT_OK);
   EXPECT_EQ(gfnt_fontset_count(held.set), 1u);
   EXPECT_NE(find_ending(held.set, "/link.ttf"), nullptr);
+#endif
 }
 
 TEST(Discover, DeeperThan64IsASkip) {

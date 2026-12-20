@@ -776,21 +776,18 @@ TEST(Cff2, TheCharstringAccessorReturnsTheBytesAndTheDumpNamesTheNewOperators) {
   GFNT_CharstringType type = GFNT_CHARSTRING_TYPE2;
   const uint8_t * bytes = nullptr;
   size_t length = 0;
-  char * text = nullptr;
-  size_t size = 0;
+  gfnttest::CapturedOutput captured;
 
   ASSERT_EQ(font.load, GFNT_OK);
   ASSERT_EQ(gfnt_face_glyph_charstring(font.face, 1, &type, &bytes, &length,
       &font.error), GFNT_OK);
   EXPECT_EQ(type, GFNT_CHARSTRING_CFF2);
   EXPECT_EQ(Bytes(bytes, bytes + length), glyph.bytes);
-  FILE * stream = open_memstream(&text, &size);
+  FILE * stream = captured.get();
 
   ASSERT_NE(stream, nullptr);
   ASSERT_EQ(gfnt_charstring_dump(type, bytes, length, nullptr, stream), GFNT_OK);
-  fclose(stream);
-  const std::string dump(text, size);
-  free(text);
+  const std::string dump = captured.finish();
   EXPECT_NE(dump.find("vsindex"), std::string::npos) << dump;
   EXPECT_NE(dump.find("blend"), std::string::npos) << dump;
 }

@@ -3145,15 +3145,12 @@ TEST(Stat, ATableThatContradictsItselfIsRefused) {
 
 TEST(Stat, ADumpHasOneLinePerAxisAndPerValue) {
   Styled font(sample_stat());
-  char * text = nullptr;
-  size_t size = 0;
-  FILE * stream = open_memstream(&text, &size);
+  gfnttest::CapturedOutput captured;
+  FILE * stream = captured.get();
 
   ASSERT_NE(stream, nullptr);
   ASSERT_EQ(gfnt_face_stat_dump(font.face, stream), GFNT_OK);
-  fclose(stream);
-  const std::string dump(text, size);
-  free(text);
+  const std::string dump = captured.finish();
 
   EXPECT_NE(dump.find("STAT: version 1.2, 3 axes, 7 values, fallback 7\n"),
       std::string::npos);
@@ -3550,15 +3547,12 @@ TEST(FeatureVariations, ADumpPrintsTheConditionTreeAndTheSubstitutes) {
       cond_range(0, 8192, 16384),
       cond_list(4, {cond_range(1, -1, 1), cond_not(cond_range(0, 0, 0))})}),
       substitution_table({{3, {7, 9}}})}}));
-  char * text = nullptr;
-  size_t size = 0;
-  FILE * stream = open_memstream(&text, &size);
+  gfnttest::CapturedOutput captured;
+  FILE * stream = captured.get();
 
   ASSERT_NE(stream, nullptr);
   ASSERT_EQ(gfnt_face_feature_variations_dump(font.face, kGsub, stream), GFNT_OK);
-  fclose(stream);
-  const std::string dump(text, size);
-  free(text);
+  const std::string dump = captured.finish();
 
   EXPECT_EQ(dump,
       "GSUB FeatureVariations: 1 records\n"

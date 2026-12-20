@@ -3075,14 +3075,10 @@ TEST(Eblc, TheDumpNamesEveryStrikeAndCarriesAWriteFailureOut) {
   ASSERT_EQ(gfnt_face_eblc(fixture.face, &eblc, &fixture.error), GFNT_OK)
       << fixture.error.message;
 
-  char buffer[2048] = {0};
-  std::unique_ptr<FILE, int (*)(FILE *)> out(
-      fmemopen(buffer, sizeof buffer, "w"), fclose);
+  gfnttest::CapturedOutput out;
   ASSERT_NE(out.get(), nullptr);
   ASSERT_EQ(gfnt_eblc_dump(eblc, out.get()), GFNT_OK);
-  out.reset();
-
-  const std::string text(buffer);
+  const std::string text = out.finish();
   EXPECT_NE(text.find("3 strikes"), std::string::npos) << text;
   for (uint32_t ppem : kStrikePpems) {
     EXPECT_NE(text.find("ppem " + std::to_string(ppem) + "x"
@@ -4228,14 +4224,11 @@ TEST(Bitmap, TheDumpIsTheShapeTheDifferentialParses) {
   ASSERT_EQ(gfnt_face_glyph_bitmap(fixture.face, 1, 0, &bitmap, nullptr),
       GFNT_OK);
 
-  char * text = nullptr;
-  size_t size = 0;
-  FILE * stream = open_memstream(&text, &size);
+  gfnttest::CapturedOutput captured;
+  FILE * stream = captured.get();
   ASSERT_NE(stream, nullptr);
   ASSERT_EQ(gfnt_bitmap_dump(&bitmap, stream), GFNT_OK);
-  ASSERT_EQ(fclose(stream), 0);
-  const std::string dumped(text, size);
-  free(text);
+  const std::string dumped = captured.finish();
 
   // The header, in the shape the driver's parser splits on.
   EXPECT_EQ(dumped.rfind("bitmap: 8x16, bearing 0,14, advance 8, 1 bpp, "
@@ -4264,13 +4257,11 @@ TEST(Bitmap, TheDumpIsTheShapeTheDifferentialParses) {
   Fixture ink("bitmap-ink.bdf");
   ASSERT_EQ(ink.result, GFNT_OK);
   ASSERT_EQ(gfnt_face_glyph_bitmap(ink.face, 0, 0, &empty, nullptr), GFNT_OK);
-  stream = open_memstream(&text, &size);
-  ASSERT_NE(stream, nullptr);
-  ASSERT_EQ(gfnt_bitmap_dump(&empty, stream), GFNT_OK);
-  ASSERT_EQ(fclose(stream), 0);
-  EXPECT_EQ(std::string(text, size),
+  gfnttest::CapturedOutput bare;
+  ASSERT_NE(bare.get(), nullptr);
+  ASSERT_EQ(gfnt_bitmap_dump(&empty, bare.get()), GFNT_OK);
+  EXPECT_EQ(bare.finish(),
       "bitmap: 0x0, bearing 0,0, advance 8, 1 bpp, strike 16x16\n");
-  free(text);
 }
 
 TEST(Bitmap, HexadecimalIsReadInEitherCase) {

@@ -132,16 +132,17 @@ private:
  *
  * `fopencookie` is glibc's, and Windows has nothing like it: a CRT `FILE *`
  * cannot be given callbacks. There the failure is served one step higher, at
- * the library's own call. The test links with `-Wl,--wrap=__mingw_fprintf`
- * (the name MinGW's headers give `fprintf` in C), so every `fprintf` the
- * dumpers make lands in the wrapper at the end of this header, which counts
- * the ones aimed at the sink and returns -1 once the budget is spent. The
- * dumpers see exactly what they see on Linux - `fprintf` answering negative
- * with errno set - so the same arms run. What is not exercised on Windows is
- * the CRT turning a failed write into that answer, which is the CRT's code.
- * If the library ever writes through anything but `fprintf`, the wrapper
- * stops seeing it, the sweeps find no failures to count, and their floors
- * fail - so this cannot go quietly vacuous.
+ * the library's own call. The test links with `--wrap` of the three calls the
+ * library writes through: `__mingw_vfprintf` (MinGW's headers make `fprintf`
+ * an inline function that calls it), `fputc` and `fwrite` (which the compiler
+ * makes of `fputs`). Each lands in a wrapper at the end of this header, which
+ * counts the ones aimed at a sink and fails once that sink's budget is spent.
+ * The dumpers see what they see on Linux, a write that reports failure with
+ * errno set, so the same arms run. What is not exercised on Windows is the CRT
+ * turning a failed write into that answer, which is the CRT's code. If the
+ * library ever writes through anything else, the wrappers stop seeing it, the
+ * sweeps find no failures to count, and their floors fail - so this cannot go
+ * quietly vacuous.
  */
 #ifdef _WIN32
 class FailingSink {
@@ -152,8 +153,8 @@ public:
     file_ = fopen("NUL", "wb");
     if (file_) {
       setvbuf(file_, nullptr, _IONBF, 0);
-      EXPECT_EQ(active_, nullptr) << "one FailingSink at a time";
-      active_ = this;
+      next_ = first_;
+      first_ = this;
     }
   }
 
@@ -162,7 +163,12 @@ public:
 
   ~FailingSink() {
     if (file_) {
-      active_ = nullptr;
+      for (FailingSink ** link = &first_; *link; link = &(*link)->next_) {
+        if (*link == this) {
+          *link = next_;
+          break;
+        }
+      }
       fclose(file_);
     }
   }
@@ -173,25 +179,28 @@ public:
   bool failed() const { return failed_; }
 
   /**
-   * Called by the fprintf wrapper for every call the linked code makes.
-   * Returns false when the call must fail.
+   * Called by the wrappers for every write the linked code makes. Returns
+   * false when the write must fail.
    */
   static bool admit(FILE * stream) {
-    FailingSink * self = active_;
-    if (!self || stream != self->file_) {
+    for (FailingSink * self = first_; self; self = self->next_) {
+      if (stream != self->file_) {
+        continue;
+      }
+      if (self->remaining_ == 0) {
+        self->failed_ = true;
+        errno = ENOSPC;
+        return false;
+      }
+      self->remaining_--;
       return true;
     }
-    if (self->remaining_ == 0) {
-      self->failed_ = true;
-      errno = ENOSPC;
-      return false;
-    }
-    self->remaining_--;
     return true;
   }
 
 private:
-  static inline FailingSink * active_ = nullptr;
+  static inline FailingSink * first_ = nullptr;
+  FailingSink * next_ = nullptr;
   size_t remaining_;
   bool failed_ = false;
   FILE * file_ = nullptr;
@@ -317,23 +326,51 @@ private:
 #ifdef _WIN32
 /**
  * The other half of the Windows FailingSink: the Makefile links every test
- * with `-Wl,--wrap=__mingw_fprintf`, which sends each call to it here. Calls
- * aimed at anything but the active sink pass straight through.
+ * with `--wrap` of each of these, which sends each call to it here. Calls
+ * aimed at anything but a sink pass straight through.
  *
  * Inline and `used`, so that every test program has exactly one definition
  * whether or not it uses FailingSink - the wrap applies to all of them, and a
- * program without the wrapper would not link.
+ * program without the wrappers would not link.
+ *
+ * The formatter may itself write through `fputc`, which would count one call
+ * once for each character: while it runs, the inner writes are let through.
  */
-extern "C" __attribute__((used)) inline int __wrap___mingw_fprintf(
-    FILE * stream, const char * format, ...) {
-  if (!gfnttest::FailingSink::admit(stream)) {
+namespace gfnttest {
+inline thread_local bool formatting = false;
+}
+
+extern "C" {
+int __real___mingw_vfprintf(FILE * stream, const char * format, va_list args);
+int __real_fputc(int c, FILE * stream);
+size_t __real_fwrite(const void * data, size_t size, size_t count, FILE * stream);
+
+__attribute__((used)) inline int __wrap___mingw_vfprintf(
+    FILE * stream, const char * format, va_list args) {
+  if (!gfnttest::formatting && !gfnttest::FailingSink::admit(stream)) {
     return -1;
   }
-  va_list args;
-  va_start(args, format);
-  int result = __mingw_vfprintf(stream, format, args);
-  va_end(args);
-  return result;
+  const bool outer = gfnttest::formatting;
+  gfnttest::formatting = true;
+  const int written = __real___mingw_vfprintf(stream, format, args);
+  gfnttest::formatting = outer;
+  return written;
+}
+
+__attribute__((used)) inline int __wrap_fputc(int c, FILE * stream) {
+  if (!gfnttest::formatting && !gfnttest::FailingSink::admit(stream)) {
+    return EOF;
+  }
+  return __real_fputc(c, stream);
+}
+
+__attribute__((used)) inline size_t __wrap_fwrite(
+    const void * data, size_t size, size_t count, FILE * stream) {
+  if (!gfnttest::formatting && !gfnttest::FailingSink::admit(stream)) {
+    return 0;
+  }
+  return __real_fwrite(data, size, count, stream);
+}
 }
 #endif
 

@@ -731,12 +731,19 @@ static bool discover_is_bitmap_container(GFNT_Tag flavour) {
 }
 
 /** The axes of a variable face that CSS matching ranges over, and an oblique face's lean. */
-static void discover_read_axes(const GFNT_Face * face, GFNT_FontRecord * rec) {
+static GFNT_Result discover_read_axes(const GFNT_Face * face, GFNT_FontRecord * rec) {
   size_t axes = 0;
   size_t i;
   const GFNT_Post * post = NULL;
 
-  if (gfnt_face_axis_count(face, &axes, NULL) == GFNT_OK) {
+  GFNT_Result result = gfnt_face_axis_count(face, &axes, NULL);
+
+  // A face whose axes cannot be read has none. Without the memory to read them,
+  // that is not known, and the record would be a static face's.
+  if (result == GFNT_ERR_OOM) {
+    return result;
+  }
+  if (result == GFNT_OK) {
     for (i = 0; i < axes; i++) {
       GFNT_Axis axis;
       GFNT_FontAxisRange * range = NULL;
@@ -760,9 +767,14 @@ static void discover_read_axes(const GFNT_Face * face, GFNT_FontRecord * rec) {
       }
     }
   }
-  if (gfnt_face_post(face, &post, NULL) == GFNT_OK && post && post->italic_angle != 0) {
+  result = gfnt_face_post(face, &post, NULL);
+  if (result == GFNT_ERR_OOM) {
+    return result;
+  }
+  if (result == GFNT_OK && post && post->italic_angle != 0) {
     rec->oblique_angle = -post->italic_angle;
   }
+  return GFNT_OK;
 }
 
 
@@ -987,7 +999,10 @@ static GFNT_Result discover_fill_face(GFNT_FontSet * set, const char * path,
   built.rec.flavour = gfnt_face_flavour(face);
   built.rec.index = gfnt_face_index(face);
   built.rec.slant = GFNT_SLANT_ROMAN;
-  discover_read_axes(face, &built.rec);
+  result = discover_read_axes(face, &built.rec);
+  if (result != GFNT_OK) {
+    return result;
+  }
 
   result = discover_choose_name(face, GFNT_NAME_TYPOGRAPHIC_FAMILY,
       GFNT_NAME_FAMILY, set->allocator, &family, error);
@@ -1313,6 +1328,10 @@ static GFNT_Result discover_walk(GFNT_FontSet * set, const char * path,
   opened = gcu_dir_open(&directory, path, set->allocator);
   if (opened != GCU_FILE_OK) {
     gcu_dir_close(&directory);
+    if (opened == GCU_FILE_ERR_OOM) {
+      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+          "opening a font directory");
+    }
     if (root_must_open) {
       return gfnt_error_set(error, GFNT_ERR_IO, 0, 0, GFNT_GLYPH_NONE,
           "a scan root is not a directory");

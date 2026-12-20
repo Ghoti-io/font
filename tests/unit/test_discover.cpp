@@ -1486,6 +1486,54 @@ TEST(DiscoverKeep, EveryAllocationFailureReadingASetIsSurvived) {
   }
 }
 
+TEST(Discover, ARefusedAllocationFailsTheScanOrChangesNothing) {
+  TempTree tree;
+  ASSERT_TRUE(keep_tree(tree));
+  ASSERT_TRUE(tree.mkdir_p("nested"));
+  ASSERT_TRUE(copy_file(gfnttest::data("fonts/variable-stat.ttf"), tree.child("nested/stat.ttf")));
+  ASSERT_TRUE(copy_file(gfnttest::data("fonts/bitmap.psf"), tree.child("console.psf")));
+  ASSERT_TRUE(write_text(tree.child("fonts.dir"),
+      "1\r\n\"console.psf\" -misc-Fixed-Bold-O-Condensed--16-160-75-75-c-80-iso8859-1\r\n"));
+  ASSERT_TRUE(write_text(tree.child("fonts.alias"),
+      "! a comment\nmono -misc-fixed-medium-r-normal--0-0-0-0-p-0-iso8859-1\n\n\"two words\" mono\n"));
+  ASSERT_TRUE(write_text(tree.child("nested/broken.ttf"), std::string("\0\1\0\0\0\5", 6)));
+  const std::string root = tree.path();
+  const char * dirs[] = {root.c_str()};
+  const GFNT_FontAlias aliases[] = {{"sans-serif", "Ghoti Fixture Basic"}};
+
+  size_t requests = 0;
+  std::vector<uint8_t> expected;
+  {
+    gfnttest::FailingAllocator counting(static_cast<size_t>(-1));
+    GFNT_FontSet * set = nullptr;
+    ASSERT_EQ(gfnt_fontset_scan(dirs, 1, aliases, 1, counting.get(), &set, nullptr), GFNT_OK);
+    requests = counting.requests();
+    expected = serialised(set);
+    gfnt_fontset_free(set);
+    EXPECT_EQ(counting.live(), 0u);
+  }
+  ASSERT_GT(requests, 50u);
+  for (size_t run : {size_t(1), static_cast<size_t>(-1)}) {
+    for (size_t fail = 0; fail < requests; ++fail) {
+      gfnttest::FailingAllocator failing(fail, run);
+      GFNT_FontSet * set = nullptr;
+      const GFNT_Result result = gfnt_fontset_scan(dirs, 1, aliases, 1, failing.get(), &set, nullptr);
+      if (result == GFNT_OK) {
+        EXPECT_EQ(serialised(set), expected) << "request " << fail << " was refused and not missed";
+        gfnt_fontset_free(set);
+      }
+      else {
+        EXPECT_EQ(result, GFNT_ERR_OOM) << "request " << fail;
+        EXPECT_EQ(set, nullptr);
+      }
+      EXPECT_EQ(failing.live(), 0u) << "request " << fail << " leaked";
+      if (::testing::Test::HasFailure()) {
+        return;
+      }
+    }
+  }
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

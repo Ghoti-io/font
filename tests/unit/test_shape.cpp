@@ -25,6 +25,7 @@
 
 #include "test_helpers.h"
 #include "sfnt_builder.h"
+#include "../failing_allocator.h"
 
 #include <cstdint>
 #include <algorithm>
@@ -7352,6 +7353,69 @@ TEST(ShapeSynthesis, SmallCapitalsInASyntheticSuperscriptAreBothSmaller) {
   ASSERT_EQ(r.glyphs.size(), 1u);
   EXPECT_EQ(r.glyphs[0].synthetic, GFNT_SYNTHETIC_SMALL_CAP | GFNT_SYNTHETIC_POSITION);
   EXPECT_EQ(r.glyphs[0].x_advance, 233);  // 500 * 0.7 = 350, then two thirds
+}
+
+// Every capitals and position request, over a face with none of the features, one with all of
+// them and one with OS/2 metrics: a refused allocation is reported as that, never answered with
+// a run that lacks what was asked.
+TEST(ShapeSynthesis, ARefusedAllocationFailsTheRunOrLeavesItWhole) {
+  const std::vector<HandFeature> features = {{"c2pc", {0}}, {"c2sc", {0}}, {"pcap", {0}},
+      {"smcp", {0}}, {"subs", {0}}, {"sups", {0}}, {"titl", {0}}, {"unic", {0}}};
+  const std::vector<HandLookup> lookups = {{1, 0, single_delta({1, 2, 20, 21}, 3)}};
+  const std::vector<std::vector<uint8_t>> fonts = {caps_font(), caps_font(features, lookups),
+      caps_font({{"smcp", {0}}}, lookups), caps_font({}, {}, true)};
+  const std::vector<uint32_t> text = {'A', 'a', 'b', 'B', 0x301, 0x130, 0xDF, '1', ' ', 'i', 0xCC};
+  size_t refused = 0;
+  for (const std::vector<uint8_t> & bytes : fonts) {
+    Font font(bytes);
+    ASSERT_EQ(font.result, GFNT_OK);
+    for (int caps = GFNT_CAPS_NORMAL; caps <= GFNT_CAPS_TITLING; ++caps) {
+      for (int position = GFNT_POSITION_NORMAL; position <= GFNT_POSITION_SUPER; ++position) {
+        for (const char * language : {"", "LTH "}) {
+          GFNT_ShapeOptions o{};
+          o.caps = static_cast<GFNT_ShapeCaps>(caps);
+          o.position = static_cast<GFNT_ShapePosition>(position);
+          o.language = *language ? tag4(language) : 0;
+          o.font_size_px = 12 * 64;
+          const auto shape = [&](const GFNT_Allocator * a, std::vector<int64_t> * out) {
+            GFNT_ShapedRun run{};
+            const GFNT_Result r = gfnt_face_shape(font.face, text.data(), text.size(), &o, a, &run,
+                nullptr);
+            if (r == GFNT_OK) {
+              for (size_t i = 0; i < run.count; ++i) {
+                const GFNT_ShapedGlyph & g = run.glyphs[i];
+                out->insert(out->end(), {g.glyph, g.cluster, g.x_advance, g.x_offset, g.y_offset,
+                                            g.synthetic});
+              }
+              gfnt_shaped_run_free(&run);
+            }
+            return r;
+          };
+          std::vector<int64_t> whole;
+          gfnttest::FailingAllocator count(static_cast<size_t>(-1));
+          ASSERT_EQ(shape(count.get(), &whole), GFNT_OK);
+          const size_t step = count.requests() > 40 ? count.requests() / 40 : 1;
+          for (size_t at = 0; at < count.requests(); at += step) {
+            for (size_t run : {size_t{0}, size_t{1}}) {
+              gfnttest::FailingAllocator allocator(at, run);
+              std::vector<int64_t> got;
+              const GFNT_Result r = shape(allocator.get(), &got);
+              if (r == GFNT_OK) {
+                EXPECT_EQ(got, whole) << caps << " " << position << " request " << at;
+              }
+              else {
+                EXPECT_EQ(r, GFNT_ERR_OOM) << caps << " " << position << " request " << at;
+                ++refused;
+              }
+              EXPECT_EQ(allocator.live(), 0u) << caps << " " << position << " request " << at;
+              ASSERT_FALSE(::testing::Test::HasFailure());
+            }
+          }
+        }
+      }
+    }
+  }
+  EXPECT_GT(refused, 500u);
 }
 
 TEST(ShapeSynthesis, ShapingWithAListOfFacesCarriesTheCapitalsToEachStretch) {

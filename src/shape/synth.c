@@ -69,20 +69,26 @@ enum {
   SYNTH_LOWER = 2   // lowercased, for the face's small capitals (unicase's fallback)
 };
 
-/* Whether the face has @p tag for the run's script and language. */
+/* Whether the face has @p tag for the run's script and language. Want of memory is not "no":
+   it is left in @p failed for the caller to report. */
 static bool face_has(const GFNT_Face * face, const GFNT_ShapeOptions * options,
-    GFNT_Tag tag, const GFNT_Allocator * allocator) {
+    GFNT_Tag tag, const GFNT_Allocator * allocator, GFNT_Result * failed) {
   GFNT_ShapeOptions o = *options;
   GFNT_ShapeFeature f = {tag, 1, 0, GFNT_SHAPE_END};
   GFNT_Plan plan;
   const GFNT_PlanFeature * pf;
   bool found;
+  GFNT_Result built;
 
   o.caps = GFNT_CAPS_NORMAL;
   o.position = GFNT_POSITION_NORMAL;
   o.features = &f;
   o.feature_count = 1;
-  if (gfnt_plan_build(face, &o, 1, &plan, allocator, NULL) != GFNT_OK) {
+  built = gfnt_plan_build(face, &o, 1, &plan, allocator, NULL);
+  if (built != GFNT_OK) {
+    if (built == GFNT_ERR_OOM) {
+      *failed = built;
+    }
     return false;
   }
   pf = gfnt_plan_find(&plan, tag);
@@ -334,20 +340,20 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       const bool all = options->caps == GFNT_CAPS_ALL_SMALL
           || options->caps == GFNT_CAPS_ALL_PETITE;
 
-      if (petite && face_has(face, &o, pcap, allocator)) {
+      if (petite && face_has(face, &o, pcap, allocator, &result)) {
         lower_tag = pcap;
       }
-      else if (face_has(face, &o, smcp, allocator)) {
+      else if (face_has(face, &o, smcp, allocator, &result)) {
         lower_tag = smcp;
       }
       else {
         lower_action = synth;
       }
       if (all) {
-        if (petite && face_has(face, &o, c2pc, allocator)) {
+        if (petite && face_has(face, &o, c2pc, allocator, &result)) {
           upper_tag = c2pc;
         }
-        else if (face_has(face, &o, c2sc, allocator)) {
+        else if (face_has(face, &o, c2sc, allocator, &result)) {
           upper_tag = c2sc;
         }
         else {
@@ -357,10 +363,10 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       break;
     }
     case GFNT_CAPS_UNICASE:
-      if (face_has(face, &o, unic, allocator)) {
+      if (face_has(face, &o, unic, allocator, &result)) {
         lower_tag = unic;
       }
-      else if (face_has(face, &o, smcp, allocator)) {
+      else if (face_has(face, &o, smcp, allocator, &result)) {
         // "as if small-caps was applied only to lowercased uppercase letters"
         upper_action = SYNTH_LOWER;
         lower_tag = smcp;
@@ -370,13 +376,17 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       }
       break;
     case GFNT_CAPS_TITLING:
-      if (face_has(face, &o, titl, allocator)) {
+      if (face_has(face, &o, titl, allocator, &result)) {
         lower_tag = titl;
       }
       break;
     case GFNT_CAPS_NORMAL:
     default:
       break;
+    }
+    if (result != GFNT_OK) {
+      return gfnt_error_set(error, result, 0, 0, GFNT_GLYPH_NONE,
+          "no memory to ask a face for its capital features");
     }
     if (lower_tag) {
       extra[extra_count++] = (GFNT_ShapeFeature){lower_tag, 1, 0, GFNT_SHAPE_END};
@@ -529,7 +539,7 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       }
       fs = stretch_features(options, extra, extra_count, orig, from, to, &fc,
           allocator);
-      if (fc && !fs) {
+      if (!fs && extra_count + options->feature_count) {
         result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
             "no memory for the features of a run");
       }

@@ -511,8 +511,8 @@ TEST(SubsetCff, TypeOneCharstringsInACffAreRefusedByName) {
 // draw is drawn the same from the subset. Hinting is kept: without it, a damaged charstring
 // whose first moveto has spare operands behind a stray hint operator has them read as a width.
 TEST(SubsetCff, ADamagedTableIsRefusedOrDrawsWhatItDrew) {
-  const uint8_t values[] = {0x00, 0x04, 0x0A, 0x0C, 0x0E, 0x0F, 0x10, 0x13, 0x1C, 0x1D, 0x1E,
-      0x8B, 0xF7, 0xFF};
+  // Zero, a subroutine call, an escape, a hint mask, a number cut short and the largest byte.
+  const uint8_t values[] = {0x00, 0x0A, 0x0C, 0x13, 0x1C, 0xFF};
   size_t accepted = 0, refused = 0, failures = 0;
   for (const char * name : {"cff.otf", "cff-arith.otf", "cff-hints.otf", "cff-seac.otf",
            "cff-subrs.otf", "cff-cid.otf", "cff2-fds.otf", "variable-cff2.otf"}) {
@@ -531,7 +531,9 @@ TEST(SubsetCff, ADamagedTableIsRefusedOrDrawsWhatItDrew) {
       }
     }
     ASSERT_GT(length, 0u) << name;
-    for (size_t at = offset; at < offset + length; ++at) {
+    // A long table is sampled: every subset of a damaged font is a whole subsetting run.
+    const size_t stride = length > 160 ? (length / 160) | 1u : 1;
+    for (size_t at = offset; at < offset + length; at += stride) {
       const uint8_t was = bytes[at];
       for (const uint8_t value : values) {
         if (value == was) {

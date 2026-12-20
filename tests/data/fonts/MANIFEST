@@ -105,6 +105,14 @@ shaper-indic.shape	The runs shaper-indic.ttf is shaped on
 shaper-indic.ttf	TrueType: the Indic scripts under old and new tags, Khmer and Myanmar, with a distinct glyph for every form a shaper asks for
 shaper-plain.shape	The runs shaper-plain.ttf is shaped on
 shaper-plain.ttf	TrueType: no layout tables: the Arabic presentation-form fallback, Hebrew composition, Thai, Lao, Hangul and fallback mark placement
+shaper-thai-gsub.shape	The runs shaper-thai-gsub.ttf is shaped on
+shaper-thai-gsub.ttf	Thai with private-use forms and a GSUB for Thai, which leaves them unused
+shaper-thai-mac.shape	The runs shaper-thai-mac.ttf is shaped on
+shaper-thai-mac.ttf	Thai with the Mac's private-use forms only
+shaper-thai-mixed.shape	The runs shaper-thai-mixed.ttf is shaped on
+shaper-thai-mixed.ttf	Thai with the Mac's private-use forms and four of Windows'
+shaper-thai.shape	The runs shaper-thai.ttf is shaped on
+shaper-thai.ttf	Thai with Windows' and the Mac's private-use forms and no GSUB
 shaper-use.shape	The runs shaper-use.ttf is shaped on
 shaper-use.ttf	TrueType: scripts of the Universal Shaping Engine, with reph, pre-base, below, post, half and topographical forms
 strike-composite.ttf	EBDT image formats 8 and 9: composite glyphs, each paired with a non-composite twin of the same strike that draws the same pixels - nothing in Debian has a composite and fontTools reads the component list without composing it, so the identity is the only check there is. A format 8 header with its pad byte and a format 9 one without, a composite of a composite, a composite with zero components, leaf bearings that all differ from the composites' so that using them would show, and components at columns 5 and 9 so the blit is not byte-aligned

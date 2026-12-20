@@ -301,6 +301,14 @@ const std::vector<Entry> & every_fixture() {
       {"shaper-use.shape", 0, false, false, false},
       {"shaper-plain.ttf", 1405},
       {"shaper-plain.shape", 0, false, false, false},
+      {"shaper-thai.ttf", 149},
+      {"shaper-thai.shape", 0, false, false, false},
+      {"shaper-thai-mac.ttf", 122},
+      {"shaper-thai-mac.shape", 0, false, false, false},
+      {"shaper-thai-mixed.ttf", 126},
+      {"shaper-thai-mixed.shape", 0, false, false, false},
+      {"shaper-thai-gsub.ttf", 149},
+      {"shaper-thai-gsub.shape", 0, false, false, false},
   };
   return names;
 }

@@ -25,6 +25,10 @@ one is part of its answer.
   * `shaper-indic.ttf`: the Indic scripts under both their old and new script
     tags, Khmer and Myanmar.
   * `shaper-use.ttf`: scripts of the Universal Shaping Engine.
+  * `shaper-thai*.ttf`: Thai with the private-use forms old fonts carry in place
+    of layout rules: Windows' and the Mac's (`shaper-thai.ttf`), the Mac's alone
+    (`-mac`), a few of Windows' beside the Mac's (`-mixed`), and both beside a
+    `GSUB` that speaks of Thai, which turns the substitution off (`-gsub`).
   * `shaper-plain.ttf`: no layout tables at all, so Arabic takes its
     presentation-form fallback, Hebrew its composition, Thai and Hangul their
     own preprocessing, and marks are placed from the glyph boxes.
@@ -71,8 +75,6 @@ PLAIN = {
     "arab": [(0x0621, 0x065F), (0x0670, 0x06D3), (0xFB50, 0xFBFF),
              (0xFE70, 0xFEFC)],
     "hebr": [(0x0591, 0x05F4), (0xFB1D, 0xFB4E)],
-    # Without the private-use forms old Thai fonts carry, which this library
-    # does not substitute.
     "thai": [(0x0E01, 0x0E5B)],
     "lao ": [(0x0E81, 0x0EDF)],
     "hang": [(0x1100, 0x11FF), (0x302E, 0x302F), (0x3131, 0x3163),
@@ -475,4 +477,69 @@ def plain_cases(mf, out):
                 words.append([c, 0x05BC, rng.choice((0x05B4, 0x05B9, 0x05C1,
                                                      0x05C2, 0x05BF))])
         cases += cases_of(None, words)
+    write_cases(out, cases)
+
+
+# --- Thai private-use forms -----------------------------------------------
+
+THAI_WINDOWS = list(range(0xF700, 0xF71B))
+THAI_MAC = list(range(0xF884, 0xF89F))
+# A consonant of each kind: plain, ascender, the two that lose a descender, and
+# one with a deep descender.
+THAI_KINDS = (0x0E01, 0x0E1B, 0x0E0D, 0x0E10, 0x0E0E)
+THAI_MARKS = (0x0E31, 0x0E34, 0x0E35, 0x0E36, 0x0E37, 0x0E38, 0x0E39, 0x0E3A,
+              0x0E47, 0x0E48, 0x0E49, 0x0E4A, 0x0E4B, 0x0E4C, 0x0E4D, 0x0E4E,
+              0x0E33)
+
+
+def thai_font(mf, out, pua, gsub=False):
+    cmap = {c: name(c) for c in assigned(0x0E01, 0x0E5B)}
+    cmap.update({c: name(c) for c in pua})
+    cmap.update({c: name(c) for c in (0x0041, 0x0301, 0x034F)})
+    features = (["feature liga { script thai; sub u0041 by u0041; } liga;"]
+                if gsub else [])
+    write(mf, out, "Shaper Thai", cmap, [], ["thai"] if gsub else [], features)
+
+
+def thai_words():
+    """Every pair of marks on a consonant of each kind, longer stacks, what ends
+    a consonant's reach, and seeded mixtures."""
+    out = []
+    for c in THAI_KINDS:
+        for m in THAI_MARKS:
+            out.append([c, m])
+            out += [[c, m, n] for n in THAI_MARKS]
+    for c in range(0x0E01, 0x0E2F):
+        out += [[c, 0x0E48], [c, 0x0E38], [c, 0x0E34]]
+    for c in THAI_KINDS:
+        stack = (0x0E31, 0x0E38, 0x0E48, 0x0E3A)
+        out += [[c, m, n, o] for m in stack for n in stack for o in stack]
+    # No consonant, or something between it and the mark.
+    for between in (None, 0x0E40, 0x0E32, 0x0E30, 0x0E46, 0x0E24, 0x0E2F,
+                    0x0E50, 0x0041, 0x0301, 0x034F, ZWJ, ZWNJ, 0x0020,
+                    DOTTED):
+        for base in (None, 0x0E1B, 0x0E0D):
+            for m in (0x0E38, 0x0E48, 0x0E34):
+                word = [x for x in (base, between, m) if x is not None]
+                out += [word, word + [0x0E49]]
+    rng = random.Random(500)
+    pool = list(THAI_KINDS) + [0x0E40, 0x0E32] + list(THAI_MARKS) * 2
+    out += [[rng.choice(pool) for _ in range(rng.randint(2, 7))]
+            for _ in range(300)]
+    return out
+
+
+def thai_cases(mf, out):
+    write_cases(out, cases_of("thai", thai_words()))
+
+
+def thai_form_cases(mf, out):
+    """Enough to reach every private-use form, for the variant fonts."""
+    words = []
+    for c in THAI_KINDS:
+        for m in THAI_MARKS:
+            words += [[c, m], [c, 0x0E31, m]]
+    for tone in range(0x0E48, 0x0E4D):
+        words += [[0x0E01, tone], [0x0E1B, tone], [0x0E1B, 0x0E34, tone]]
+    cases = cases_of("thai", words)
     write_cases(out, cases)

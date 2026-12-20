@@ -2056,7 +2056,10 @@ bidi levels) and the properties; the shaping pipeline for one run is:
 2. **Map** codepoints to glyphs through `cmap`, variation selectors first.
 3. **Script-specific preprocessing**: the shaper vtable's `preprocess` -
    Arabic joining classes to `init`/`medi`/`fina`/`isol` masks; Indic
-   syllable analysis and reordering; Thai/Lao mark handling; Hangul jamo
+   syllable analysis and reordering; Thai/Lao mark handling (SARA AM
+   taken apart, and for a Thai font whose `GSUB` says nothing about Thai the
+   private-use forms of old fonts, by rules recovered from HarfBuzz's answers,
+   `tools/oracle/hb_diff.py` and the `shaper-thai` fixtures); Hangul jamo
    composition; the Universal Shaping Engine's cluster model for everything
    else complex.
 4. **`GSUB`** with the default features for the script plus the caller's.

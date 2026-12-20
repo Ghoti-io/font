@@ -2534,6 +2534,50 @@ def build_shaper_plain_cases(out):
     script_fixtures.plain_cases(sys.modules[__name__], out)
 
 
+def build_shaper_thai(out):
+    import script_fixtures
+    script_fixtures.thai_font(sys.modules[__name__], out,
+                              script_fixtures.THAI_WINDOWS + script_fixtures.THAI_MAC)
+
+
+def build_shaper_thai_cases(out):
+    import script_fixtures
+    script_fixtures.thai_cases(sys.modules[__name__], out)
+
+
+def build_shaper_thai_mac(out):
+    import script_fixtures
+    script_fixtures.thai_font(sys.modules[__name__], out,
+                              script_fixtures.THAI_MAC)
+
+
+def build_shaper_thai_mac_cases(out):
+    import script_fixtures
+    script_fixtures.thai_form_cases(sys.modules[__name__], out)
+
+
+def build_shaper_thai_mixed(out):
+    import script_fixtures
+    script_fixtures.thai_font(sys.modules[__name__], out,
+                              script_fixtures.THAI_MAC + [0xF70A, 0xF70B, 0xF70F, 0xF710])
+
+
+def build_shaper_thai_mixed_cases(out):
+    import script_fixtures
+    script_fixtures.thai_form_cases(sys.modules[__name__], out)
+
+
+def build_shaper_thai_gsub(out):
+    import script_fixtures
+    script_fixtures.thai_font(sys.modules[__name__], out,
+                              script_fixtures.THAI_WINDOWS + script_fixtures.THAI_MAC, gsub=True)
+
+
+def build_shaper_thai_gsub_cases(out):
+    import script_fixtures
+    script_fixtures.thai_form_cases(sys.modules[__name__], out)
+
+
 def build_variable_featurevars_cases(out):
     import layout_fixtures
     layout_fixtures.build_variable_featurevars_cases(sys.modules[__name__], out)
@@ -6207,6 +6251,22 @@ FIXTURES = {
         "TrueType: no layout tables: the Arabic presentation-form fallback, Hebrew composition, Thai, Lao, Hangul and fallback mark placement"),
     "shaper-plain.shape": (build_shaper_plain_cases,
         "The runs shaper-plain.ttf is shaped on"),
+    "shaper-thai.ttf": (build_shaper_thai,
+        "Thai with Windows' and the Mac's private-use forms and no GSUB"),
+    "shaper-thai.shape": (build_shaper_thai_cases,
+        "The runs shaper-thai.ttf is shaped on"),
+    "shaper-thai-mac.ttf": (build_shaper_thai_mac,
+        "Thai with the Mac's private-use forms only"),
+    "shaper-thai-mac.shape": (build_shaper_thai_mac_cases,
+        "The runs shaper-thai-mac.ttf is shaped on"),
+    "shaper-thai-mixed.ttf": (build_shaper_thai_mixed,
+        "Thai with the Mac's private-use forms and four of Windows'"),
+    "shaper-thai-mixed.shape": (build_shaper_thai_mixed_cases,
+        "The runs shaper-thai-mixed.ttf is shaped on"),
+    "shaper-thai-gsub.ttf": (build_shaper_thai_gsub,
+        "Thai with private-use forms and a GSUB for Thai, which leaves them unused"),
+    "shaper-thai-gsub.shape": (build_shaper_thai_gsub_cases,
+        "The runs shaper-thai-gsub.ttf is shaped on"),
     "outline-broken-loca.ttf": (build_outline_broken_loca,
         "loca: the last entry running backwards, so that exactly one glyph is "
         "corrupt and the rest of the font still answers (M11)"),

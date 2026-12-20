@@ -37,8 +37,9 @@
  *     like it (Syriac, Mongolian, N'Ko, Mandaic and the rest) are shaped with
  *     HarfBuzz's joining state machine and, for a font with no joining features,
  *     from the Unicode presentation forms; Hebrew has its own composition of
- *     letters and points; Thai and Lao move their SARA AM (the private-use forms
- *     that old Thai fonts without `GSUB` carry are not substituted); Hangul jamo become the
+ *     letters and points; Thai and Lao move their SARA AM, and a Thai font whose `GSUB` says
+ *     nothing about Thai gets the private-use forms old fonts carry (Windows'
+ *     code points, else the Mac's); Hangul jamo become the
  *     syllable the font has; the Indic scripts, Khmer, Myanmar and the Universal
  *     Shaping Engine's scripts cut a run into syllables, reorder them and select
  *     the forms the font's features make.

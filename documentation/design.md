@@ -2434,6 +2434,16 @@ tested against the set, except class-based ones, which are taken to match when
 their first glyph is covered. It over-approximates, never under (§12.5 measures
 how far).
 
+The set is not closed over what a **shaper** would add to a run: a composed
+form (Bengali U+09DF for U+09AF U+09BC), a part of a split vowel (Khmer
+U+17C1), a decomposition, U+25CC, the space a default-ignorable is drawn with.
+So a subset cut to a text's characters can shape that text differently from the
+whole font; a caller who needs otherwise asks for those characters as well.
+This is what `hb-subset` 10.2.0 does: `tools/oracle/hb_subset_golden.py`
+records what each fixture run shapes to in an `hb-subset` subset of its own
+characters (3384 runs), and this library's subsets shape to the same, line for
+line. Neither Unicode nor OpenType says what a subset must retain for shaping.
+
 Glyph ids are **renumbered** compactly (glyph 0 stays 0) or **retained**
 (`retain_gids`: every kept glyph keeps its id and the rest are empty outlines,
 which is what a PDF `CIDFontType2` with an identity `CIDToGIDMap` needs).

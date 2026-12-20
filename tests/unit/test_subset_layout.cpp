@@ -46,7 +46,6 @@
 #include <ghoti.io/font/shape.h>
 #include <ghoti.io/font/write.h>
 
-#include <ghoti.io/unicode/norm.h>
 #include <gtest/gtest.h>
 
 using gfnttest::put_u16;
@@ -908,13 +907,12 @@ TEST(SubsetLayout, TheGdefListsFollowTheNumbering) {
   EXPECT_TRUE(covered(small, left + u16_at(small, left + 10)).empty());
 }
 
-// --- every fixture's runs, before and after ----------------------------------
+// --- every fixture's runs, in a subset cut to them ----------------------------------
 
 namespace {
 
-struct Run {
+struct TextRun {
   GFNT_Tag script = 0;
-  GFNT_Tag language = 0;
   std::vector<uint32_t> text;
   std::string line;
 };
@@ -927,42 +925,11 @@ GFNT_Tag tag_or_none(const std::string & s) {
   return GFNT_TAG(t[0], t[1], t[2], t[3]);
 }
 
-/** The runs of a fixture's cases file that ask for no feature of their own. */
-std::vector<Run> runs_of(const std::string & cases) {
-  std::vector<Run> out;
-  std::ifstream in(gfnttest::data("fonts/" + cases));
-  std::string line;
-  while (std::getline(in, line)) {
-    if (line.empty() || line[0] == '#') {
-      continue;
-    }
-    std::vector<std::string> f;
-    std::stringstream stream(line);
-    std::string cell;
-    while (std::getline(stream, cell, '\t')) {
-      f.push_back(cell);
-    }
-    if (f.size() < 5 || f[2] != "-" || f[3] != "-") {
-      continue;
-    }
-    Run run;
-    run.script = tag_or_none(f[0]);
-    run.language = tag_or_none(f[1]);
-    run.line = line;
-    std::stringstream points(f[4]);
-    std::string hex;
-    while (points >> hex) {
-      run.text.push_back(static_cast<uint32_t>(std::stoul(hex, nullptr, 16)));
-    }
-    out.push_back(run);
-  }
-  return out;
-}
-
-Shaped shape_run(const GFNT_Face * face, const Run & run) {
+Shaped shape_run(const GFNT_Face * face, const TextRun & run) {
   GFNT_ShapeOptions options{};
   options.script = run.script;
-  options.language = run.language;
+  options.direction = gfnt_shape_script_direction(run.script
+      ? run.script : gfnt_shape_script_of(run.text.data(), run.text.size()));
   GFNT_ShapedRun shaped{};
   Shaped out;
   EXPECT_EQ(gfnt_face_shape(face, run.text.data(), run.text.size(), &options,
@@ -975,80 +942,120 @@ Shaped shape_run(const GFNT_Face * face, const Run & run) {
   return out;
 }
 
+/** `[gid=cluster@x,y+advance|...]`, as hb-shape writes a run. */
+Shaped parse_glyphs(const std::string & text) {
+  Shaped out;
+  std::stringstream items(text.substr(1, text.size() - 2));
+  std::string item;
+  while (std::getline(items, item, '|')) {
+    const size_t eq = item.find('=');
+    const size_t at = item.find('@');
+    const size_t plus = item.find('+');
+    int x = 0, y = 0;
+    if (at != std::string::npos) {
+      EXPECT_EQ(sscanf(item.c_str() + at, "@%d,%d", &x, &y), 2) << text;
+    }
+    out.push_back({std::stoi(item.substr(0, eq)), std::stoi(item.substr(eq + 1)),
+        std::stoi(item.substr(plus + 1)), 0, x, y});
+  }
+  return out;
+}
+
 /**
- * Subset @p name once for every @p group consecutive runs of its cases, keeping
- * their characters and the dotted circle a shaper may put among them, and hold
- * each run to the same glyphs, clusters and positions as the whole font gives.
+ * Every run of @p name in tests/data/golden/subset-shape.txt: subset for the
+ * run's own characters, it has to shape to what HarfBuzz shapes the subset
+ * hb-subset made for them to. That is not always what the whole font gives.
  */
-void check_runs_survive_subsetting(const std::string & name, size_t group) {
+void check_runs_in_subsets(const std::string & name) {
   Font src;
   std::ifstream in(gfnttest::data("fonts/" + name + ".ttf"), std::ios::binary);
   std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),
       std::istreambuf_iterator<char>());
   ASSERT_EQ(src.open(bytes), GFNT_OK) << name;
-  const std::vector<Run> runs = runs_of(name + ".shape");
-  ASSERT_FALSE(runs.empty()) << name;
-  size_t wrong = 0;
-  for (size_t start = 0; start < runs.size() && wrong < 5; start += group) {
-    const size_t end = std::min(runs.size(), start + group);
-    // The space glyph is what a default-ignorable is drawn with.
-    std::vector<uint32_t> chars = {0x20, 0x25CC};
-    for (size_t r = start; r < end; ++r) {
-      for (uint32_t cp : runs[r].text) {
-        chars.push_back(cp);
-        // A shaper splits some characters into parts the run never named, and
-        // a subset has only what it was asked for.
-        uint32_t parts[GUNI_NORM_MAX_EXPANSION_NFKD];
-        size_t n = 0;
-        ASSERT_EQ(guni_decompose(cp, false, parts,
-            GUNI_NORM_MAX_EXPANSION_NFKD, &n), GUNI_OK);
-        chars.insert(chars.end(), parts, parts + n);
-        // Two the shapers make that no decomposition names: Bengali's YA with a
-        // nukta is composed to YYA, and Khmer's two-part vowels take their left
-        // part from E.
-        if (cp == 0x09AF) {
-          chars.push_back(0x09DF);
-        }
-        if (cp >= 0x17BE && cp <= 0x17C5) {
-          chars.push_back(0x17C1);
-        }
+  std::ifstream golden(gfnttest::data("golden/subset-shape.txt"));
+  std::string line;
+  size_t seen = 0, wrong = 0;
+  while (std::getline(golden, line) && wrong < 5) {
+    std::stringstream cells(line);
+    std::string font, script, chars, glyphs;
+    if (!std::getline(cells, font, '\t') || font != name) {
+      continue;
+    }
+    std::getline(cells, script, '\t');
+    std::getline(cells, chars, '\t');
+    std::getline(cells, glyphs, '\t');
+    ++seen;
+    TextRun run;
+    run.line = line;
+    run.script = tag_or_none(script);
+    std::stringstream points(chars);
+    std::string hex;
+    while (std::getline(points, hex, ',')) {
+      run.text.push_back(static_cast<uint32_t>(std::stoul(hex, nullptr, 16)));
+    }
+    std::vector<uint32_t> wanted = run.text;
+    std::sort(wanted.begin(), wanted.end());
+    wanted.erase(std::unique(wanted.begin(), wanted.end()), wanted.end());
+    Subset sub;
+    make_subset(sub, src, wanted);
+    ASSERT_EQ(sub.result, GFNT_OK) << name << ": " << sub.error.message;
+    Shaped got = shape_run(sub.font.face, run);
+    for (auto & g : got) {
+      if (g[0] >= 0 && static_cast<size_t>(g[0]) < sub.map.count) {
+        g[0] = sub.map.old_of_new[g[0]];
       }
     }
-    std::sort(chars.begin(), chars.end());
-    chars.erase(std::unique(chars.begin(), chars.end()), chars.end());
-    Subset sub;
-    make_subset(sub, src, chars);
-    ASSERT_EQ(sub.result, GFNT_OK) << name << ": " << sub.error.message;
-    for (size_t r = start; r < end; ++r) {
-      const Shaped want = shape_run(src.face, runs[r]);
-      Shaped got = shape_run(sub.font.face, runs[r]);
-      for (auto & g : got) {
-        if (g[0] >= 0 && static_cast<size_t>(g[0]) < sub.map.count) {
-          g[0] = sub.map.old_of_new[g[0]];
-        }
-      }
-      if (got != want) {
-        ++wrong;
-        ADD_FAILURE() << name << ": " << runs[r].line;
-      }
+    if (got != parse_glyphs(glyphs)) {
+      ++wrong;
+      ADD_FAILURE() << line;
     }
   }
+  EXPECT_GT(seen, 0u) << name;
 }
 
 }  // namespace
 
-TEST(SubsetLayout, TheGsubFixturesRunsShapeAsBefore) {
-  check_runs_survive_subsetting("layout-gsub", 1);
+TEST(SubsetLayout, TheGsubRunsShapeAsInHarfBuzzsSubset) {
+  check_runs_in_subsets("layout-gsub");
 }
-TEST(SubsetLayout, TheGposFixturesRunsShapeAsBefore) {
-  check_runs_survive_subsetting("layout-gpos", 1);
+TEST(SubsetLayout, TheGposRunsShapeAsInHarfBuzzsSubset) {
+  check_runs_in_subsets("layout-gpos");
 }
-TEST(SubsetLayout, TheIndicRunsShapeAsBefore) {
-  check_runs_survive_subsetting("shaper-indic", 7);
+TEST(SubsetLayout, TheIndicRunsShapeAsInHarfBuzzsSubset) {
+  check_runs_in_subsets("shaper-indic");
 }
-TEST(SubsetLayout, TheOldIndicRunsShapeAsBefore) {
-  check_runs_survive_subsetting("shaper-indic-old", 7);
+TEST(SubsetLayout, TheOldIndicRunsShapeAsInHarfBuzzsSubset) {
+  check_runs_in_subsets("shaper-indic-old");
 }
-TEST(SubsetLayout, TheUniversalRunsShapeAsBefore) {
-  check_runs_survive_subsetting("shaper-use", 7);
+TEST(SubsetLayout, TheUniversalRunsShapeAsInHarfBuzzsSubset) {
+  check_runs_in_subsets("shaper-use");
+}
+
+/**
+ * A subset has the characters asked for and no others a shaper may want: the
+ * Bengali shaper composes YA and NUKTA into U+09DF, so a subset cut to the two
+ * draws them apart, and one that was also asked for U+09DF draws the whole
+ * font's glyph.
+ */
+TEST(SubsetLayout, AComposedCharacterTheTextDoesNotNameHasToBeAskedFor) {
+  Font src;
+  std::ifstream in(gfnttest::data("fonts/shaper-indic.ttf"), std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+      std::istreambuf_iterator<char>());
+  ASSERT_EQ(src.open(bytes), GFNT_OK);
+  TextRun run;
+  run.script = GFNT_TAG('b', 'e', 'n', 'g');
+  run.text = {0x09AF, 0x09BC};
+  const Shaped whole = shape_run(src.face, run);
+  ASSERT_EQ(whole.size(), 1u);
+  for (bool with_composed : {false, true}) {
+    std::vector<uint32_t> chars = run.text;
+    if (with_composed) {
+      chars.push_back(0x09DF);
+    }
+    Subset sub;
+    make_subset(sub, src, chars);
+    ASSERT_EQ(sub.result, GFNT_OK) << sub.error.message;
+    EXPECT_EQ(shape_run(sub.font.face, run).size(), with_composed ? 1u : 2u);
+  }
 }

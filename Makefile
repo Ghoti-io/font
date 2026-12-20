@@ -1311,6 +1311,7 @@ check-oracle-hb: ## Diff what every corpus string shapes to against HarfBuzz
 check-oracle-hb: $(EXAMPLES)
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_diff.py --quiet \
 		--check-golden tests/data/golden/shape.txt
+	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/hb_subset_golden.py
 
 check-oracle-tt-decode: ## Decode every TrueType program of the corpus and compare with fontTools
 check-oracle-tt-decode: $(EXAMPLES)

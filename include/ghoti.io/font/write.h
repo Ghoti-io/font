@@ -324,6 +324,15 @@ typedef struct GFNT_SubsetMap {
  * a zeroed struct is a valid request for "glyph 0 only", but it is the defaults
  * that say the subsetter closes over `GSUB`, so a caller who builds the struct
  * by hand gets the opposite of what the design asks for.
+ *
+ * **A subset cut to a text's characters can shape that text differently from the
+ * whole font.** The subset holds the characters asked for and what `GSUB` reaches
+ * from them, and a shaper also puts characters in a run that the text does not
+ * name: a composed form (Bengali U+09DF for U+09AF U+09BC), a part of a split
+ * vowel (Khmer U+17C1), the parts of a decomposition, U+25CC before a stray mark,
+ * the space a default-ignorable is drawn with. A caller who wants those runs
+ * unchanged asks for those characters too. HarfBuzz's subsetter keeps the same
+ * set.
  */
 typedef struct GFNT_SubsetOptions {
   const uint32_t * codepoints; ///< Characters to keep, in any order; repeats are fine.

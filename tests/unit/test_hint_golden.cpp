@@ -146,6 +146,79 @@ TEST(HintGolden, EveryBatteryCaseIsFreeTypesPointForPoint) {
   EXPECT_GT(glyphs, 6000u);
 }
 
+// Strict mode is the same interpreter with no forgiveness: what a tolerant context hints
+// without an error it hints the same way, and what it hints with one the strict context
+// refuses.
+TEST(HintGolden, AStrictContextAgreesOrRefusesAndNeverAnswersOtherwise) {
+  std::ifstream golden(gfnttest::data("golden/hint-batteries.txt"));
+  ASSERT_TRUE(golden.good());
+  Hinter tolerant, strict;
+  std::string line;
+  size_t agreed = 0, refused = 0, failures = 0;
+  while (std::getline(golden, line)) {
+    std::istringstream words(line);
+    std::string word;
+    words >> word;
+    if (word == "run") {
+      std::string name, coords;
+      int version = 0;
+      uint32_t ppem = 0;
+      words >> name >> version >> ppem >> coords;
+      std::vector<GFNT_F2Dot14> values;
+      std::istringstream list(coords == "-" ? "" : coords);
+      for (std::string value; std::getline(list, value, ',');) {
+        values.push_back(static_cast<GFNT_F2Dot14>(std::stol(value)));
+      }
+      GFNT_Variation variation{};
+      variation.coords = values.data();
+      variation.count = values.size();
+      for (Hinter * one : {&tolerant, &strict}) {
+        one->close();
+        ASSERT_EQ(gfnt_blob_create_file(gfnttest::data("golden/hint/" + name).c_str(), nullptr,
+                      nullptr, &one->blob, nullptr), GFNT_OK) << line;
+        ASSERT_EQ(gfnt_face_load(one->blob, 0, nullptr, nullptr, &one->face, nullptr), GFNT_OK);
+      }
+      const GFNT_HintVersion which = version == 35 ? GFNT_HINT_VERSION_35 : GFNT_HINT_VERSION_40;
+      const GFNT_Variation * at = values.empty() ? nullptr : &variation;
+      ASSERT_EQ(gfnt_hint_context_create(tolerant.face, ppem, which, GFNT_HINT_MODE_FONT, at,
+                    &tolerant.context, nullptr), GFNT_OK) << line;
+      // A font program or control value program that fails fails the strict context itself.
+      if (gfnt_hint_context_create(strict.face, ppem, which, GFNT_HINT_MODE_FONT_STRICT, at,
+              &strict.context, nullptr) != GFNT_OK) {
+        strict.context = nullptr;
+      }
+    }
+    else if (word == "g" && strict.context) {
+      uint32_t glyph = 0;
+      words >> glyph;
+      GFNT_Outline * outline = nullptr;
+      GFNT_HintStatus status = GFNT_HINT_STATUS_HINTED;
+      GFNT_F26Dot6 advance = 0;
+      const GFNT_Result result = gfnt_face_hinted_outline(strict.face, strict.context, glyph,
+          nullptr, &outline, &status, &advance, nullptr);
+      gfnt_outline_destroy(outline);
+      if (result != GFNT_OK) {
+        ++refused;
+        continue;
+      }
+      if (status != GFNT_HINT_STATUS_UNHINTED_PROGRAM_FAILED) {
+        const std::string expected = hinted(tolerant, glyph);
+        const std::string got = hinted(strict, glyph);
+        if (got != expected) {
+          EXPECT_EQ(got, expected) << line;
+          ASSERT_LT(++failures, 5u);
+        }
+        ++agreed;
+      }
+      else {
+        ++refused;
+      }
+    }
+  }
+  EXPECT_GT(agreed, 1000u);
+  EXPECT_GT(refused, 50u);
+}
+
 int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

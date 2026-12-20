@@ -31,6 +31,9 @@
 #include "test_helpers.h"
 #include "sfnt_builder.h"
 
+#include <fstream>
+#include <sstream>
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -43,6 +46,7 @@
 #include <ghoti.io/font/shape.h>
 #include <ghoti.io/font/write.h>
 
+#include <ghoti.io/unicode/norm.h>
 #include <gtest/gtest.h>
 
 using gfnttest::put_u16;
@@ -902,4 +906,149 @@ TEST(SubsetLayout, TheGdefListsFollowTheNumbering) {
   const size_t left = u16_at(small, 12);
   ASSERT_EQ(u16_at(small, left + 2), 2u);
   EXPECT_TRUE(covered(small, left + u16_at(small, left + 10)).empty());
+}
+
+// --- every fixture's runs, before and after ----------------------------------
+
+namespace {
+
+struct Run {
+  GFNT_Tag script = 0;
+  GFNT_Tag language = 0;
+  std::vector<uint32_t> text;
+  std::string line;
+};
+
+GFNT_Tag tag_or_none(const std::string & s) {
+  if (s.empty() || s == "-") {
+    return 0;
+  }
+  const std::string t = (s + "   ").substr(0, 4);
+  return GFNT_TAG(t[0], t[1], t[2], t[3]);
+}
+
+/** The runs of a fixture's cases file that ask for no feature of their own. */
+std::vector<Run> runs_of(const std::string & cases) {
+  std::vector<Run> out;
+  std::ifstream in(gfnttest::data("fonts/" + cases));
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.empty() || line[0] == '#') {
+      continue;
+    }
+    std::vector<std::string> f;
+    std::stringstream stream(line);
+    std::string cell;
+    while (std::getline(stream, cell, '\t')) {
+      f.push_back(cell);
+    }
+    if (f.size() < 5 || f[2] != "-" || f[3] != "-") {
+      continue;
+    }
+    Run run;
+    run.script = tag_or_none(f[0]);
+    run.language = tag_or_none(f[1]);
+    run.line = line;
+    std::stringstream points(f[4]);
+    std::string hex;
+    while (points >> hex) {
+      run.text.push_back(static_cast<uint32_t>(std::stoul(hex, nullptr, 16)));
+    }
+    out.push_back(run);
+  }
+  return out;
+}
+
+Shaped shape_run(const GFNT_Face * face, const Run & run) {
+  GFNT_ShapeOptions options{};
+  options.script = run.script;
+  options.language = run.language;
+  GFNT_ShapedRun shaped{};
+  Shaped out;
+  EXPECT_EQ(gfnt_face_shape(face, run.text.data(), run.text.size(), &options,
+      nullptr, &shaped, nullptr), GFNT_OK) << run.line;
+  for (size_t i = 0; i < shaped.count; ++i) {
+    const GFNT_ShapedGlyph & g = shaped.glyphs[i];
+    out.push_back({g.glyph, g.cluster, g.x_advance, g.y_advance, g.x_offset, g.y_offset});
+  }
+  gfnt_shaped_run_free(&shaped);
+  return out;
+}
+
+/**
+ * Subset @p name once for every @p group consecutive runs of its cases, keeping
+ * their characters and the dotted circle a shaper may put among them, and hold
+ * each run to the same glyphs, clusters and positions as the whole font gives.
+ */
+void check_runs_survive_subsetting(const std::string & name, size_t group) {
+  Font src;
+  std::ifstream in(gfnttest::data("fonts/" + name + ".ttf"), std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+      std::istreambuf_iterator<char>());
+  ASSERT_EQ(src.open(bytes), GFNT_OK) << name;
+  const std::vector<Run> runs = runs_of(name + ".shape");
+  ASSERT_FALSE(runs.empty()) << name;
+  size_t wrong = 0;
+  for (size_t start = 0; start < runs.size() && wrong < 5; start += group) {
+    const size_t end = std::min(runs.size(), start + group);
+    // The space glyph is what a default-ignorable is drawn with.
+    std::vector<uint32_t> chars = {0x20, 0x25CC};
+    for (size_t r = start; r < end; ++r) {
+      for (uint32_t cp : runs[r].text) {
+        chars.push_back(cp);
+        // A shaper splits some characters into parts the run never named, and
+        // a subset has only what it was asked for.
+        uint32_t parts[GUNI_NORM_MAX_EXPANSION_NFKD];
+        size_t n = 0;
+        ASSERT_EQ(guni_decompose(cp, false, parts,
+            GUNI_NORM_MAX_EXPANSION_NFKD, &n), GUNI_OK);
+        chars.insert(chars.end(), parts, parts + n);
+        // Two the shapers make that no decomposition names: Bengali's YA with a
+        // nukta is composed to YYA, and Khmer's two-part vowels take their left
+        // part from E.
+        if (cp == 0x09AF) {
+          chars.push_back(0x09DF);
+        }
+        if (cp >= 0x17BE && cp <= 0x17C5) {
+          chars.push_back(0x17C1);
+        }
+      }
+    }
+    std::sort(chars.begin(), chars.end());
+    chars.erase(std::unique(chars.begin(), chars.end()), chars.end());
+    Subset sub;
+    make_subset(sub, src, chars);
+    ASSERT_EQ(sub.result, GFNT_OK) << name << ": " << sub.error.message;
+    for (size_t r = start; r < end; ++r) {
+      const Shaped want = shape_run(src.face, runs[r]);
+      Shaped got = shape_run(sub.font.face, runs[r]);
+      for (auto & g : got) {
+        if (g[0] >= 0 && static_cast<size_t>(g[0]) < sub.map.count) {
+          g[0] = sub.map.old_of_new[g[0]];
+        }
+      }
+      if (got != want) {
+        ++wrong;
+        ADD_FAILURE() << name << ": " << runs[r].line;
+      }
+    }
+  }
+}
+
+}  // namespace
+
+TEST(SubsetLayout, TheGsubFixturesRunsShapeAsBefore) {
+  check_runs_survive_subsetting("layout-gsub", 1);
+}
+TEST(SubsetLayout, TheGposFixturesRunsShapeAsBefore) {
+  check_runs_survive_subsetting("layout-gpos", 1);
+}
+TEST(SubsetLayout, TheIndicRunsShapeAsBefore) {
+  check_runs_survive_subsetting("shaper-indic", 7);
+}
+TEST(SubsetLayout, TheOldIndicRunsShapeAsBefore) {
+  check_runs_survive_subsetting("shaper-indic-old", 7);
+}
+TEST(SubsetLayout, TheUniversalRunsShapeAsBefore) {
+  check_runs_survive_subsetting("shaper-use", 7);
 }

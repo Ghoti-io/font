@@ -1348,7 +1348,9 @@ static GFNT_Result discover_walk(GFNT_FontSet * set, const char * path,
     opened = gcu_dir_read(&directory, &name, NULL, &done);
     if (opened != GCU_FILE_OK) {
       gcu_dir_close(&directory);
-      result = discover_add_skip(set, path, GFNT_ERR_IO);
+      // Reading a name allocates on Windows, so want of memory can be the answer here too.
+      result = opened == GCU_FILE_ERR_OOM ? GFNT_ERR_OOM
+          : discover_add_skip(set, path, GFNT_ERR_IO);
       goto done_names;
     }
     if (done) {

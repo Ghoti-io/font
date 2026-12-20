@@ -22,12 +22,14 @@
  * @file
  *
  * Shaping random fonts, against HarfBuzz's recorded answers
- * (tools/oracle/hb_random_golden.py): GSUB, GPOS, morx, mort and kerx, several
- * scripts, directions and language systems. A font with OpenType layout is then
+ * (tools/oracle/hb_random_golden.py): GSUB, GPOS, morx, mort and kerx, Indic
+ * syllables, composing, fallback mark placement, variation sequences and
+ * variable fonts, in several scripts, directions and language systems. A font with OpenType layout is then
  * subset to the characters of its strings, and the subset has to shape them as
  * the whole font does.
  */
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -39,6 +41,7 @@
 #include <ghoti.io/font/blob.h>
 #include <ghoti.io/font/face.h>
 #include <ghoti.io/font/shape.h>
+#include <ghoti.io/font/variation.h>
 #include <ghoti.io/font/write.h>
 
 #include <gtest/gtest.h>
@@ -124,12 +127,12 @@ TEST(ShapeRandom, EveryFontShapesAsHarfBuzzShapedItAndSoDoesItsSubset) {
   while (std::getline(golden, line)) {
     ++number;
     std::istringstream words(line);
-    std::string word, script, language, direction, hex;
+    std::string word, script, language, direction, location, hex;
     words >> word;
     if (word != "case") {
       continue;
     }
-    words >> script >> language >> direction >> hex;
+    words >> script >> language >> direction >> location >> hex;
     std::vector<uint8_t> bytes(hex.size() / 2);
     for (size_t i = 0; i < bytes.size(); ++i) {
       bytes[i] = static_cast<uint8_t>(std::stoul(hex.substr(2 * i, 2), nullptr, 16));
@@ -146,6 +149,35 @@ TEST(ShapeRandom, EveryFontShapesAsHarfBuzzShapedItAndSoDoesItsSubset) {
         : direction == "ttb" ? GFNT_DIRECTION_TTB
         : direction == "btt" ? GFNT_DIRECTION_BTT
                              : gfnt_shape_script_direction(options.script);
+
+    std::vector<GFNT_F2Dot14> normalised(64);
+    GFNT_Variation variation{};
+    if (location != "-") {
+      size_t axes = 0;
+      ASSERT_EQ(gfnt_face_axis_count(whole.face, &axes, nullptr), GFNT_OK);
+      std::vector<GFNT_F16Dot16> user(axes);
+      for (size_t k = 0; k < axes; ++k) {
+        GFNT_Axis axis{};
+        ASSERT_EQ(gfnt_face_axis_at(whole.face, k, &axis, nullptr), GFNT_OK);
+        user[k] = axis.def;
+      }
+      std::istringstream settings(location);
+      for (std::string item; std::getline(settings, item, ',');) {
+        const double value = std::stod(item.substr(5));
+        for (size_t k = 0; k < axes; ++k) {
+          GFNT_Axis axis{};
+          ASSERT_EQ(gfnt_face_axis_at(whole.face, k, &axis, nullptr), GFNT_OK);
+          if (axis.tag == tag_of(item.substr(0, 4))) {
+            user[k] = static_cast<GFNT_F16Dot16>(value * 65536.0 + (value < 0 ? -0.5 : 0.5));
+          }
+        }
+      }
+      ASSERT_EQ(gfnt_face_normalize(whole.face, user.data(), axes, normalised.data(), 64, nullptr),
+          GFNT_OK);
+      variation.coords = normalised.data();
+      variation.count = axes;
+      options.variation = &variation;
+    }
 
     std::vector<std::vector<uint32_t>> texts;
     std::set<uint32_t> characters = {0x20u, 0x25CCu};
@@ -168,8 +200,14 @@ TEST(ShapeRandom, EveryFontShapesAsHarfBuzzShapedItAndSoDoesItsSubset) {
     size_t glyphs = 0;
     ASSERT_EQ(gfnt_face_num_glyphs(whole.face, &glyphs, nullptr), GFNT_OK);
 
-    if (has_table(bytes, "morx") || has_table(bytes, "mort") || has_table(bytes, "kerx")) {
-      continue;  // A subset drops Apple's shaping tables.
+    // A subset drops Apple's shaping tables and variation-sequence cmaps, and without OpenType
+    // layout the shaper's own composing decides what a run needs.
+    if (has_table(bytes, "morx") || has_table(bytes, "mort") || has_table(bytes, "kerx")
+        || !(has_table(bytes, "GSUB") || has_table(bytes, "GPOS"))
+        || std::any_of(characters.begin(), characters.end(), [](uint32_t c) {
+             return (c >= 0xFE00u && c <= 0xFE0Fu) || c >= 0xE0100u;
+           })) {
+      continue;
     }
     const std::vector<uint32_t> wanted(characters.begin(), characters.end());
     GFNT_SubsetMap map{};

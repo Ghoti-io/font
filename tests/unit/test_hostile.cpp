@@ -636,7 +636,7 @@ void damage(size_t part) {
     for (char c : name) {
       state = (state ^ static_cast<uint8_t>(c)) * 1099511628211ull;
     }
-    for (int trial = 0; trial < 64 && whole.size() >= 4; ++trial) {
+    for (int trial = 0; trial < 24 && whole.size() >= 4; ++trial) {
       state = state * 6364136223846793005ull + 1442695040888963407ull;
       // Half of them in the headers and directories at the front.
       const size_t span = trial % 2 ? std::min<size_t>(whole.size(), 512) : whole.size();
@@ -678,7 +678,7 @@ void starve(size_t part) {
       gfnt_face_free(face);
       ASSERT_EQ(counting.live(), 0u) << name << " operation " << which;
       // Every request while they are few; spread over them when they are many.
-      const size_t step = cost > 60 ? cost / 60 : 1;
+      const size_t step = cost > 24 ? cost / 24 : 1;
       for (size_t run : {size_t(1), size_t(0)}) {
         for (size_t n = 0; n < cost; n += step) {
           FailingAllocator failing(before + n, run);

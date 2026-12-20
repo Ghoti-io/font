@@ -23,6 +23,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -344,16 +345,13 @@ void env_restore(EnvSlot * slot) {
   }
 }
 
-#ifdef GFNT_TEST_COVERAGE
-extern "C" void __gcov_dump(void);
-#endif
-
 bool run_isolated(void (*fn)(IsolateReport *)) {
   int fds[2];
   if (pipe(fds) != 0) {
     ADD_FAILURE() << "pipe failed";
     return false;
   }
+  std::fflush(nullptr);  // or the child writes what is buffered a second time
   pid_t pid = fork();
   if (pid < 0) {
     close(fds[0]);
@@ -375,7 +373,9 @@ bool run_isolated(void (*fn)(IsolateReport *)) {
     // _exit() runs no atexit handler, so a coverage build would lose what
     // this child reached: the system scan runs nowhere else.
 #ifdef GFNT_TEST_COVERAGE
-    __gcov_dump();
+    // __gcov_dump() would write this program's counters and not the library's, whose are
+    // written as its own exit handlers run.
+    std::exit(0);
 #endif
     _exit(0);
   }

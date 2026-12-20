@@ -14,6 +14,7 @@
 #include "failing_allocator.h"
 #include "font_tree.h"
 
+#include <fstream>
 #include <ghoti.io/cutil/dir.h>
 #include <ghoti.io/cutil/env.h>
 #include <ghoti.io/font/discover.h>
@@ -927,6 +928,67 @@ TEST(Discover, FontsDirFillsOnlyWhatTheFaceDidNotState) {
   EXPECT_EQ(gfnt_fontset_count(held.set), 4u);
 }
 
+TEST(Discover, IndexLinesAreReadQuotedCommentedAndWithCarriageReturns) {
+  TempTree tree;
+  ASSERT_TRUE(tree.ok());
+  for (const char * name : {"a b.psf", "ro.psf", "ri.psf", "odd.psf", "long.psf", "plain.psf"}) {
+    ASSERT_TRUE(copy_file(gfnttest::data("fonts/bitmap.psf"), tree.child(name)));
+  }
+  // No count line: the first line is an entry. A name in quotes may hold a space, a "!" line is
+  // a comment, and an entry whose XLFD does not start with "-" or stops early states nothing it
+  // does not reach.
+  ASSERT_TRUE(write_text(tree.child("fonts.dir"),
+      "\"a b.psf\" -misc-Fixed-Ultra Bold-r-Ultra-Expanded--0-0-0-0-p-0-iso8859-1\r\n"
+      "! ro.psf -misc-Fixed-black-r-normal--0-0-0-0-p-0-iso8859-1\r\n"
+      "\r\n"
+      "ro.psf -misc-Fixed-DemiBold-RO-Semi Condensed--0-0-0-0-p-0-iso8859-1\r\n"
+      "ri.psf -misc-Fixed-heavy-ri-extraexpanded--0-0-0-0-p-0-iso8859-1\n"
+      "odd.psf -misc-Fixed-chunky-ot-wide--0-0-0-0-p-0-iso8859-1\n"
+      "long.psf -misc-Fixed-a weight word far longer than any weight has-italics-x\n"
+      "plain.psf notanxlfd\n"
+      "plain.psf -misc\n"
+      "plain.psf\n"));
+  ASSERT_TRUE(write_text(tree.child("fonts.alias"),
+      "! a comment\r\n"
+      "\"two words\" \"a b.psf\"\r\n"
+      "lonely\r\n"
+      "open \"never closed\n"));
+  Set held;
+  GFNT_Error error;
+  ASSERT_EQ(scan_one(tree.path(), nullptr, 0, &held.set, &error), GFNT_OK);
+  const GFNT_FontRecord * spaced = find_ending(held.set, "/a b.psf");
+  const GFNT_FontRecord * ro = find_ending(held.set, "/ro.psf");
+  const GFNT_FontRecord * ri = find_ending(held.set, "/ri.psf");
+  const GFNT_FontRecord * odd = find_ending(held.set, "/odd.psf");
+  const GFNT_FontRecord * longer = find_ending(held.set, "/long.psf");
+  const GFNT_FontRecord * plain = find_ending(held.set, "/plain.psf");
+  ASSERT_NE(spaced, nullptr);
+  ASSERT_NE(ro, nullptr);
+  ASSERT_NE(ri, nullptr);
+  ASSERT_NE(odd, nullptr);
+  ASSERT_NE(longer, nullptr);
+  ASSERT_NE(plain, nullptr);
+  EXPECT_EQ(spaced->weight, 800u);
+  EXPECT_EQ(ro->weight, 600u);
+  EXPECT_EQ(ro->width, 4u);
+  EXPECT_EQ(ro->slant, GFNT_SLANT_OBLIQUE);
+  EXPECT_EQ(ri->weight, 900u);
+  EXPECT_EQ(ri->width, 8u);
+  EXPECT_EQ(ri->slant, GFNT_SLANT_ITALIC);
+  // Words and letters that name nothing leave what a face without them has.
+  for (const GFNT_FontRecord * unsaid : {odd, longer}) {
+    EXPECT_EQ(unsaid->weight, plain->weight);
+    EXPECT_EQ(unsaid->width, plain->width);
+    EXPECT_EQ(unsaid->slant, GFNT_SLANT_ROMAN);
+  }
+  const char * resolved = nullptr;
+  ASSERT_EQ(gfnt_fontset_resolve_alias(held.set, "two words", &resolved, &error), GFNT_OK);
+  EXPECT_STREQ(resolved, "a b.psf");
+  ASSERT_EQ(gfnt_fontset_resolve_alias(held.set, "open", &resolved, &error), GFNT_OK);
+  EXPECT_STREQ(resolved, "never closed");
+  EXPECT_EQ(gfnt_fontset_alias_count(held.set), 2u);
+}
+
 TEST(Discover, Alias) {
   TempTree tree;
   ASSERT_TRUE(tree.ok());
@@ -1239,6 +1301,58 @@ void expect_same_record(const GFNT_FontRecord * a, const GFNT_FontRecord * b) {
 }
 
 }  // namespace
+
+// An instance with no PostScript name of its own is named from its coordinates: whole numbers
+// bare, others to two places, a negative one with its sign, as Adobe's technical note 5902 has it.
+TEST(DiscoverInstances, AFractionalOrNegativeCoordinateIsSpelledInTheName) {
+  std::ifstream file(gfnttest::data("fonts/variable-gvar.ttf"), std::ios::binary);
+  std::vector<uint8_t> font((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+  ASSERT_FALSE(font.empty());
+  const auto u16 = [&](size_t at) { return static_cast<size_t>(font[at] << 8 | font[at + 1]); };
+  size_t fvar = 0;
+  for (size_t i = 0; i < u16(4); ++i) {
+    if (!std::memcmp(font.data() + 12 + 16 * i, "fvar", 4)) {
+      fvar = u16(12 + 16 * i + 8) << 16 | u16(12 + 16 * i + 10);
+    }
+  }
+  ASSERT_NE(fvar, 0u);
+  const size_t first = fvar + u16(fvar + 4) + u16(fvar + 8) * u16(fvar + 10);
+  const auto put = [&](size_t at, int32_t value) {
+    for (int b = 0; b < 4; ++b) {
+      font[at + b] = static_cast<uint8_t>(static_cast<uint32_t>(value) >> (24 - 8 * b));
+    }
+  };
+  struct Case {
+    int32_t wght, wdth;
+    const char * expected;
+  };
+  const Case cases[] = {
+      {312 * 65536 + 16384, 100 * 65536, "_312.25wght"},
+      {312 * 65536 + 32768, 100 * 65536, "_312.5wght"},
+      {313 * 65536 - 1, 100 * 65536, "_313wght"},
+      {300 * 65536, -(12 * 65536 + 32768), "_300wght_-12.5wdth"},
+      {300 * 65536 + 3277, 100 * 65536, "_300.05wght"},
+  };
+  for (const Case & c : cases) {
+    put(first + 4, c.wght);
+    put(first + 8, c.wdth);
+    TempTree tree;
+    ASSERT_TRUE(tree.ok());
+    ASSERT_TRUE(write_bytes(tree.child("v.ttf"), font.data(), font.size()));
+    Set held;
+    ASSERT_EQ(scan_one(tree.path(), nullptr, 0, &held.set, nullptr), GFNT_OK);
+    const GFNT_FontRecord * record = find_ending(held.set, "/v.ttf");
+    ASSERT_NE(record, nullptr);
+    ASSERT_GE(record->instance_count, 1u);
+    std::string prefix;
+    for (const char * p = record->family; *p; ++p) {
+      if (*p != ' ') {
+        prefix += *p;
+      }
+    }
+    EXPECT_EQ(std::string(record->instances[0].postscript_name), prefix + c.expected);
+  }
+}
 
 TEST(DiscoverInstances, AVariableFaceListsItsNamedInstancesAndAStaticFaceNone) {
   TempTree tree;

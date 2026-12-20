@@ -116,7 +116,8 @@ size_t damage(std::vector<uint8_t> bytes, const char * tag,
 #define ANSWERED(call) EXPECT_NE((call), GFNT_ERR_INTERNAL)
 
 FILE * sink() {
-  static FILE * out = std::fopen("/dev/null", "w") ? std::fopen("/dev/null", "w") : std::tmpfile();
+  static FILE * out = std::tmpfile();
+  std::rewind(out);
   return out;
 }
 

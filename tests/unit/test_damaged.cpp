@@ -37,6 +37,9 @@
 #include <vector>
 
 #include <ghoti.io/font/blob.h>
+#include <ghoti.io/font/bitmap.h>
+#include <ghoti.io/font/charstring.h>
+#include <ghoti.io/font/cmap.h>
 #include <ghoti.io/font/color.h>
 #include <ghoti.io/font/cvt.h>
 #include <ghoti.io/font/face.h>
@@ -44,6 +47,7 @@
 #include <ghoti.io/font/glyph.h>
 #include <ghoti.io/font/math.h>
 #include <ghoti.io/font/metrics.h>
+#include <ghoti.io/font/name.h>
 #include <ghoti.io/font/outline.h>
 #include <ghoti.io/font/shape.h>
 #include <ghoti.io/font/stat.h>
@@ -315,7 +319,109 @@ void ask_color(GFNT_Face * face) {
   }
 }
 
+void ask_glyphs(GFNT_Face * face) {
+  ANSWERED(gfnt_face_glyph_names_dump(face, sink()));
+  for (uint32_t glyph = 0; glyph < 10; ++glyph) {
+    GFNT_Outline * outline = nullptr;
+    GFNT_CharstringType type;
+    const uint8_t * bytes = nullptr;
+    size_t length = 0;
+    GFNT_CharstringMetrics metrics{};
+    int32_t advance = 0;
+    ANSWERED(gfnt_face_glyph_outline(face, glyph, nullptr, nullptr, &outline, nullptr));
+    gfnt_outline_destroy(outline);
+    ANSWERED(gfnt_face_glyph_advance(face, glyph, nullptr, &advance, nullptr));
+    ANSWERED(gfnt_face_glyph_charstring_metrics(face, glyph, &metrics, nullptr));
+    if (gfnt_face_glyph_charstring(face, glyph, &type, &bytes, &length, nullptr) == GFNT_OK) {
+      ANSWERED(gfnt_charstring_dump(type, bytes, length, &metrics, sink()));
+    }
+  }
+}
+
+void ask_names(GFNT_Face * face) {
+  size_t count = 0;
+  ANSWERED(gfnt_face_name_count(face, &count, nullptr));
+  ANSWERED(gfnt_face_name_dump(face, sink()));
+  ANSWERED(gfnt_face_cmap_dump(face, sink()));
+  for (size_t i = 0; i < count && i < 24; ++i) {
+    GFNT_NameRecord record{};
+    char * text = nullptr;
+    size_t length = 0;
+    if (gfnt_face_name_at(face, i, &record, nullptr) == GFNT_OK) {
+      ANSWERED(gfnt_face_name_decode(face, &record, nullptr, &text, &length, nullptr));
+      gfnt_name_free(nullptr, text);
+    }
+  }
+  count = 0;
+  ANSWERED(gfnt_face_cmap_count(face, &count, nullptr));
+  for (size_t i = 0; i < count && i < 8; ++i) {
+    GFNT_CmapSubtable subtable{};
+    ANSWERED(gfnt_face_cmap_at(face, i, &subtable, nullptr));
+    uint32_t glyph = 0;
+    for (const uint32_t c : {0u, 0x20u, 0x41u, 0x4E00u, 0xFFFFu, 0x10000u, 0x1F600u}) {
+      ANSWERED(gfnt_cmap_lookup(face, &subtable, c, &glyph, nullptr));
+    }
+  }
+}
+
+void ask_strikes(GFNT_Face * face) {
+  size_t strikes = 0, pairs = 0;
+  ANSWERED(gfnt_face_strike_count(face, &strikes, nullptr));
+  for (size_t s = 0; s < strikes && s < 4; ++s) {
+    GFNT_Strike strike{};
+    ANSWERED(gfnt_face_strike_at(face, s, &strike, nullptr));
+    for (uint32_t glyph = 0; glyph < 10; ++glyph) {
+      GFNT_BitmapGlyph bitmap{};
+      GFNT_GlyphImage image{};
+      ANSWERED(gfnt_face_glyph_bitmap(face, glyph, s, &bitmap, nullptr));
+      ANSWERED(gfnt_face_glyph_image(face, glyph, s, &image, nullptr));
+    }
+  }
+  if (gfnt_face_bitmap_encoding_count(face, &pairs, nullptr) == GFNT_OK) {
+    for (size_t i = 0; i < pairs && i < 16; ++i) {
+      uint32_t code = 0, glyph = 0;
+      ANSWERED(gfnt_face_bitmap_encoding_at(face, i, &code, &glyph, nullptr));
+    }
+  }
+  ask_glyphs(face);
+}
+
 }  // namespace
+
+TEST(Damaged, Outlines) {
+  struct Case {
+    const char * font;
+    const char * table;
+  };
+  for (const Case & c : {Case{"basic.ttf", "glyf"}, {"basic.ttf", "loca"}, {"cff.otf", "CFF "},
+           {"cff-cid.otf", "CFF "}, {"cff-seac.otf", "CFF "}, {"cff-arith.otf", "CFF "},
+           {"cff-subrs.otf", "CFF "}, {"cff2-fds.otf", "CFF2"}}) {
+    SCOPED_TRACE(std::string(c.font) + " " + c.table);
+    EXPECT_GT(damage(read_font(c.font), c.table, ask_glyphs), 50u);
+  }
+}
+
+TEST(Damaged, NamesAndMappings) {
+  for (const char * table : {"name", "cmap", "post", "OS/2", "hmtx"}) {
+    SCOPED_TRACE(table);
+    EXPECT_GT(damage(read_font("basic.ttf"), table, ask_names), 20u);
+  }
+}
+
+TEST(Damaged, Strikes) {
+  struct Case {
+    const char * font;
+    const char * table;
+  };
+  for (const Case & c : {Case{"color-sbix.ttf", "sbix"}, {"color-sbix-metrics.ttf", "sbix"},
+           {"color-sbix-dupes.ttf", "sbix"}, {"color-cbdt.ttf", "CBLC"},
+           {"color-cbdt.ttf", "CBDT"}, {"color-cbdt-metrics.ttf", "CBLC"},
+           {"color-cbdt-metrics.ttf", "CBDT"}, {"color-cbdt-deep.ttf", "CBDT"},
+           {"color-cbdt-sizes.ttf", "CBLC"}}) {
+    SCOPED_TRACE(std::string(c.font) + " " + c.table);
+    EXPECT_GT(damage(read_font(c.font), c.table, ask_strikes), 20u);
+  }
+}
 
 TEST(Damaged, Math) {
   EXPECT_GT(damage(read_font("math.ttf"), "MATH", ask_math), 1000u);

@@ -2493,6 +2493,47 @@ def build_layout_gsub_cases(out):
     layout_fixtures.build_layout_gsub_cases(sys.modules[__name__], out)
 
 
+def build_shaper_indic(out):
+    """The Indic shapers' decisions made visible: see script_fixtures.py."""
+    import script_fixtures
+    script_fixtures.indic_font(sys.modules[__name__], out)
+
+
+def build_shaper_indic_cases(out):
+    import script_fixtures
+    script_fixtures.indic_cases(sys.modules[__name__], out)
+
+
+def build_shaper_indic_old(out):
+    import script_fixtures
+    script_fixtures.indic_font(sys.modules[__name__], out, old=True)
+
+
+def build_shaper_indic_old_cases(out):
+    import script_fixtures
+    script_fixtures.indic_cases(sys.modules[__name__], out, old=True)
+
+
+def build_shaper_use(out):
+    import script_fixtures
+    script_fixtures.use_font(sys.modules[__name__], out)
+
+
+def build_shaper_use_cases(out):
+    import script_fixtures
+    script_fixtures.use_cases(sys.modules[__name__], out)
+
+
+def build_shaper_plain(out):
+    import script_fixtures
+    script_fixtures.plain_font(sys.modules[__name__], out)
+
+
+def build_shaper_plain_cases(out):
+    import script_fixtures
+    script_fixtures.plain_cases(sys.modules[__name__], out)
+
+
 def build_variable_featurevars_cases(out):
     import layout_fixtures
     layout_fixtures.build_variable_featurevars_cases(sys.modules[__name__], out)
@@ -6150,6 +6191,22 @@ FIXTURES = {
     "layout-gpos.shape": (build_layout_gpos_cases,
         "The runs layout-gpos.ttf is shaped on, one per line: script, language, "
         "features, code points, and what the case exercises"),
+    "shaper-indic.ttf": (build_shaper_indic,
+        "TrueType: the Indic scripts under old and new tags, Khmer and Myanmar, with a distinct glyph for every form a shaper asks for"),
+    "shaper-indic.shape": (build_shaper_indic_cases,
+        "The runs shaper-indic.ttf is shaped on"),
+    "shaper-indic-old.ttf": (build_shaper_indic_old,
+        "TrueType: the Indic scripts under their older script tags only"),
+    "shaper-indic-old.shape": (build_shaper_indic_old_cases,
+        "The runs shaper-indic-old.ttf is shaped on"),
+    "shaper-use.ttf": (build_shaper_use,
+        "TrueType: scripts of the Universal Shaping Engine, with reph, pre-base, below, post, half and topographical forms"),
+    "shaper-use.shape": (build_shaper_use_cases,
+        "The runs shaper-use.ttf is shaped on"),
+    "shaper-plain.ttf": (build_shaper_plain,
+        "TrueType: no layout tables: the Arabic presentation-form fallback, Hebrew composition, Thai, Lao, Hangul and fallback mark placement"),
+    "shaper-plain.shape": (build_shaper_plain_cases,
+        "The runs shaper-plain.ttf is shaped on"),
     "outline-broken-loca.ttf": (build_outline_broken_loca,
         "loca: the last entry running backwards, so that exactly one glyph is "
         "corrupt and the rest of the font still answers (M11)"),

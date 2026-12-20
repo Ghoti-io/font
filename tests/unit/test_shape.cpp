@@ -1807,6 +1807,11 @@ TEST(ShapeGolden, EveryCaseShapesToWhatHarfBuzzSays) {
     request.language = row.language;
     request.features = row.features;
     request.location = row.location;
+    // The direction the script is written in, as the driver that was held to
+    // HarfBuzz chose it; a case that names no script takes its text's.
+    request.rtl = gfnt_shape_script_direction(row.script == "-"
+        ? gfnt_shape_script_of(row.text.data(), row.text.size())
+        : tag4(row.script)) == GFNT_DIRECTION_RTL;
     Glyphs got;
     GFNT_Error error;
     ASSERT_EQ(shape(*fonts[row.font], row.text, request, &got, &error), GFNT_OK)

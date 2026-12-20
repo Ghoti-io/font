@@ -292,6 +292,15 @@ const std::vector<Entry> & every_fixture() {
       {"layout-gsub.shape", 0, false, false, false},
       {"layout-gpos.shape", 0, false, false, false},
       {"variable-featurevars.shape", 0, false, false, false},
+      // The script shapers' fonts and their runs (script_fixtures.py).
+      {"shaper-indic.ttf", 1628},
+      {"shaper-indic.shape", 0, false, false, false},
+      {"shaper-indic-old.ttf", 1345},
+      {"shaper-indic-old.shape", 0, false, false, false},
+      {"shaper-use.ttf", 2064},
+      {"shaper-use.shape", 0, false, false, false},
+      {"shaper-plain.ttf", 1405},
+      {"shaper-plain.shape", 0, false, false, false},
   };
   return names;
 }

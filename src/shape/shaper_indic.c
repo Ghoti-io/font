@@ -777,6 +777,9 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
         }
         if (info[j].category != IC_H && j > i) {
           indic_move(buf, i, j);
+          // It sorts with the consonant it now follows: left with the place
+          // it was given where it stood, the sort would carry it back.
+          buf->info[j].position = buf->info[j - 1].position;
         }
         break;
       }

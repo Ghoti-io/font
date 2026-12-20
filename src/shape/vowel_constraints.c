@@ -113,8 +113,10 @@ void gfnt_vowel_constraints(GFNT_ShapeCtx * ctx, GFNT_LInfo ** chars,
   for (i = 0; i < count; i++) {
     if (i && constrained(in[i - 1].unicode, in[i].unicode)) {
       out[w] = in[i];
+      // The circle keeps the sign's properties: before a nonspacing mark it is
+      // counted with the marks, and loses its advance where marks do (held to
+      // HarfBuzz).
       out[w].unicode = 0x25CC;
-      gfnt_u_set_props(&out[w]);
       w++;
     }
     out[w++] = in[i];

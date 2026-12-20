@@ -266,6 +266,7 @@ static uint8_t use_category(uint32_t u) {
     case GUNI_INSC_CONSONANT_DEAD:
     case GUNI_INSC_MODIFYING_LETTER:
       return UC_IND;
+    case GUNI_INSC_CONSONANT_INITIAL_POSTFIXED:
     case GUNI_INSC_CONSONANT_MEDIAL: {
       int p = use_position(ipc, UP_POST);
 
@@ -319,8 +320,11 @@ static uint8_t use_category(uint32_t u) {
 
     return p == UP_BELOW ? UC_SMBLW : UC_SMABV;
   }
+  // Punctuation heads a cluster as a letter would: the marks after it join it
+  // with no dotted circle, and a pre-base vowel moves in front of it (held to
+  // HarfBuzz for each script's punctuation).
   if (gc == GUNI_GC_OTHER_PUNCTUATION && u != 0x104E && u != 0x2022) {
-    return UC_IND;
+    return UC_O;
   }
   if (gc == GUNI_GC_SPACE_SEPARATOR) {
     return UC_O;

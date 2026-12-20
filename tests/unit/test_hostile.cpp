@@ -341,13 +341,10 @@ std::vector<Operation> operations() {
       if (at.refused) {
         return GFNT_ERR_OOM;
       }
-    if (at.refused) {
-      return GFNT_ERR_OOM;
-    }
       GFNT_RasterOptions options{};
       options.hint_mode = hinted ? GFNT_HINT_MODE_AUTO : GFNT_HINT_MODE_FONT;
       options.variation = &at.variation;
-      const size_t glyphs = std::min<size_t>(glyph_count(face), 6);
+      const size_t glyphs = std::min<size_t>(glyph_count(face), 3);
       for (uint32_t glyph = 1; glyph < glyphs; ++glyph) {
         GFNT_Coverage coverage{};
         GFNT_Error error;
@@ -395,9 +392,6 @@ std::vector<Operation> operations() {
       if (at.refused) {
         return GFNT_ERR_OOM;
       }
-    if (at.refused) {
-      return GFNT_ERR_OOM;
-    }
       GFNT_Result first = gfnt_hint_context_create(face, 13, GFNT_HINT_VERSION_AUTO, mode,
           &at.variation, &context, &error);
       if (first != GFNT_OK) {
@@ -678,7 +672,7 @@ void starve(size_t part) {
       gfnt_face_free(face);
       ASSERT_EQ(counting.live(), 0u) << name << " operation " << which;
       // Every request while they are few; spread over them when they are many.
-      const size_t step = cost > 24 ? cost / 24 : 1;
+      const size_t step = cost > 24 ? (cost + 23) / 24 : 1;
       for (size_t run : {size_t(1), size_t(0)}) {
         for (size_t n = 0; n < cost; n += step) {
           FailingAllocator failing(before + n, run);

@@ -1344,6 +1344,8 @@ check-oracle-hint-cff: $(EXAMPLES)
 		--ppem 9,12,15,17,32,48 --stride 1 --floor 1.0
 	@python3 $(ORACLE)/oracle_run.py freetype -- \
 		python3 $(ORACLE)/hint_cff_diff.py --pool sfnt --files tests/data/fonts/cff-stems.otf --ppem 9,12,17,24 --stride 1 --floor 0.83
+	@python3 $(ORACLE)/oracle_run.py freetype -- python3 $(ORACLE)/hint_cff_golden.py $(APP_DIR)/hint-cff.txt >/dev/null
+	@diff -q tests/data/golden/hint-cff.txt $(APP_DIR)/hint-cff.txt
 	@if python3 $(ORACLE)/oracle_run.py freetype -- \
 		python3 $(ORACLE)/hint_cff_diff.py --pool sfnt --fonts 2 --ppem 12 --stride 29 --floor 1.01 >/dev/null 2>&1; then \
 		echo "check-oracle-hint-cff: a floor above 1 passed, so the floor does not bite"; exit 1; fi

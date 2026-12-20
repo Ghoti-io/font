@@ -21,9 +21,10 @@
 /**
  * @file
  *
- * TrueType hinting against FreeType's recorded outlines: every case of the hint
- * batteries (tools/oracle/hint_golden.py), in the tolerant mode that is the
- * default, point for point in 26.6.
+ * Hinting against FreeType's recorded outlines, point for point in 26.6: every
+ * case of the TrueType hint batteries (tools/oracle/hint_golden.py) in the
+ * tolerant mode that is the default, and CFF, Type 1 and automatic hinting
+ * (tools/oracle/hint_cff_golden.py).
  */
 
 #include <cstdint>
@@ -144,6 +145,48 @@ TEST(HintGolden, EveryBatteryCaseIsFreeTypesPointForPoint) {
     }
   }
   EXPECT_GT(glyphs, 6000u);
+}
+
+// CFF, CFF2 and Type 1 with their own stem hints, and the automatic hinter: every glyph
+// tools/oracle/hint_cff_golden.py found to be FreeType's.
+TEST(HintGolden, CffTypeOneAndAutomaticHintingGiveFreeTypesOutlines) {
+  std::ifstream golden(gfnttest::data("golden/hint-cff.txt"));
+  ASSERT_TRUE(golden.good());
+  Hinter run;
+  std::string line, where;
+  size_t glyphs = 0, failures = 0;
+  while (std::getline(golden, line)) {
+    std::istringstream words(line);
+    std::string word;
+    words >> word;
+    if (word == "run") {
+      std::string name, mode;
+      uint32_t ppem = 0;
+      words >> name >> mode >> ppem;
+      where = line;
+      run.close();
+      ASSERT_EQ(gfnt_blob_create_file(gfnttest::data("fonts/" + name).c_str(), nullptr, nullptr,
+                    &run.blob, nullptr), GFNT_OK) << where;
+      ASSERT_EQ(gfnt_face_load(run.blob, 0, nullptr, nullptr, &run.face, nullptr), GFNT_OK);
+      ASSERT_EQ(gfnt_hint_context_create(run.face, ppem, GFNT_HINT_VERSION_AUTO,
+                    mode == "auto" ? GFNT_HINT_MODE_AUTO
+                        : mode == "autoxy" ? GFNT_HINT_MODE_AUTO_XY : GFNT_HINT_MODE_FONT,
+                    nullptr, &run.context, nullptr), GFNT_OK) << where;
+    }
+    else if (word == "g") {
+      uint32_t glyph = 0;
+      words >> glyph;
+      std::string expected;
+      std::getline(words >> std::ws, expected);
+      const std::string got = hinted(run, glyph);
+      if (got != expected) {
+        EXPECT_EQ(got, expected) << where << " glyph " << glyph;
+        ASSERT_LT(++failures, 5u);
+      }
+      ++glyphs;
+    }
+  }
+  EXPECT_GT(glyphs, 5000u);
 }
 
 // Strict mode is the same interpreter with no forgiveness: what a tolerant context hints

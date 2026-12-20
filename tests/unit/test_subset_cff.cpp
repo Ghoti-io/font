@@ -506,6 +506,79 @@ TEST(SubsetCff, TypeOneCharstringsInACffAreRefusedByName) {
   EXPECT_EQ(sub.result, GFNT_ERR_UNSUPPORTED);
 }
 
+// The subsetter rewrites every charstring it keeps. Over a font with one byte of its CFF or
+// CFF2 table changed it may refuse, by name; when it accepts, a glyph the damaged font could
+// draw is drawn the same from the subset. Hinting is kept: without it, a damaged charstring
+// whose first moveto has spare operands behind a stray hint operator has them read as a width.
+TEST(SubsetCff, ADamagedTableIsRefusedOrDrawsWhatItDrew) {
+  const uint8_t values[] = {0x00, 0x04, 0x0A, 0x0C, 0x0E, 0x0F, 0x10, 0x13, 0x1C, 0x1D, 0x1E,
+      0x8B, 0xF7, 0xFF};
+  size_t accepted = 0, refused = 0, failures = 0;
+  for (const char * name : {"cff.otf", "cff-arith.otf", "cff-hints.otf", "cff-seac.otf",
+           "cff-subrs.otf", "cff-cid.otf", "cff2-fds.otf", "variable-cff2.otf"}) {
+    std::ifstream file(gfnttest::data(std::string("fonts/") + name), std::ios::binary);
+    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)),
+        std::istreambuf_iterator<char>());
+    ASSERT_GT(bytes.size(), 12u) << name;
+    size_t offset = 0, length = 0;
+    for (size_t i = 0; i < static_cast<size_t>(bytes[4] << 8 | bytes[5]); ++i) {
+      const uint8_t * record = bytes.data() + 12 + 16 * i;
+      if (!std::memcmp(record, "CFF ", 4) || !std::memcmp(record, "CFF2", 4)) {
+        offset = static_cast<size_t>(record[8]) << 24 | record[9] << 16 | record[10] << 8
+            | record[11];
+        length = static_cast<size_t>(record[12]) << 24 | record[13] << 16 | record[14] << 8
+            | record[15];
+      }
+    }
+    ASSERT_GT(length, 0u) << name;
+    for (size_t at = offset; at < offset + length; ++at) {
+      const uint8_t was = bytes[at];
+      for (const uint8_t value : values) {
+        if (value == was) {
+          continue;
+        }
+        bytes[at] = value;
+        GFNT_Blob * blob = nullptr;
+        GFNT_Face * face = nullptr;
+        size_t glyphs = 0;
+        if (gfnt_blob_create_memory(bytes.data(), bytes.size(), GFNT_BLOB_COPY, nullptr, nullptr,
+                &blob, nullptr) == GFNT_OK
+            && gfnt_face_load(blob, 0, nullptr, nullptr, &face, nullptr) == GFNT_OK
+            && gfnt_face_num_glyphs(face, &glyphs, nullptr) == GFNT_OK && glyphs < 512u) {
+          Subset sub(face, all_glyphs(glyphs), false, false, {}, (at & 1u) != 0);
+          if (sub.result != GFNT_OK) {
+            EXPECT_NE(sub.result, GFNT_ERR_INTERNAL) << name << " " << at - offset;
+            ++refused;
+          }
+          else if (sub.face) {
+            ++accepted;
+            for (size_t i = 0; i < sub.map.count && failures < 5u; ++i) {
+              const std::vector<int64_t> before = outline_of(face, sub.map.old_of_new[i]);
+              if (!before.empty() && before[0] == -1) {
+                continue;
+              }
+              const std::vector<int64_t> after = outline_of(sub.face, static_cast<uint32_t>(i));
+              if (after != before) {
+                ADD_FAILURE() << name << " byte " << at - offset << " set to " << int(value)
+                              << " glyph " << sub.map.old_of_new[i];
+                ++failures;
+              }
+            }
+          }
+        }
+        gfnt_face_free(face);
+        gfnt_blob_destroy(blob);
+        bytes[at] = was;
+        if (failures >= 5u) {
+          return;
+        }
+      }
+    }
+  }
+  EXPECT_GT(accepted, 1000u);
+  EXPECT_GT(refused, 1000u);
+}
+
 TEST(SubsetCff, EveryAllocationFailureIsSurvived) {
   for (const char * name : {"cff-subrs.otf", "cff-cid.otf", "cff-seac.otf", "cff-repeats.otf"}) {
     SCOPED_TRACE(name);

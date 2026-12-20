@@ -177,7 +177,13 @@ static GFNT_Result model_build(Model * m, const GFNT_Face * face, size_t strike)
     if (!m->pairs) {
       return fail(m, GFNT_ERR_OOM, "allocating the encoding");
     }
-    for (cp = 0; cp <= 0x10FFFFu; ++cp) {
+    // Formats 0 to 6 cannot state a codepoint past the BMP, so asking about the
+    // other sixteen planes would be a million lookups that all answer 0.
+    GFNT_CmapSubtable best;
+    uint32_t last = gfnt_face_cmap_best(face, &best, NULL) == GFNT_OK && best.format <= 6
+        ? 0xFFFFu : 0x10FFFFu;
+
+    for (cp = 0; cp <= last; ++cp) {
       uint32_t glyph = 0;
 
       if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK
@@ -544,16 +550,19 @@ static GFNT_Result write_pcf(const Model * m, GFNT_WBuf * out) {
     gfnt_wbuf_u16(t, min_byte1);
     gfnt_wbuf_u16(t, max_byte1);
     gfnt_wbuf_u16(t, 0);
+    // The pairs are sorted by codepoint and the table is filled in that order,
+    // so one pass over them finds every entry.
+    k = 0;
     for (b1 = min_byte1; b1 <= max_byte1; ++b1) {
       for (b2 = min_byte2; b2 <= max_byte2; ++b2) {
         uint32_t code = (b1 << 8) | b2;
         uint32_t found = 0xFFFFu;
 
-        for (k = 0; k < m->pair_count; ++k) {
-          if (m->pairs[k].codepoint == code) {
-            found = m->pairs[k].glyph;
-            break;
-          }
+        while (k < m->pair_count && m->pairs[k].codepoint < code) {
+          ++k;
+        }
+        if (k < m->pair_count && m->pairs[k].codepoint == code) {
+          found = m->pairs[k].glyph;
         }
         gfnt_wbuf_u16(t, found);
       }

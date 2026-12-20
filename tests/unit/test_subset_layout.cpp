@@ -715,3 +715,191 @@ int main(int argc, char ** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }
+
+// --- GDEF --------------------------------------------------------------------
+
+namespace {
+
+void put_all(std::vector<uint8_t> & out, std::initializer_list<uint16_t> words) {
+  for (uint16_t w : words) {
+    put_u16(out, w);
+  }
+}
+
+/**
+ * A GDEF 1.2 with every list a subset has to renumber. Glyphs 3, 5 and 7 are
+ * ligatures with carets in each of the three formats; 4 and 6 are marks; 3 and
+ * 7 have attachment points; the two mark sets hold {4} and {6}.
+ */
+std::vector<uint8_t> full_gdef() {
+  std::vector<uint8_t> classes;
+  put_all(classes, {1, 3, 5, /* 3..7 */ 2, 3, 2, 3, 2});
+  std::vector<uint8_t> attach;
+  put_all(attach, {6, 2, 14, 18});          // coverage, two point lists
+  const std::vector<uint8_t> attach_cov = coverage1({3, 7});
+  // Coverage sits after both point lists: 8 bytes of header, then them.
+  attach.clear();
+  put_all(attach, {18, 2, 8, 12, /* at 8 */ 1, 11, /* at 12 */ 2, 21, 22});
+  attach.insert(attach.end(), attach_cov.begin(), attach_cov.end());
+
+  // LigCaretList: header (coverage, count, three LigGlyph offsets), then each
+  // LigGlyph with its carets, then the coverage.
+  std::vector<std::vector<uint8_t>> ligs;
+  // Glyph 3: one caret by coordinate.
+  std::vector<uint8_t> a;
+  put_all(a, {1, 4, 1, 250});
+  // Glyph 5: two carets, by coordinate and by outline point.
+  std::vector<uint8_t> b;
+  put_all(b, {2, 6, 10, 1, 100, 2, 4});
+  // Glyph 7: one caret with a hinting device table: +2 at 12 ppem, -1 at 13.
+  std::vector<uint8_t> c;
+  put_all(c, {1, 4, 3, 300, 6, 12, 13, 2});
+  put_u16(c, 0x2F00);                       // 4-bit deltas: 2, -1
+  ligs = {a, b, c};
+  std::vector<uint8_t> carets;
+  size_t at = 4 + 2 * ligs.size();
+  std::vector<uint16_t> offsets;
+  for (const auto & l : ligs) {
+    offsets.push_back(static_cast<uint16_t>(at));
+    at += l.size();
+  }
+  put_all(carets, {static_cast<uint16_t>(at), 3});
+  for (uint16_t o : offsets) {
+    put_u16(carets, o);
+  }
+  for (const auto & l : ligs) {
+    carets.insert(carets.end(), l.begin(), l.end());
+  }
+  const std::vector<uint8_t> caret_cov = coverage1({3, 5, 7});
+  carets.insert(carets.end(), caret_cov.begin(), caret_cov.end());
+
+  std::vector<uint8_t> mark_classes;
+  put_all(mark_classes, {1, 4, 3, 1, 0, 2});
+  std::vector<uint8_t> sets;
+  put_all(sets, {1, 2, 0, 12, 0, 18});
+  for (uint16_t g : {4, 6}) {
+    const std::vector<uint8_t> cov = coverage1({g});
+    sets.insert(sets.end(), cov.begin(), cov.end());
+  }
+
+  std::vector<uint8_t> out;
+  const size_t header = 14;
+  const size_t at_attach = header + classes.size();
+  const size_t at_carets = at_attach + attach.size();
+  const size_t at_marks = at_carets + carets.size();
+  const size_t at_sets = at_marks + mark_classes.size();
+  put_all(out, {1, 2, static_cast<uint16_t>(header),
+      static_cast<uint16_t>(at_attach), static_cast<uint16_t>(at_carets),
+      static_cast<uint16_t>(at_marks), static_cast<uint16_t>(at_sets)});
+  for (const auto * part : {&classes, &attach, &carets, &mark_classes, &sets}) {
+    out.insert(out.end(), part->begin(), part->end());
+  }
+  return out;
+}
+
+std::vector<int32_t> carets_of(const GFNT_Face * face, uint32_t glyph, uint32_t ppem) {
+  std::vector<int32_t> out(8);
+  out.resize(gfnt_face_ligature_carets(face, glyph, 0, nullptr, ppem, out.data(), out.size()));
+  return out;
+}
+
+/** The glyphs of a format 1 or 2 coverage table at @p at. */
+std::vector<uint16_t> covered(const std::vector<uint8_t> & t, size_t at) {
+  std::vector<uint16_t> out;
+  const uint16_t format = u16_at(t, at);
+  const uint16_t n = u16_at(t, at + 2);
+  for (uint16_t i = 0; i < n; ++i) {
+    if (format == 1) {
+      out.push_back(u16_at(t, at + 4 + 2 * i));
+    } else {
+      for (uint16_t g = u16_at(t, at + 4 + 6 * i); g <= u16_at(t, at + 6 + 6 * i); ++g) {
+        out.push_back(g);
+      }
+    }
+  }
+  return out;
+}
+
+/** The class a format 1 or 2 class definition at @p at gives @p glyph. */
+uint16_t class_of(const std::vector<uint8_t> & t, size_t at, uint16_t glyph) {
+  if (u16_at(t, at) == 1) {
+    const uint16_t first = u16_at(t, at + 2);
+    const uint16_t n = u16_at(t, at + 4);
+    return glyph >= first && glyph < first + n ? u16_at(t, at + 6 + 2 * (glyph - first)) : 0;
+  }
+  for (uint16_t i = 0; i < u16_at(t, at + 2); ++i) {
+    const size_t r = at + 4 + 6 * i;
+    if (glyph >= u16_at(t, r) && glyph <= u16_at(t, r + 2)) {
+      return u16_at(t, r + 4);
+    }
+  }
+  return 0;
+}
+
+}  // namespace
+
+TEST(SubsetLayout, TheGdefListsFollowTheNumbering) {
+  Font src;
+  ASSERT_EQ(src.open(glyph_font(10, {{GFNT_TAG('G', 'D', 'E', 'F'), full_gdef()}})), GFNT_OK);
+  // The source says what was written into it, or the comparison proves nothing.
+  ASSERT_EQ(carets_of(src.face, 3, 0), (std::vector<int32_t>{250}));
+  // The second caret names an outline point, and these glyphs have no outline,
+  // so only the first is reported.
+  ASSERT_EQ(carets_of(src.face, 5, 0), (std::vector<int32_t>{100}));
+  ASSERT_EQ(carets_of(src.face, 7, 12), (std::vector<int32_t>{300 + 2 * 1000 / 12}));
+
+  // Keep .notdef and glyphs 4, 5, 6, 7: glyph 3 goes, and its entries with it.
+  Subset sub;
+  make_subset(sub, src, {kFirstChar + 3, kFirstChar + 4, kFirstChar + 5, kFirstChar + 6});
+  ASSERT_EQ(sub.result, GFNT_OK) << sub.error.message;
+  ASSERT_EQ(sub.map.count, 5u);
+  auto now = [&](uint32_t old) {
+    for (uint16_t g = 0; g < sub.map.count; ++g) {
+      if (sub.map.old_of_new[g] == old) {
+        return g;
+      }
+    }
+    ADD_FAILURE() << "glyph " << old << " was dropped";
+    return uint16_t{0xFFFF};
+  };
+
+  for (uint32_t old : {5u, 7u}) {
+    for (uint32_t ppem : {0u, 12u, 13u}) {
+      EXPECT_EQ(carets_of(sub.font.face, now(old), ppem), carets_of(src.face, old, ppem))
+          << old << " at " << ppem;
+    }
+  }
+  EXPECT_TRUE(carets_of(sub.font.face, now(4), 0).empty());
+
+  const std::vector<uint8_t> gdef = table_of(sub.font, "GDEF");
+  ASSERT_EQ(u16_at(gdef, 2), 2u) << "a font with mark sets is version 1.2";
+  const size_t classes = u16_at(gdef, 4);
+  EXPECT_EQ(class_of(gdef, classes, now(4)), 3u);
+  EXPECT_EQ(class_of(gdef, classes, now(5)), 2u);
+  EXPECT_EQ(class_of(gdef, classes, now(7)), 2u);
+  const size_t attach = u16_at(gdef, 6);
+  EXPECT_EQ(covered(gdef, attach + u16_at(gdef, attach)), (std::vector<uint16_t>{now(7)}));
+  const size_t points = attach + u16_at(gdef, attach + 4);
+  EXPECT_EQ(u16_at(gdef, points), 2u);
+  EXPECT_EQ(u16_at(gdef, points + 2), 21u);
+  EXPECT_EQ(u16_at(gdef, points + 4), 22u);
+  const size_t marks = u16_at(gdef, 10);
+  EXPECT_EQ(class_of(gdef, marks, now(4)), 1u);
+  EXPECT_EQ(class_of(gdef, marks, now(6)), 2u);
+  const size_t sets = u16_at(gdef, 12);
+  ASSERT_EQ(u16_at(gdef, sets + 2), 2u) << "lookups name a set by its place";
+  EXPECT_EQ(covered(gdef, sets + u16_at(gdef, sets + 6)), (std::vector<uint16_t>{now(4)}));
+  EXPECT_EQ(covered(gdef, sets + u16_at(gdef, sets + 10)), (std::vector<uint16_t>{now(6)}));
+
+  // A set whose glyphs are all gone keeps its place, empty; lists with nothing
+  // left are dropped.
+  Subset bare;
+  make_subset(bare, src, {kFirstChar + 3});
+  ASSERT_EQ(bare.result, GFNT_OK) << bare.error.message;
+  const std::vector<uint8_t> small = table_of(bare.font, "GDEF");
+  EXPECT_EQ(u16_at(small, 6), 0u);
+  EXPECT_EQ(u16_at(small, 8), 0u);
+  const size_t left = u16_at(small, 12);
+  ASSERT_EQ(u16_at(small, left + 2), 2u);
+  EXPECT_TRUE(covered(small, left + u16_at(small, left + 10)).empty());
+}

@@ -678,9 +678,17 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   // Default advances.
   for (i = 0; i < buf.len; i++) {
     int32_t advance = 0;
+    const GFNT_Result measured = gfnt_shape_advance(face, buf.info[i].glyph,
+        options->variation, &advance);
 
-    if (gfnt_shape_advance(face, buf.info[i].glyph, options->variation,
-            &advance) != GFNT_OK) {
+    if (measured == GFNT_ERR_OOM) {
+      // A variable face's advance can cost memory, and a run with a zero in it
+      // is a different run.
+      result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, buf.info[i].glyph,
+          "no memory for a glyph's advance");
+      goto done;
+    }
+    if (measured != GFNT_OK) {
       advance = 0;
     }
     // Every field, not only the advance: the array grew with the run and holds

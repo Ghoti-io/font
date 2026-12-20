@@ -139,8 +139,13 @@ static GFNT_Result model_build(Model * m, const GFNT_Face * face, size_t strike)
     g->advance = bitmap.advance;
     g->stride = bitmap.stride;
     g->bits = bitmap.bits;
-    if (gfnt_face_glyph_name(face, (uint32_t)i, m->allocator, &name, NULL, NULL)
-        == GFNT_OK) {
+    result = gfnt_face_glyph_name(face, (uint32_t)i, m->allocator, &name, NULL, NULL);
+    if (result == GFNT_ERR_OOM) {
+      // A glyph with no name is written under a made-up one; one whose name
+      // there was no memory for must not be.
+      return fail(m, result, "allocating a glyph name");
+    }
+    if (result == GFNT_OK) {
       g->name = name;
     }
   }
@@ -579,7 +584,7 @@ static GFNT_Result write_pcf(const Model * m, GFNT_WBuf * out) {
       gfnt_wbuf_bytes(&strings, (const uint8_t *)name, strlen(name) + 1);
     }
     be_i32(t, (int32_t)strings.length);
-    gfnt_wbuf_bytes(t, strings.data, strings.length);
+    gfnt_wbuf_append(t, &strings);
     gfnt_wbuf_free(&strings);
   }
 
@@ -599,7 +604,7 @@ static GFNT_Result write_pcf(const Model * m, GFNT_WBuf * out) {
     }
   }
   for (i = 0; i < table_count; ++i) {
-    gfnt_wbuf_bytes(out, tables[i].body.data, tables[i].body.length);
+    gfnt_wbuf_append(out, &tables[i].body);
   }
   for (i = 0; i < 8; ++i) {
     if (tables[i].body.oom) {

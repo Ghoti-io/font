@@ -727,7 +727,8 @@ static GFNT_Result gfnt_cffh_advance(const GFNT_Face * face, const GFNT_CffHint 
   GFNT_Result result = gfnt_face_glyph_advance(face, glyph, hint->variation.count ? &hint->variation : NULL,
       &units, error);
 
-  if (result != GFNT_OK && gfnt_sfnt_producer(face) == GFNT_PRODUCER_TYPE1) {
+  if (result != GFNT_OK && result != GFNT_ERR_OOM
+      && gfnt_sfnt_producer(face) == GFNT_PRODUCER_TYPE1) {
     GFNT_CharstringMetrics metrics;
 
     memset(&metrics, 0, sizeof metrics);
@@ -774,6 +775,12 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
   count = gfnt_outline_point_count(source);
   memset(&hints, 0, sizeof hints);
   r = gfnt_face_glyph_hints(face, glyph, variation, &hints, &params, NULL);
+  if (r == GFNT_ERR_OOM) {
+    // Not a glyph whose hints are bad: drawing it unfitted would be a
+    // different picture for want of memory.
+    gfnt_outline_destroy(source);
+    return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, glyph, "no memory for the glyph's hints");
+  }
   if (r != GFNT_OK || !hints.valid) {
     // A glyph whose hints cannot be read is drawn scaled and unfitted.
     r = gfnt_outline_scale(source, hint->scale, error);
@@ -784,6 +791,11 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
       *out_status = GFNT_HINT_STATUS_UNHINTED_NO_PROGRAM;
       if (out_advance) {
         r = gfnt_cffh_advance(face, hint, glyph, out_advance, error);
+        if (r == GFNT_ERR_OOM) {
+          gfnt_outline_destroy(*out_outline);
+          *out_outline = NULL;
+          return r;
+        }
         if (r != GFNT_OK) {
           *out_advance = 0;
           r = GFNT_OK;
@@ -904,7 +916,11 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
     *out_status = GFNT_HINT_STATUS_HINTED;
     if (out_advance) {
       r = gfnt_cffh_advance(face, hint, glyph, out_advance, error);
-      if (r != GFNT_OK) {
+      if (r == GFNT_ERR_OOM) {
+        gfnt_outline_destroy(*out_outline);
+        *out_outline = NULL;
+      }
+      else if (r != GFNT_OK) {
         *out_advance = 0;
         r = GFNT_OK;
       }

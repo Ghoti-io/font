@@ -502,7 +502,7 @@ static GFNT_Result transform_glyf(const GFNT_Allocator * a, const W2Table * glyf
       if (i == 5) {
         gfnt_wbuf_bytes(&result, bitmap, bitmap_bytes);
       }
-      gfnt_wbuf_bytes(&result, body[i]->data, body[i]->length);
+      gfnt_wbuf_append(&result, body[i]);
     }
     if (any_overlap) {
       gfnt_wbuf_bytes(&result, overlap_bits, overlap_bytes);
@@ -1002,7 +1002,7 @@ static GFNT_Result write_general(const GFNT_WriteFace * in, size_t face_count,
     for (i = 0; i < 5; ++i) {
       gfnt_wbuf_u32(&file, 0); // metadata offset, length, original length; private
     }
-    gfnt_wbuf_bytes(&file, directory.data, directory.length);
+    gfnt_wbuf_append(&file, &directory);
     gfnt_wbuf_bytes(&file, packed, packed_length);
     gfnt_wbuf_align(&file, 4);
     if (file.oom) {

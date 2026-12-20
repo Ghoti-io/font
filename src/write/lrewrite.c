@@ -139,6 +139,14 @@ size_t gfnt_lout_add(GFNT_LOut * o, const uint8_t * data, size_t len) {
   return pos;
 }
 
+size_t gfnt_lout_add_buf(GFNT_LOut * o, const GFNT_WBuf * child) {
+  if (child->oom) {
+    o->oom = true;
+    return 0;
+  }
+  return gfnt_lout_add(o, child->data, child->length);
+}
+
 void gfnt_lout_link16(GFNT_LOut * o, size_t field, size_t origin, size_t pos) {
   if (gfnt_lout_failed(o) || field + 2 > o->b.length) {
     return;
@@ -169,7 +177,7 @@ void gfnt_lout_child16(GFNT_LOut * o, size_t field, size_t origin, const GFNT_WB
   if (child->length == 0) {
     return;
   }
-  gfnt_lout_link16(o, field, origin, gfnt_lout_add(o, child->data, child->length));
+  gfnt_lout_link16(o, field, origin, gfnt_lout_add_buf(o, child));
 }
 
 /* --- reading the source -------------------------------------------------- */

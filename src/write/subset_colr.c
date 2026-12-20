@@ -810,8 +810,8 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
     gfnt_wbuf_u32(out, (uint32_t)var_store_pos);
   }
   if (nv0) {
-    gfnt_wbuf_bytes(out, recs.data, recs.length);
-    gfnt_wbuf_bytes(out, layer_recs.data, layer_recs.length);
+    gfnt_wbuf_append(out, &recs);
+    gfnt_wbuf_append(out, &layer_recs);
   }
   if (bgl_pos) {
     gfnt_wbuf_u32(out, (uint32_t)nbases);
@@ -827,9 +827,9 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
     }
   }
   if (clips.length) {
-    gfnt_wbuf_bytes(out, clips.data, clips.length);
+    gfnt_wbuf_append(out, &clips);
   }
-  gfnt_wbuf_bytes(out, b.p.data, b.p.length);
+  gfnt_wbuf_append(out, &b.p);
   if (var_map_len) {
     gfnt_wbuf_align(out, 4);
     gfnt_wbuf_bytes(out, var_map_bytes, var_map_len);

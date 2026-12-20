@@ -68,6 +68,11 @@ void gfnt_wbuf_u8(GFNT_WBuf * b, uint32_t v);
 void gfnt_wbuf_u16(GFNT_WBuf * b, uint32_t v);
 void gfnt_wbuf_u32(GFNT_WBuf * b, uint32_t v);
 void gfnt_wbuf_bytes(GFNT_WBuf * b, const uint8_t * data, size_t length);
+/**
+ * Append another buffer's bytes. A source that ran out of memory holds less than
+ * it was given, so the destination is marked as having run out too.
+ */
+void gfnt_wbuf_append(GFNT_WBuf * b, const GFNT_WBuf * from);
 /** Append zeros until the length is a multiple of @p unit. */
 void gfnt_wbuf_align(GFNT_WBuf * b, size_t unit);
 

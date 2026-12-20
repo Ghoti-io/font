@@ -681,6 +681,11 @@ GFNT_Result gfnt_face_glyph_for_codepoint(const GFNT_Face * face,
       gfnt_error_clear(error);
       return GFNT_OK;
     }
+    // No memory for the names' map is not the same answer as having none.
+    if (named == GFNT_ERR_OOM) {
+      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+          "building the characters of the glyph names");
+    }
     return result;
   }
   if (result != GFNT_OK) {

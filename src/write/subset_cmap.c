@@ -194,10 +194,10 @@ GFNT_Result gfnt_subset_cmap(const uint32_t * cps, const uint32_t * gids,
     gfnt_wbuf_u32(out, (uint32_t)(at + (fits ? f4.length : 0)));
   }
   if (fits) {
-    gfnt_wbuf_bytes(out, f4.data, f4.length);
+    gfnt_wbuf_append(out, &f4);
   }
   if (want12) {
-    gfnt_wbuf_bytes(out, f12.data, f12.length);
+    gfnt_wbuf_append(out, &f12);
   }
   gfnt_wbuf_free(&f4);
   gfnt_wbuf_free(&f12);

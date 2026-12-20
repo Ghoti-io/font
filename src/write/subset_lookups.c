@@ -61,6 +61,15 @@ static void absorb(GFNT_RW * rw, const GFNT_WBuf * b) {
   }
 }
 
+/**
+ * Free a buffer, keeping the news that it ran out of memory: a child built in one
+ * and left out of the table would otherwise read as a child with nothing in it.
+ */
+static void drop(GFNT_RW * rw, GFNT_WBuf * b) {
+  absorb(rw, b);
+  gfnt_wbuf_free(b);
+}
+
 static bool healthy(const GFNT_RW * rw) {
   return !rw->bad && !rw->oom && !rw->overflow;
 }
@@ -87,7 +96,7 @@ static bool finish(GFNT_RW * rw, GFNT_LOut * o, GFNT_WBuf * out) {
   }
   ok = healthy(rw);
   if (ok) {
-    gfnt_wbuf_bytes(out, o->b.data, o->b.length);
+    gfnt_wbuf_append(out, &o->b);
     absorb(rw, out);
     ok = healthy(rw);
   }
@@ -114,7 +123,7 @@ static void parts_init(GFNT_RW * rw, Parts * p, size_t cap) {
 }
 
 static void parts_free(GFNT_RW * rw, Parts * p) {
-  gfnt_wbuf_free(&p->body);
+  drop(rw, &p->body);
   xfree(rw, p->offs);
   p->offs = NULL;
 }
@@ -148,7 +157,7 @@ static void parts_emit(GFNT_RW * rw, const Parts * p, GFNT_WBuf * out) {
     }
     gfnt_wbuf_u16(out, (uint32_t)v);
   }
-  gfnt_wbuf_bytes(out, p->body.data, p->body.length);
+  gfnt_wbuf_append(out, &p->body);
   absorb(rw, out);
 }
 
@@ -232,12 +241,12 @@ static bool gsub_single(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
         gfnt_wbuf_u16(out, to[i]);
       }
     }
-    gfnt_wbuf_bytes(out, cw.data, cw.length);
+    gfnt_wbuf_append(out, &cw);
     absorb(rw, out);
     absorb(rw, &cw);
     ok = healthy(rw);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   xfree(rw, from);
   xfree(rw, to);
   xfree(rw, ents);
@@ -366,7 +375,7 @@ static bool gsub_sets(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out) {
       ++m;
     }
     else {
-      gfnt_wbuf_free(&blobs[m]);
+      drop(rw, &blobs[m]);
     }
   }
   gfnt_lout_init(&o, rw->a);
@@ -388,9 +397,9 @@ static bool gsub_sets(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   for (i = 0; i < m; ++i) {
-    gfnt_wbuf_free(&blobs[i]);
+    drop(rw, &blobs[i]);
   }
   xfree(rw, blobs);
   xfree(rw, ids);
@@ -417,11 +426,11 @@ static bool coverage_array(GFNT_RW * rw, GFNT_LOut * o, size_t src_base, size_t 
     kept = gfnt_rw_cov_filtered(rw, src_base + off, &cw);
     absorb(rw, &cw);
     if (kept == 0) {
-      gfnt_wbuf_free(&cw);
+      drop(rw, &cw);
       return false;
     }
     gfnt_lout_child16(o, field + 2 * i, 0, &cw);
-    gfnt_wbuf_free(&cw);
+    drop(rw, &cw);
   }
   return healthy(rw);
 }
@@ -507,7 +516,7 @@ static bool gsub_reverse(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   xfree(rw, ids);
   xfree(rw, subs);
   xfree(rw, ents);
@@ -549,7 +558,7 @@ static bool rule_body(GFNT_RW * rw, size_t rule, bool chain, bool glyphs, GFNT_W
     uint16_t records = gfnt_rw_u16(rw, rule + 2);
 
     if (rw->bad || count == 0) {
-      gfnt_wbuf_free(&recs);
+      drop(rw, &recs);
       return false;
     }
     nrec = gfnt_rw_records(rw, rule + 4 + 2 * (size_t)(count - 1), records, &recs);
@@ -566,7 +575,7 @@ static bool rule_body(GFNT_RW * rw, size_t rule, bool chain, bool glyphs, GFNT_W
     size_t rec_at;
 
     if (rw->bad || input == 0) {
-      gfnt_wbuf_free(&recs);
+      drop(rw, &recs);
       return false;
     }
     la_at = at + 2 + 2 * (size_t)(input - 1);
@@ -581,9 +590,9 @@ static bool rule_body(GFNT_RW * rw, size_t rule, bool chain, bool glyphs, GFNT_W
     ok = ok && copy_elements(rw, la_at + 2, ahead, glyphs, body);
     gfnt_wbuf_u16(body, (uint32_t)nrec);
   }
-  gfnt_wbuf_bytes(body, recs.data, recs.length);
+  gfnt_wbuf_append(body, &recs);
   absorb(rw, &recs);
-  gfnt_wbuf_free(&recs);
+  drop(rw, &recs);
   return ok && !rw->bad;
 }
 
@@ -657,7 +666,7 @@ static bool context_format1(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
       ++m;
     }
     else {
-      gfnt_wbuf_free(&blobs[m]);
+      drop(rw, &blobs[m]);
     }
   }
   gfnt_lout_init(&o, rw->a);
@@ -679,9 +688,9 @@ static bool context_format1(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   for (i = 0; i < m; ++i) {
-    gfnt_wbuf_free(&blobs[i]);
+    drop(rw, &blobs[i]);
   }
   xfree(rw, blobs);
   xfree(rw, ids);
@@ -728,7 +737,7 @@ static bool context_format2(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
       gfnt_rw_classdef(rw, st + src, NULL, NULL, 0, &cd);
       absorb(rw, &cd);
       gfnt_lout_child16(&o, 4 + 2 * i, 0, &cd);
-      gfnt_wbuf_free(&cd);
+      drop(rw, &cd);
     }
     for (i = 0; i < sets && healthy(rw); ++i) {
       uint16_t off = gfnt_rw_u16(rw, sets_at + 2 * i);
@@ -741,14 +750,14 @@ static bool context_format2(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
       if (rule_set(rw, st + off, chain, false, &blob)) {
         gfnt_lout_child16(&o, sets_at - st + 2 * i, 0, &blob);
       }
-      gfnt_wbuf_free(&blob);
+      drop(rw, &blob);
     }
     ok = finish(rw, &o, out);
   }
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   return ok;
 }
 
@@ -781,7 +790,7 @@ static bool context_format3(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
     for (i = 0; i < glyphs; ++i) {
       gfnt_wbuf_u16(&o.b, 0);
     }
-    gfnt_wbuf_bytes(&o.b, recs.data, recs.length);
+    gfnt_wbuf_append(&o.b, &recs);
     if (!context_coverages(rw, &o, st, st + 6, glyphs, 6)) {
       goto done;
     }
@@ -816,7 +825,7 @@ static bool context_format3(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
       gfnt_wbuf_u16(&o.b, 0);
     }
     gfnt_wbuf_u16(&o.b, (uint32_t)nrec);
-    gfnt_wbuf_bytes(&o.b, recs.data, recs.length);
+    gfnt_wbuf_append(&o.b, &recs);
     if (!context_coverages(rw, &o, st, st + 4, back, b_field)
         || !context_coverages(rw, &o, st, in_at + 2, input, i_field)
         || !context_coverages(rw, &o, st, la_at + 2, ahead, a_field)) {
@@ -825,12 +834,12 @@ static bool context_format3(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
   }
   absorb(rw, &recs);
   ok = finish(rw, &o, out);
-  gfnt_wbuf_free(&recs);
+  drop(rw, &recs);
   return ok;
 
 done:
   absorb(rw, &recs);
-  gfnt_wbuf_free(&recs);
+  drop(rw, &recs);
   gfnt_lout_free(&o);
   return false;
 }
@@ -912,7 +921,7 @@ static bool gpos_single(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   xfree(rw, ids);
   xfree(rw, srcs);
   xfree(rw, ents);
@@ -1012,7 +1021,7 @@ static bool pair_format1(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   xfree(rw, ids);
   xfree(rw, sources);
   xfree(rw, ents);
@@ -1163,8 +1172,8 @@ static bool pair_format2(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
-  gfnt_wbuf_free(&cdb);
+  drop(rw, &cw);
+  drop(rw, &cdb);
 cleanup:
   xfree(rw, ids);
   xfree(rw, olds);
@@ -1248,7 +1257,7 @@ static bool gpos_cursive(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
         gfnt_rw_anchor(rw, st + off, &ab);
         absorb(rw, &ab);
         gfnt_lout_child16(&o, 6 + 4 * i + 2 * (size_t)k, 0, &ab);
-        gfnt_wbuf_free(&ab);
+        drop(rw, &ab);
       }
     }
     gfnt_rw_cov_write(&cw, ids, m);
@@ -1258,7 +1267,7 @@ static bool gpos_cursive(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
   else {
     gfnt_lout_free(&o);
   }
-  gfnt_wbuf_free(&cw);
+  drop(rw, &cw);
   xfree(rw, ids);
   xfree(rw, idx);
   xfree(rw, ents);
@@ -1288,7 +1297,7 @@ static void anchor_row(GFNT_RW * rw, GFNT_LOut * o, size_t row_src, size_t table
       gfnt_rw_anchor(rw, table + off, &ab);
       absorb(rw, &ab);
       gfnt_lout_child16(o, field_base + 2 * k, 0, &ab);
-      gfnt_wbuf_free(&ab);
+      drop(rw, &ab);
     }
     ++k;
   }
@@ -1417,13 +1426,13 @@ static bool gpos_mark_attach(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out)
           rw->overflow = true;
         }
         lab.length = 0;
-        gfnt_wbuf_bytes(&lab, la.b.data, la.b.length);
+        gfnt_wbuf_append(&lab, &la.b);
         absorb(rw, &lab);
         if (gfnt_lout_failed(&la)) {
           rw->oom = true;
         }
         gfnt_lout_child16(&ba, 2 + 2 * i, 0, &lab);
-        gfnt_wbuf_free(&lab);
+        drop(rw, &lab);
         gfnt_lout_free(&la);
       }
     }
@@ -1460,12 +1469,12 @@ static bool gpos_mark_attach(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out)
       GFNT_WBuf blob;
 
       gfnt_wbuf_init(&blob, rw->a);
-      gfnt_wbuf_bytes(&blob, ma.b.data, ma.b.length);
+      gfnt_wbuf_append(&blob, &ma.b);
       gfnt_lout_child16(&o, 8, 0, &blob);
       blob.length = 0;
-      gfnt_wbuf_bytes(&blob, ba.b.data, ba.b.length);
+      gfnt_wbuf_append(&blob, &ba.b);
       gfnt_lout_child16(&o, 10, 0, &blob);
-      gfnt_wbuf_free(&blob);
+      drop(rw, &blob);
     }
     ok = finish(rw, &o, out);
   }
@@ -1474,8 +1483,8 @@ static bool gpos_mark_attach(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out)
   }
   gfnt_lout_free(&ma);
   gfnt_lout_free(&ba);
-  gfnt_wbuf_free(&cw);
-  gfnt_wbuf_free(&ab);
+  drop(rw, &cw);
+  drop(rw, &ab);
 cleanup:
   xfree(rw, mids);
   xfree(rw, mrec);

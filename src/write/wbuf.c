@@ -97,6 +97,14 @@ void gfnt_wbuf_bytes(GFNT_WBuf * b, const uint8_t * data, size_t length) {
   }
 }
 
+void gfnt_wbuf_append(GFNT_WBuf * b, const GFNT_WBuf * from) {
+  if (from->oom) {
+    b->oom = true;
+    return;
+  }
+  gfnt_wbuf_bytes(b, from->data, from->length);
+}
+
 void gfnt_wbuf_align(GFNT_WBuf * b, size_t unit) {
   while (!b->oom && b->length % unit) {
     gfnt_wbuf_u8(b, 0);

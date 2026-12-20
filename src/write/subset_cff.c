@@ -1507,8 +1507,8 @@ GFNT_Result gfnt_subset_cff(const GFNT_Face * face, const uint32_t * old_of_new,
       if (result != GFNT_OK) {
         goto done;
       }
-      gfnt_wbuf_bytes(&cs, f->out.data, f->out.length);
-      gfnt_wbuf_bytes(&maskbuf, f->masks.data, f->masks.length);
+      gfnt_wbuf_append(&cs, &f->out);
+      gfnt_wbuf_append(&maskbuf, &f->masks);
       fd = fd_of(&s, g);
     }
     if (named >= count) {
@@ -1784,29 +1784,29 @@ GFNT_Result gfnt_subset_cff(const GFNT_Face * face, const uint32_t * old_of_new,
     gfnt_wbuf_u8(out, 0);
     gfnt_wbuf_u8(out, 5);
     gfnt_wbuf_u16(out, (uint32_t)top.length);
-    gfnt_wbuf_bytes(out, top.data, top.length);
-    gfnt_wbuf_bytes(out, gsub_ix.data, gsub_ix.length);
-    gfnt_wbuf_bytes(out, cs_ix.data, cs_ix.length);
-    gfnt_wbuf_bytes(out, fdsel.data, fdsel.length);
-    gfnt_wbuf_bytes(out, fd_ix.data, fd_ix.length);
-    gfnt_wbuf_bytes(out, vstore_buf.data, vstore_buf.length);
+    gfnt_wbuf_append(out, &top);
+    gfnt_wbuf_append(out, &gsub_ix);
+    gfnt_wbuf_append(out, &cs_ix);
+    gfnt_wbuf_append(out, &fdsel);
+    gfnt_wbuf_append(out, &fd_ix);
+    gfnt_wbuf_append(out, &vstore_buf);
   }
   else {
     gfnt_wbuf_u8(out, 1);
     gfnt_wbuf_u8(out, 0);
     gfnt_wbuf_u8(out, 4);
     gfnt_wbuf_u8(out, 4);
-    gfnt_wbuf_bytes(out, name_ix.data, name_ix.length);
-    gfnt_wbuf_bytes(out, top_ix.data, top_ix.length);
-    gfnt_wbuf_bytes(out, str_ix.data, str_ix.length);
-    gfnt_wbuf_bytes(out, gsub_ix.data, gsub_ix.length);
-    gfnt_wbuf_bytes(out, charset.bytes.data, charset.bytes.length);
-    gfnt_wbuf_bytes(out, fdsel.data, fdsel.length);
-    gfnt_wbuf_bytes(out, cs_ix.data, cs_ix.length);
-    gfnt_wbuf_bytes(out, fd_ix.data, fd_ix.length);
+    gfnt_wbuf_append(out, &name_ix);
+    gfnt_wbuf_append(out, &top_ix);
+    gfnt_wbuf_append(out, &str_ix);
+    gfnt_wbuf_append(out, &gsub_ix);
+    gfnt_wbuf_append(out, &charset.bytes);
+    gfnt_wbuf_append(out, &fdsel);
+    gfnt_wbuf_append(out, &cs_ix);
+    gfnt_wbuf_append(out, &fd_ix);
   }
   for (k = 0; k < plan.nfd; ++k) {
-    gfnt_wbuf_bytes(out, privates[k].data, privates[k].length);
+    gfnt_wbuf_append(out, &privates[k]);
   }
   if (out->oom || charset.bytes.oom || top.oom || top_ix.oom || str_ix.oom || fd_ix.oom
       || fdsel.oom || sub_cs.oom || sub_bodies.oom || cs_ix.oom || name_ix.oom || gsub_ix.oom || vstore_buf.oom) {

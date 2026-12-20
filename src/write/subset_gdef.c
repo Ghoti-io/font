@@ -53,7 +53,7 @@ static void lout_to_buf(GFNT_RW * rw, GFNT_LOut * o, GFNT_WBuf * out) {
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o->b.data, o->b.length);
+    gfnt_wbuf_append(out, &o->b);
     absorb(rw, out);
   }
   gfnt_lout_free(o);
@@ -267,13 +267,13 @@ static void build_mark_sets(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
       gfnt_wbuf_u16(&cw, 0);
     }
     absorb(rw, &cw);
-    gfnt_lout_link32(&o, 4 + 4 * (size_t)i, 0, gfnt_lout_add(&o, cw.data, cw.length));
+    gfnt_lout_link32(&o, 4 + 4 * (size_t)i, 0, gfnt_lout_add_buf(&o, &cw));
     gfnt_wbuf_free(&cw);
   }
   lout_to_buf(rw, &o, out);
 }
 
-GFNT_IvsMap * gfnt_subset_gdef_ivs(const GFNT_Face * face, const GFNT_Allocator * allocator) {
+GFNT_IvsMap * gfnt_subset_gdef_ivs(const GFNT_Face * face, const GFNT_Allocator * allocator, bool * oom) {
   GFNT_Reader table;
   const uint8_t * raw;
   uint16_t minor = 0;
@@ -295,7 +295,16 @@ GFNT_IvsMap * gfnt_subset_gdef_ivs(const GFNT_Face * face, const GFNT_Allocator 
   if (!var || var >= table.length || gfnt_read_bytes(&table, table.length, &raw) != GFNT_OK) {
     return NULL;
   }
-  return gfnt_ivs_map_create(raw + var, table.length - var, allocator);
+  size_t length = 0;
+
+  if (!gfnt_subset_ivs_extent(raw + var, table.length - var, &length)) {
+    return NULL;
+  }
+  GFNT_IvsMap * map = gfnt_ivs_map_create(raw + var, table.length - var, allocator);
+
+  // The store has been read, so what is left to go wrong is the memory for its map.
+  *oom = !map;
+  return map;
 }
 
 GFNT_Result gfnt_subset_gdef(const GFNT_Face * face, const uint8_t * shape,
@@ -409,7 +418,7 @@ GFNT_Result gfnt_subset_gdef(const GFNT_Face * face, const uint8_t * shape,
           rw.oom = true;
         }
         else {
-          gfnt_lout_link32(&o, 14, 0, gfnt_lout_add(&o, store.data, store.length));
+          gfnt_lout_link32(&o, 14, 0, gfnt_lout_add_buf(&o, &store));
         }
         gfnt_wbuf_free(&store);
       }
@@ -419,7 +428,7 @@ GFNT_Result gfnt_subset_gdef(const GFNT_Face * face, const uint8_t * shape,
     }
   }
   gfnt_wbuf_free(&piece);
-  if (rw.bad) {
+  if (rw.bad && !rw.oom) {
     // A GDEF that read badly part way is left out whole.
     gfnt_lout_free(&o);
     return GFNT_OK;

@@ -176,6 +176,12 @@ static void absorb(GFNT_RW * rw, const GFNT_WBuf * b) {
   }
 }
 
+/** Free a buffer, keeping the news that it ran out of memory. */
+static void drop(GFNT_RW * rw, GFNT_WBuf * b) {
+  absorb(rw, b);
+  gfnt_wbuf_free(b);
+}
+
 /** Move a finished LOut into @p out as a new buffer's content. */
 static void lout_to_buf(GFNT_RW * rw, GFNT_LOut * o, GFNT_WBuf * out) {
   if (o->overflow) {
@@ -185,7 +191,7 @@ static void lout_to_buf(GFNT_RW * rw, GFNT_LOut * o, GFNT_WBuf * out) {
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o->b.data, o->b.length);
+    gfnt_wbuf_append(out, &o->b);
     absorb(rw, out);
   }
   gfnt_lout_free(o);
@@ -322,7 +328,7 @@ static void build_values(Mctx * c, size_t src, GFNT_WBuf * out) {
     gfnt_lout_child16(&o, 0, 0, &cov);
     flush_devices(c, &o);
   }
-  gfnt_wbuf_free(&cov);
+  drop(rw, &cov);
   rw->a->free_fn(rw->a->ctx, ents);
   c->ndev = 0;
   lout_to_buf(rw, &o, out);
@@ -395,9 +401,9 @@ static void build_kern_info(Mctx * c, size_t src, GFNT_WBuf * out) {
     gfnt_wbuf_init(&cov, rw->a);
     put_coverage(rw, ents, n, &cov);
     gfnt_lout_child16(&o, 0, 0, &cov);
-    gfnt_wbuf_free(&cov);
+    drop(rw, &cov);
   }
-  gfnt_wbuf_free(&piece);
+  drop(rw, &piece);
   rw->a->free_fn(rw->a->ctx, ents);
   lout_to_buf(rw, &o, out);
 }
@@ -446,8 +452,11 @@ static void build_glyph_info(Mctx * c, size_t src, GFNT_WBuf * out) {
       any = true;
     }
   }
-  gfnt_wbuf_free(&piece);
+  drop(rw, &piece);
   if (!any) {
+    if (gfnt_lout_failed(&o)) {
+      rw->oom = true;
+    }
     gfnt_lout_free(&o);
     return;
   }
@@ -518,7 +527,7 @@ static void build_construction(Mctx * c, size_t src, GFNT_WBuf * out) {
       gfnt_lout_child16(&o, 0, 0, &piece);
     }
   }
-  gfnt_wbuf_free(&piece);
+  drop(rw, &piece);
   lout_to_buf(rw, &o, out);
 }
 
@@ -563,7 +572,7 @@ static void build_direction(Mctx * c, GFNT_LOut * o, size_t variants, uint16_t c
     gfnt_lout_child16(o, cov_field, 0, &piece);
     *written = n;
   }
-  gfnt_wbuf_free(&piece);
+  drop(rw, &piece);
   rw->a->free_fn(rw->a->ctx, ents);
 }
 
@@ -595,6 +604,9 @@ static void build_variants(Mctx * c, size_t src, GFNT_WBuf * out) {
     rw->a->free_fn(rw->a->ctx, ents);
   }
   if (!healthy(rw)) {
+    if (gfnt_lout_failed(&o)) {
+      rw->oom = true;
+    }
     gfnt_lout_free(&o);
     return;
   }
@@ -680,9 +692,9 @@ GFNT_Result gfnt_subset_math(const GFNT_Face * face, const uint8_t * keep,
     gfnt_lout_child16(&o, 8, 0, &piece);
     piece.length = 0;
   }
-  gfnt_wbuf_free(&piece);
+  drop(&rw, &piece);
   allocator->free_fn(allocator->ctx, c.dev);
-  if (rw.bad) {
+  if (rw.bad && !rw.oom) {
     // A MATH that read badly part way is left out whole.
     gfnt_lout_free(&o);
     return GFNT_OK;

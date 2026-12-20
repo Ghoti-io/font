@@ -133,7 +133,7 @@ static void build_script(GFNT_RW * rw, size_t script, GFNT_WBuf * out) {
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -168,7 +168,7 @@ static void build_script_list(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -193,7 +193,7 @@ static void build_feature_table(GFNT_RW * rw, size_t feature, bool wanted, GFNT_
   }
   gfnt_wbuf_u16(blob, 0);
   gfnt_wbuf_u16(blob, (uint32_t)kept);
-  gfnt_wbuf_bytes(blob, idx.data, idx.length);
+  gfnt_wbuf_append(blob, &idx);
   absorb(rw, blob);
   absorb(rw, &idx);
   gfnt_wbuf_free(&idx);
@@ -231,7 +231,7 @@ static void build_feature_list(GFNT_RW * rw, size_t list, const GFNT_Tag * featu
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -300,7 +300,7 @@ static void build_condition(GFNT_RW * rw, size_t cond, unsigned depth, GFNT_WBuf
       gfnt_wbuf_u8(out, (uint32_t)(at >> 16));
       gfnt_wbuf_u16(out, (uint32_t)(at & 0xFFFFu));
       if (healthy(rw)) {
-        gfnt_wbuf_bytes(&body, child.data, child.length);
+        gfnt_wbuf_append(&body, &child);
       }
       gfnt_wbuf_free(&child);
     }
@@ -308,7 +308,7 @@ static void build_condition(GFNT_RW * rw, size_t cond, unsigned depth, GFNT_WBuf
       rw->oom = true;
     }
     if (healthy(rw)) {
-      gfnt_wbuf_bytes(out, body.data, body.length);
+      gfnt_wbuf_append(out, &body);
     }
     gfnt_wbuf_free(&body);
   }
@@ -337,7 +337,7 @@ static void build_condition_set(GFNT_RW * rw, size_t set, GFNT_WBuf * out) {
     build_condition(rw, set + gfnt_rw_u32(rw, set + 2 + 4 * (size_t)i), 0, &cb);
     absorb(rw, &cb);
     if (healthy(rw) && !rw->unsupported) {
-      gfnt_lout_link32(&o, 2 + 4 * (size_t)i, 0, gfnt_lout_add(&o, cb.data, cb.length));
+      gfnt_lout_link32(&o, 2 + 4 * (size_t)i, 0, gfnt_lout_add_buf(&o, &cb));
     }
     gfnt_wbuf_free(&cb);
   }
@@ -345,7 +345,7 @@ static void build_condition_set(GFNT_RW * rw, size_t set, GFNT_WBuf * out) {
     rw->oom = true;
   }
   if (healthy(rw) && !rw->unsupported) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -376,7 +376,7 @@ static void build_substitution(GFNT_RW * rw, size_t table, size_t flist,
     gfnt_wbuf_init(&fb, rw->a);
     build_feature_table(rw, alt, tag_wanted(features, feature_count, tag), &fb);
     if (healthy(rw)) {
-      gfnt_lout_link32(&o, 6 + 6 * (size_t)i + 2, 0, gfnt_lout_add(&o, fb.data, fb.length));
+      gfnt_lout_link32(&o, 6 + 6 * (size_t)i + 2, 0, gfnt_lout_add_buf(&o, &fb));
     }
     gfnt_wbuf_free(&fb);
   }
@@ -384,7 +384,7 @@ static void build_substitution(GFNT_RW * rw, size_t table, size_t flist,
     rw->oom = true;
   }
   if (healthy(rw)) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -420,7 +420,7 @@ static void build_variations(GFNT_RW * rw, size_t fv, size_t flist,
       gfnt_wbuf_init(&blob, rw->a);
       build_condition_set(rw, fv + cs, &blob);
       if (healthy(rw) && !rw->unsupported) {
-        gfnt_lout_link32(&o, 8 + 8 * (size_t)i, 0, gfnt_lout_add(&o, blob.data, blob.length));
+        gfnt_lout_link32(&o, 8 + 8 * (size_t)i, 0, gfnt_lout_add_buf(&o, &blob));
       }
       gfnt_wbuf_free(&blob);
     }
@@ -428,7 +428,7 @@ static void build_variations(GFNT_RW * rw, size_t fv, size_t flist,
       gfnt_wbuf_init(&blob, rw->a);
       build_substitution(rw, fv + st, flist, features, feature_count, &blob);
       if (healthy(rw)) {
-        gfnt_lout_link32(&o, 8 + 8 * (size_t)i + 4, 0, gfnt_lout_add(&o, blob.data, blob.length));
+        gfnt_lout_link32(&o, 8 + 8 * (size_t)i + 4, 0, gfnt_lout_add_buf(&o, &blob));
       }
       gfnt_wbuf_free(&blob);
     }
@@ -437,7 +437,7 @@ static void build_variations(GFNT_RW * rw, size_t fv, size_t flist,
     rw->oom = true;
   }
   if (healthy(rw) && !rw->unsupported) {
-    gfnt_wbuf_bytes(out, o.b.data, o.b.length);
+    gfnt_wbuf_append(out, &o.b);
   }
   gfnt_lout_free(&o);
 }
@@ -493,7 +493,7 @@ static void write_lookup_list(GFNT_RW * rw, const BuiltLookup * L, size_t n, boo
         stubs[used++] = spos;
       }
       else {
-        gfnt_wbuf_bytes(out, L[i].subs[j].data, L[i].subs[j].length);
+        gfnt_wbuf_append(out, &L[i].subs[j]);
       }
     }
   }
@@ -503,7 +503,7 @@ static void write_lookup_list(GFNT_RW * rw, const BuiltLookup * L, size_t n, boo
       for (j = 0; j < L[i].nsubs; ++j) {
         size_t at = out->length;
 
-        gfnt_wbuf_bytes(out, L[i].subs[j].data, L[i].subs[j].length);
+        gfnt_wbuf_append(out, &L[i].subs[j]);
         put32_at(out, stubs[used] + 4, at - stubs[used]);
         ++used;
       }
@@ -714,12 +714,12 @@ GFNT_Result gfnt_subset_layout_rewrite(const GFNT_Face * face, GFNT_Tag tag,
     put16_at(&rw, out, 4, at_scripts);
     put16_at(&rw, out, 6, at_features);
     put16_at(&rw, out, 8, at_lookups);
-    gfnt_wbuf_bytes(out, scripts.data, scripts.length);
-    gfnt_wbuf_bytes(out, feats.data, feats.length);
-    gfnt_wbuf_bytes(out, lkl.data, lkl.length);
+    gfnt_wbuf_append(out, &scripts);
+    gfnt_wbuf_append(out, &feats);
+    gfnt_wbuf_append(out, &lkl);
     if (lt.variations) {
       put32_at(out, 10, at_lookups + lkl.length);
-      gfnt_wbuf_bytes(out, fvb.data, fvb.length);
+      gfnt_wbuf_append(out, &fvb);
     }
     absorb(&rw, out);
   }

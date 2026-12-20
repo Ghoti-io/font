@@ -157,7 +157,7 @@ GFNT_Result gfnt_subset_gvar(const GFNT_Face * face, const uint32_t * old_of_new
         gfnt_write_put16(out->data + base + 14, long_offsets ? 1u : 0u);
         gfnt_write_put32(out->data + base + 16, (uint32_t)data_out);
       }
-      gfnt_wbuf_bytes(out, data.data, data.length);
+      gfnt_wbuf_append(out, &data);
       gfnt_wbuf_align(out, 4);
     }
     bool oom = out->oom || data.oom;

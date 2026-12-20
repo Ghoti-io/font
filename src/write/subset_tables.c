@@ -124,7 +124,7 @@ GFNT_Result gfnt_subset_vorg(const GFNT_Face * face, const uint32_t * new_of_old
   gfnt_wbuf_u16(out, minor);
   gfnt_wbuf_u16(out, def);
   gfnt_wbuf_u16(out, (uint32_t)kept);
-  gfnt_wbuf_bytes(out, body.data, body.length);
+  gfnt_wbuf_append(out, &body);
   gfnt_wbuf_free(&body);
   return out->oom ? gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG('V', 'O', 'R', 'G'), 0,
       GFNT_GLYPH_NONE, "building VORG") : GFNT_OK;
@@ -693,7 +693,7 @@ GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
       gfnt_wbuf_u16(out, 0);
       gfnt_wbuf_u16(out, (uint32_t)written);
     }
-    gfnt_wbuf_bytes(out, body.data, body.length);
+    gfnt_wbuf_append(out, &body);
   }
 done:
   gfnt_wbuf_free(&body);

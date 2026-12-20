@@ -113,6 +113,8 @@ void gfnt_lout_free(GFNT_LOut * o);
 bool gfnt_lout_failed(const GFNT_LOut * o);
 /** Append @p len bytes - or reuse an identical earlier child - and say where they are. */
 size_t gfnt_lout_add(GFNT_LOut * o, const uint8_t * data, size_t len);
+/** ::gfnt_lout_add of a whole buffer. A buffer that ran out of memory fails @p o: it holds part of a child. */
+size_t gfnt_lout_add_buf(GFNT_LOut * o, const GFNT_WBuf * child);
 /** Store, at @p field, the distance from @p origin to @p pos as 16 bits. */
 void gfnt_lout_link16(GFNT_LOut * o, size_t field, size_t origin, size_t pos);
 void gfnt_lout_link32(GFNT_LOut * o, size_t field, size_t origin, size_t pos);
@@ -189,8 +191,9 @@ GFNT_Result gfnt_subset_layout_rewrite(const GFNT_Face * face, GFNT_Tag tag,
     const GFNT_Tag * features, size_t feature_count, GFNT_IvsMap * ivs, GFNT_WBuf * out,
     const GFNT_Allocator * allocator, GFNT_Error * error);
 
-/** The map over `GDEF`'s item variation store, or NULL when it has none (or memory ran out: the store is then carried whole). */
-GFNT_IvsMap * gfnt_subset_gdef_ivs(const GFNT_Face * face, const GFNT_Allocator * allocator);
+/** The map over `GDEF`'s item variation store, or NULL when it has none that can be read, or when memory ran out,
+ *  which sets @p oom. */
+GFNT_IvsMap * gfnt_subset_gdef_ivs(const GFNT_Face * face, const GFNT_Allocator * allocator, bool * oom);
 
 GFNT_Result gfnt_subset_gdef(const GFNT_Face * face, const uint8_t * shape,
     const uint32_t * new_of_old, const uint32_t * old_of_new, size_t count,

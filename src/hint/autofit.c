@@ -882,7 +882,8 @@ static bool af_run_joins(const AfGlyph * g, size_t q, int64_t y, int64_t xf, boo
 }
 
 /**
- * The extreme of a letter, in font units, and whether it is round. false when the face has no such glyph.
+ * The extreme of a letter, in font units, and whether it is round. false when the face has no such glyph, and also,
+ * with @p oom set, when there was no memory to read it.
  *
  * The extreme's run is the points at its height next to it along the contour, widened by the points that join it
  * (af_run_joins). It is flat when its on-curve points span a fourteenth of an em or more (Liberation Sans Bold f's
@@ -892,7 +893,7 @@ static bool af_run_joins(const AfGlyph * g, size_t q, int64_t y, int64_t xf, boo
  * the zone FreeType builds says flat or round): 1134 of 1137 letters.
  */
 static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * variation, uint32_t cp, bool top,
-    int64_t up, int32_t * out_y, bool * out_round) {
+    int64_t up, int32_t * out_y, bool * out_round, bool * oom) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
@@ -902,10 +903,15 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
   if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
     return false;
   }
-  if (gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL) != GFNT_OK) {
+  GFNT_Result loaded = gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL);
+
+  if (loaded != GFNT_OK) {
+    *oom = *oom || loaded == GFNT_ERR_OOM;
     return false;
   }
-  if (af_glyph_load(a, outline, false, &g) == GFNT_OK && g.n > 0) {
+  loaded = af_glyph_load(a, outline, false, &g);
+  *oom = *oom || loaded == GFNT_ERR_OOM;
+  if (loaded == GFNT_OK && g.n > 0) {
     size_t best = 0;
 
     for (size_t i = 1; i < g.n; ++i) {
@@ -973,18 +979,25 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
 /** The thinnest horizontal stem (or, with @p rotate, vertical stem) of a script's standard letter (`o` in Latin), font
  *  units, and in @p widest the widest; 0 when the face has none. */
 static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * variation, int64_t up, uint32_t cp,
-    bool rotate, int32_t * widest) {
+    bool rotate, int32_t * widest, bool * oom) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
   int32_t best = 0;
 
   *widest = 0;
-  if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0
-      || gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL) != GFNT_OK) {
+  if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
     return 0;
   }
-  if (af_glyph_load(face->allocator, outline, rotate, &g) == GFNT_OK) {
+  GFNT_Result loaded = gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL);
+
+  if (loaded != GFNT_OK) {
+    *oom = *oom || loaded == GFNT_ERR_OOM;
+    return 0;
+  }
+  loaded = af_glyph_load(face->allocator, outline, rotate, &g);
+  *oom = *oom || loaded == GFNT_ERR_OOM;
+  if (loaded == GFNT_OK) {
     af_segments(&g, up);
     af_link_segments(&g, up, 0);
     for (size_t i = 0; i < g.seg_count; ++i) {
@@ -1037,7 +1050,7 @@ bool gfnt_autofit_applies(const GFNT_Face * face) {
 }
 
 /** One script's zones, standard stem width and corrected scale, from the face's letters of it. */
-static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, int64_t scale) {
+static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, int64_t scale, bool * oom) {
   AfScript * script = &af->scripts[sc];
   const GFNT_Variation * variation = af->variation.count ? &af->variation : NULL;
   int64_t scaled;
@@ -1054,7 +1067,7 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       int32_t y = 0;
       bool is_round = false;
 
-      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], af->upem, &y, &is_round)) {
+      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], af->upem, &y, &is_round, oom)) {
         continue;
       }
       if (is_round && nr < 64u) {
@@ -1108,11 +1121,11 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       && (gfnt_face_glyph_for_codepoint(face, standard, &mapped, NULL) != GFNT_OK || mapped == 0)) {
     standard = af_blue_strings[sc].standard[1];
   }
-  script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest);
+  script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest, oom);
   if (script->stdw == 0) {
     script->stdw = 50 * af->upem / 2048;
   }
-  script->xstdw = af_standard_width(face, variation, af->upem, standard, true, &script->xwidest);
+  script->xstdw = af_standard_width(face, variation, af->upem, standard, true, &script->xwidest, oom);
   if (script->xstdw == 0) {
     script->xstdw = 50 * af->upem / 2048;
   }
@@ -1378,10 +1391,16 @@ GFNT_Result gfnt_autofit_create(const GFNT_Face * face, uint32_t ppem, const GFN
   }
   scale = (((int64_t)ppem * 64 << 16) + upem / 2) / upem;
   af->scale = (int32_t)scale;
+  // A face with no cmap builds a map from its glyph names on the first question;
+  // asked here, so that no memory for it fails the hinter rather than leaving it
+  // with no letters to measure.
+  uint32_t first = 0;
+  bool oom = gfnt_face_glyph_for_codepoint(face, 'o', &first, NULL) == GFNT_ERR_OOM;
+
   for (int sc = 0; sc < AF_SCRIPTS; ++sc) {
-    af_script_build(face, af, sc, scale);
+    af_script_build(face, af, sc, scale, &oom);
   }
-  if (af_script_map(face, af) != GFNT_OK || af_nonbase_map(face, af) != GFNT_OK) {
+  if (oom || af_script_map(face, af) != GFNT_OK || af_nonbase_map(face, af) != GFNT_OK) {
     gfnt_autofit_destroy(af);
     return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, 0, "no memory for the automatic hinter");
   }
@@ -2180,8 +2199,16 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
     // matches FreeType's advance on 79 more glyphs and on 16 fewer, 9 of them Z, z and Greek Ζ, whose bar ends FreeType has
     // as x edges and this hinter does not.
     int32_t units = 0;
+    const GFNT_Result measured = gfnt_face_glyph_advance(face, glyph, variation, &units, NULL);
 
-    if (gfnt_face_glyph_advance(face, glyph, variation, &units, NULL) == GFNT_OK) {
+    if (measured == GFNT_ERR_OOM) {
+      // Without the advance the outline would be left where it is, a different fit.
+      af_glyph_free(face->allocator, &g);
+      af_glyph_free(face->allocator, &gx);
+      gfnt_outline_destroy(source);
+      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, glyph, "no memory for a glyph's advance");
+    }
+    if (measured == GFNT_OK) {
       int64_t old_advance = af_mulfix(units, af->scale);
 
       // The outline is moved right, by whole pixels, when its leftmost edge has moved left by half a pixel or more
@@ -2246,8 +2273,17 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
       if (advance >= 0) {
         *out_advance = (int32_t)advance;
       }
-      else if (gfnt_face_glyph_advance(face, glyph, variation, &units, NULL) == GFNT_OK) {
-        *out_advance = (int32_t)(af_pixround(af_mulfix(units, af->scale)));
+      else {
+        const GFNT_Result measured = gfnt_face_glyph_advance(face, glyph, variation, &units, NULL);
+
+        if (measured == GFNT_OK) {
+          *out_advance = (int32_t)(af_pixround(af_mulfix(units, af->scale)));
+        }
+        else if (measured == GFNT_ERR_OOM) {
+          gfnt_outline_destroy(*out_outline);
+          *out_outline = NULL;
+          r = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, glyph, "no memory for a glyph's advance");
+        }
       }
     }
   }

@@ -467,7 +467,7 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
         gfnt_wbuf_bytes(&strings, t + off, len);
       }
     }
-    gfnt_wbuf_bytes(out, strings.data, strings.length);
+    gfnt_wbuf_append(out, &strings);
     (void)base;
   }
   if (out->oom || strings.oom) {

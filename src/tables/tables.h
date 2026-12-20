@@ -109,7 +109,8 @@ typedef void (*GFNT_TableRelease)(const GFNT_Allocator * allocator,
  *   invisible for plain data and is a leak without this.
  * @param error Receives the diagnostic - the first attempt's, replayed - when
  *   the result is a failure. May be NULL.
- * @return whatever the parse returned, the first time and every time after.
+ * @return whatever the parse returned, the first time and every time after -
+ *   except ::GFNT_ERR_OOM, which is returned and not remembered.
  */
 GFNT_Result gfnt_table_cached(const GFNT_Face * face, GFNT_Cached * state,
     void * storage, void * scratch, size_t size, GFNT_TableParse parse,

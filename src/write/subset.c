@@ -841,7 +841,14 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
       }
     }
     // GDEF's store is pruned to the rows GPOS's device tables and GDEF's carets name.
-    w.ivs = gfnt_subset_gdef_ivs(face, allocator);
+    bool no_map = false;
+
+    w.ivs = gfnt_subset_gdef_ivs(face, allocator, &no_map);
+    if (no_map) {
+      result = gfnt_error_set(error, GFNT_ERR_OOM, T_GDEF, 0, GFNT_GLYPH_NONE,
+          "reading GDEF's variation store");
+      goto done;
+    }
     if (gfnt_face_has_table(face, T_GPOS)) {
       result = gfnt_subset_layout_rewrite(face, T_GPOS, w.shape, w.new_of_old,
           w.old_of_new, count, new_count, w.gpos_active, w.gpos_count, NULL, 0, w.ivs,

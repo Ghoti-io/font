@@ -82,6 +82,19 @@ GFNT_Result gfnt_table_cached(const GFNT_Face * face, GFNT_Cached * state,
   gfnt_error_clear(&attempt);
   result = parse(face, scratch, context, &attempt);
 
+  // Running out of memory says nothing about the table, so it is not
+  // remembered: the next call parses again. What the attempt still holds is
+  // given back here, as the face would have given it back had it been kept.
+  if (result == GFNT_ERR_OOM) {
+    if (release) {
+      release(face->allocator, scratch);
+    }
+    if (error) {
+      *error = attempt;
+    }
+    return result;
+  }
+
   if (GCU_MUTEX_LOCK(cache_owner->lock) != 0) {
     return gfnt_error_set(error, GFNT_ERR_INTERNAL, 0, 0, GFNT_GLYPH_NONE,
         "locking the face's table cache");

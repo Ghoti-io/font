@@ -112,7 +112,7 @@ static void close_run(OutStrike * out, Run * run) {
   gfnt_wbuf_u16(&out->region, 1);
   gfnt_wbuf_u16(&out->region, run->format);
   gfnt_wbuf_u32(&out->region, (uint32_t)run->data_at);
-  gfnt_wbuf_bytes(&out->region, run->offsets.data, run->offsets.length);
+  gfnt_wbuf_append(&out->region, &run->offsets);
   (void)count;
   out->subtables++;
   gfnt_wbuf_free(&run->offsets);
@@ -327,8 +327,8 @@ static GFNT_Result carry_bitmaps(const GFNT_Face * face, GFNT_Tag index_tag,
 
         be32(entry, body + strikes[s].subtables * 8u);
       }
-      gfnt_wbuf_bytes(out_index, strikes[s].array.data, strikes[s].array.length);
-      gfnt_wbuf_bytes(out_index, strikes[s].region.data, strikes[s].region.length);
+      gfnt_wbuf_append(out_index, &strikes[s].array);
+      gfnt_wbuf_append(out_index, &strikes[s].region);
     }
     if (result == GFNT_OK && (out_index->oom || out_data->oom)) {
       result = gfnt_error_set(error, GFNT_ERR_OOM, index_tag, 0, GFNT_GLYPH_NONE,
@@ -468,7 +468,7 @@ static GFNT_Result carry_sbix(const GFNT_Face * face, const uint32_t * new_of_ol
       body.oom = true;
     }
     // The offsets were written before their records; the records follow them.
-    gfnt_wbuf_bytes(&body, records.data, records.length);
+    gfnt_wbuf_append(&body, &records);
     gfnt_wbuf_free(&records);
     // An empty strike stays (every offset equal): strikes are chosen by size alone.
     starts[strikes_out++] = (uint32_t)strike_at;
@@ -488,7 +488,7 @@ static GFNT_Result carry_sbix(const GFNT_Face * face, const uint32_t * new_of_ol
     for (size_t k = 0; k < strikes_out; ++k) {
       gfnt_wbuf_u32(out, (uint32_t)(head + starts[k]));
     }
-    gfnt_wbuf_bytes(out, body.data, body.length);
+    gfnt_wbuf_append(out, &body);
     if (out->oom) {
       result = gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_SBIX, 0, GFNT_GLYPH_NONE,
           "building sbix");

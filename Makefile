@@ -1257,6 +1257,7 @@ check-oracle-would: ## Compare whether random context lookups would substitute a
 check-oracle-would: $(EXAMPLES)
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/would_random_diff.py 300 5
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/would_random_diff.py 300 6
+	@python3 $(ORACLE)/hb_would_golden.py $(APP_DIR)/would.txt && diff -q tests/data/golden/would.txt $(APP_DIR)/would.txt
 
 check-oracle-morx: ## Shape random AAT morx, kerx and kern tables here and in HarfBuzz and compare
 check-oracle-morx: $(EXAMPLES)
@@ -1428,6 +1429,9 @@ check-oracle-hint-variable: $(EXAMPLES)
 check-oracle-hint-batteries: ## Sweep each instruction's thresholds and ties against FreeType
 check-oracle-hint-batteries: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/hint_batteries.py
+# And the answers the unit tests replay are still the ones the reference gives.
+	@python3 $(ORACLE)/oracle_run.py fonttools,freetype -- python3 $(ORACLE)/hint_golden.py $(APP_DIR)/hint-golden >/dev/null
+	@diff -q tests/data/golden/hint-batteries.txt $(APP_DIR)/hint-golden/hint-batteries.txt
 
 check-hint-point-mutations: ## Plant point-instruction defects; the FreeType comparison must refuse each
 check-hint-point-mutations: $(EXAMPLES)

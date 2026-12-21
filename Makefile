@@ -1467,7 +1467,7 @@ check-hint: check-oracle-tt-decode check-hint-mutations check-oracle-hint check-
 
 check-oracle-math: ## Read every MATH table through the public reader and hold it to fontTools
 check-oracle-math: $(EXAMPLES)
-	@$(ORACLE_RUN) fonttools -- python3 $(ORACLE)/math_read_diff.py
+	@$(ORACLE_RUN) fonttools -- sh -c '$(ORACLE)/fetch-stix.sh && python3 $(ORACLE)/math_read_diff.py'
 
 check-oracle-instances: ## List the named instances of the variable corpus fonts as fontconfig does
 check-oracle-instances: $(EXAMPLES)

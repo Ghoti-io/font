@@ -8,7 +8,8 @@
 # Ghoti.io Font is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Lesser General Public License version 3 as
 # published by the Free Software Foundation.
-"""The public MATH reader against fontTools, on every corpus font that has a MATH table.
+"""The public MATH reader against fontTools, on every corpus font that has a MATH table, on
+STIX Two Math (`fetch-stix.sh`) and on the math fixtures.
 
 `font-math` prints every fact the reader can give for a face (the 56 constants, the connector
 overlap, and per glyph the italics correction, top accent, extended shape, the four kerns, and
@@ -34,6 +35,7 @@ import oracle_env
 ROOT = oracle_env.ROOT
 DRIVER = os.path.join(ROOT, "build", "linux", "release", "apps", "examples", "font-math")
 READ = os.path.join(ROOT, "tools", "oracle", "fonttools_math_read.py")
+STIX = os.path.join(ROOT, "build", "oracle", "stix", "STIXTwoMath-Regular.otf")
 
 
 def has_math(path):
@@ -51,7 +53,10 @@ def has_math(path):
 def main(argv):
     extra = [argv[i + 1] for i, a in enumerate(argv) if a == "--font"]
     fixtures = sorted(glob.glob(os.path.join(ROOT, "tests", "data", "fonts", "math*.ttf")))
-    fonts = [f for f in corpus.fonts("sfnt") if has_math(f)] + fixtures + extra
+    if not os.path.exists(STIX):
+        print("check-oracle-math: FAILED, no %s; run tools/oracle/fetch-stix.sh" % STIX)
+        return 1
+    fonts = [f for f in corpus.fonts("sfnt") if has_math(f)] + [STIX] + fixtures + extra
     print(oracle_env.provenance(["fonttools"]))
     if not fonts:
         print("check-oracle-math: FAILED, no font with a MATH table")

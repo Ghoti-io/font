@@ -66,7 +66,8 @@ def main(path):
                         continue
                     hs = " ".join(str(h.Value) for h in k.CorrectionHeight)
                     ks = " ".join(str(v.Value) for v in k.KernValue)
-                    add(gid[name], (3 + corner, "K %d %d %s | %s" % (gid[name], corner, hs, ks)))
+                    add(gid[name], (3 + corner, " ".join(["K %d %d" % (gid[name], corner)]
+                            + ([hs] if hs else []) + ["|", ks])))
     if var:
         for vertical, cov, cons in ((True, var.VertGlyphCoverage, var.VertGlyphConstruction),
                 (False, var.HorizGlyphCoverage, var.HorizGlyphConstruction)):

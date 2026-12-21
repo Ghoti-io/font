@@ -383,6 +383,43 @@ GFNT_API size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph
     size_t capacity);
 
 /**
+ * @brief The form the font's `rtlm` feature gives one glyph in right-to-left text.
+ *
+ * For a caller that picks a glyph itself instead of shaping text, as a typesetter of
+ * formulas does for a stretched parenthesis or a radical sign. ::gfnt_face_shape()
+ * replaces a character by its Unicode mirror image first and asks `rtlm` about the
+ * others; this asks about any glyph, and the caller decides which comes first.
+ *
+ * The answer is what the feature's `GSUB` lookups, run in the order shaping runs them,
+ * make of the glyph with nothing beside it. A lookup that needs a neighbour does not
+ * act, and where the lookups leave no glyph, or several, there is no variant. A font may
+ * give a symmetrical glyph itself: then @p out_present is true and the variant is the
+ * same glyph. The `GSUB` is read whether or not the face also has Apple's `morx`.
+ *
+ * The script and language system are looked for as ::gfnt_face_shape() looks for them,
+ * the default ones standing in for those the font does not have. The little memory it
+ * needs comes from the face's allocator and is given back before it returns.
+ *
+ * @param face The face.
+ * @param glyph The glyph.
+ * @param script The OpenType script tag, such as `math` or `arab`, or 0 for the default.
+ * @param language The OpenType language system tag, or 0 for the default.
+ * @param variation The location in the design space, or NULL.
+ * @param out_present Receives whether the feature acts on the glyph. Written only on
+ *   success.
+ * @param out_variant Receives the variant, or @p glyph when there is none. Written only
+ *   on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK, also for a face with no `GSUB` or no such feature;
+ *   ::GFNT_ERR_INVALID for a NULL argument; ::GFNT_ERR_UNSUPPORTED for a `GSUB` version
+ *   this library does not read; ::GFNT_ERR_CORRUPT, naming the table and the offset;
+ *   ::GFNT_ERR_LIMIT for a lookup that makes far too many glyphs of one; ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_face_rtlm_variant(const GFNT_Face * face, uint32_t glyph,
+    GFNT_Tag script, GFNT_Tag language, const GFNT_Variation * variation,
+    bool * out_present, uint32_t * out_variant, GFNT_Error * error);
+
+/**
  * @brief Shape a text with the first face of a list that has each character.
  *
  * Font fallback. Each cluster (a character and the marks that follow it) goes to

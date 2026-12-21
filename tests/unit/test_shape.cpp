@@ -7679,3 +7679,308 @@ TEST(ShapeSynthesis, AHorizontalCompositionFitsOneEmWithTheFacesWidthVariantsOrC
   EXPECT_EQ(partial.glyphs[0].glyph, 1u);
   gfnt_shaped_run_free(&partial);
 }
+
+// --- one glyph's `rtlm` form ---------------------------------------------------------
+
+namespace {
+
+/** What gfnt_face_rtlm_variant() says: the variant, or -1 for none. */
+int64_t rtlm_of(const Font & font, uint32_t glyph, const char * script = "", const char * language = "",
+    const char * location = "") {
+  const std::vector<GFNT_F2Dot14> at = normalised_location(font.face, location);
+  GFNT_Variation variation{};
+  variation.coords = at.data();
+  variation.count = at.size();
+  bool present = false;
+  uint32_t variant = 0xDEAD;
+  GFNT_Error error;
+  EXPECT_EQ(gfnt_face_rtlm_variant(font.face, glyph, *script ? tag4(script) : 0,
+      *language ? tag4(language) : 0, at.empty() ? nullptr : &variation, &present, &variant, &error),
+      GFNT_OK) << glyph;
+  if (!present) {
+    EXPECT_EQ(variant, glyph) << "with no variant the glyph is given back";
+  }
+  return present ? static_cast<int64_t>(variant) : -1;
+}
+
+/** @p gsub (version 1.0) as version 1.1, with a record that gives feature 0 @p lookup above `wght` 0.5. */
+std::vector<uint8_t> with_feature_variation(std::vector<uint8_t> gsub, uint16_t lookup) {
+  gsub[3] = 1;
+  for (size_t at : {4, 6, 8}) {
+    gsub[at + 1] = static_cast<uint8_t>(gsub[at + 1] + 4);
+    gsub[at] = static_cast<uint8_t>(gsub[at] + (gsub[at + 1] < 4 ? 1 : 0));
+  }
+  const uint32_t offset = static_cast<uint32_t>(gsub.size() + 4);
+  std::vector<uint8_t> out(gsub.begin(), gsub.begin() + 10);
+  gfnttest::put_u32(out, offset);
+  out.insert(out.end(), gsub.begin() + 10, gsub.end());
+  const std::vector<uint8_t> variations = words({1, 0, 0, 1, 0, 16, 0, 30,
+      1, 0, 6, 1, 0, 0x2000, 0x4000,        // one condition: axis 0, 0.5 to 1
+      1, 0, 1, 0, 0, 12, 0, 1, lookup});    // feature 0 becomes the one lookup
+  out.insert(out.end(), variations.begin(), variations.end());
+  return out;
+}
+
+/**
+ * A font whose `rtlm` has a lookup of every kind that can answer for one glyph, and some that cannot:
+ * 1 becomes 4; 2 becomes 5 and then, by a later lookup, 8; 3 becomes 3; 6 becomes two glyphs that a
+ * ligature makes one (9) again; 7 becomes two; 10 is deleted; 11 has an alternate, 12; 13 changes only
+ * after an A. The feature lists its lookups backwards, which says nothing of the order they run in.
+ * Lookup 8 (1 becomes 21) is for a feature variation to name.
+ */
+std::vector<uint8_t> rtlm_gsub() {
+  const std::vector<HandLookup> lookups = {
+      {1, 0, words({2, 12, 3, 4, 5, 3, /* coverage */ 1, 3, 1, 2, 3})},
+      {1, 0, single_delta({5}, 3)},
+      {2, 0, words({1, 12, 3, 24, 30, 36, /* coverage */ 1, 3, 6, 7, 10, 0, 2, 14, 15, 2, 14, 16, 0})},
+      {4, 0, words({1, 8, 1, 14, /* coverage */ 1, 1, 14, 1, 4, 9, 2, 15})},
+      {3, 0, words({1, 8, 1, 14, /* coverage */ 1, 1, 11, 2, 12, 17})},
+      {5, 0, words({3, 2, 1, 14, 20, 1, 6, /* coverages */ 1, 1, 1, 1, 1, 13})},
+      {1, 0, single_delta({13}, 1)},
+      {1, 0, single_delta({1}, 9)},
+      {1, 0, single_delta({1}, 20)}};
+  return layout_table("DFLT", -1, {{"rtlm", {5, 4, 3, 2, 1, 0}}, {"ss01", {7}}}, lookups);
+}
+
+}  // namespace
+
+TEST(ShapeRtlm, TheVariantIsWhatTheLookupsMakeOfTheGlyphAlone) {
+  Font font(small_font({{kGSUB, rtlm_gsub()}}, 40));
+  ASSERT_EQ(font.result, GFNT_OK);
+  EXPECT_EQ(rtlm_of(font, 1), 4);
+  EXPECT_EQ(rtlm_of(font, 2), 8) << "a later lookup acts on what an earlier one made";
+  EXPECT_EQ(rtlm_of(font, 3), 3) << "a glyph that is its own mirrored form has one";
+  EXPECT_EQ(rtlm_of(font, 6), 9);
+  EXPECT_EQ(rtlm_of(font, 7), -1) << "two glyphs";
+  EXPECT_EQ(rtlm_of(font, 10), -1) << "no glyph";
+  EXPECT_EQ(rtlm_of(font, 11), 12) << "the first alternate";
+  EXPECT_EQ(rtlm_of(font, 4), -1);
+  EXPECT_EQ(rtlm_of(font, 0), -1);
+  EXPECT_EQ(rtlm_of(font, 39), -1);
+  EXPECT_EQ(rtlm_of(font, 70000), -1) << "no such glyph";
+  // Shaping right to left gives the same glyph to a character with no mirror image.
+  Request request;
+  request.rtl = true;
+  for (uint32_t glyph : {1u, 2u, 3u, 4u, 6u, 11u}) {
+    Glyphs g;
+    ASSERT_EQ(shape(font, V{'A' + glyph - 1}, request, &g), GFNT_OK);
+    const int64_t variant = rtlm_of(font, glyph);
+    EXPECT_EQ(ids(g), (V{variant < 0 ? glyph : static_cast<uint32_t>(variant)})) << glyph;
+  }
+}
+
+TEST(ShapeRtlm, ALookupThatNeedsANeighbourDoesNotAct) {
+  // Glyph 2 becomes 5 after an A, and only there: 1 then 2, the second to lookup 1.
+  const std::vector<uint8_t> after_a = words({3, 2, 1, 14, 20, 1, 1, 1, 1, 1, 1, 1, 2});
+  Font font(small_font({{kGSUB, layout_table("latn", -1, {{"rtlm", {0}}},
+      {{5, 0, after_a}, {1, 0, single_delta({2}, 3)}})}}, 40));
+  ASSERT_EQ(font.result, GFNT_OK);
+  EXPECT_EQ(rtlm_of(font, 2), -1);
+  EXPECT_EQ(rtlm_of(font, 1), -1);
+}
+
+TEST(ShapeRtlm, AFaceWithoutTheFeatureHasNoVariants) {
+  Font none(small_font({}, 40));
+  Font other(small_font({{kGSUB, layout_table("latn", -1, {{"ltrm", {0}}, {"rtla", {0}}},
+      {{1, 0, single_delta({1}, 1)}})}}, 40));
+  ASSERT_EQ(none.result, GFNT_OK);
+  ASSERT_EQ(other.result, GFNT_OK);
+  EXPECT_EQ(rtlm_of(none, 1), -1);
+  EXPECT_EQ(rtlm_of(other, 1, "latn"), -1);
+}
+
+TEST(ShapeRtlm, TheScriptAndLanguageSystemSayWhichFeature) {
+  // Features 0, 1 and 2 are all `rtlm`, of lookups 0, 1 and 2, which add 10, 20 and 30 to glyph 1.
+  // DFLT has the first; math has the second, and the third for TRK.
+  std::vector<uint8_t> scripts = words({2});
+  for (char c : std::string("DFLT")) { scripts.push_back(static_cast<uint8_t>(c)); }
+  gfnttest::put_u16(scripts, 14);
+  for (char c : std::string("math")) { scripts.push_back(static_cast<uint8_t>(c)); }
+  gfnttest::put_u16(scripts, 26);
+  const std::vector<uint8_t> dflt = words({4, 0, 0, 0xFFFF, 1, 0});
+  const std::vector<uint8_t> math_head = words({10, 1});
+  scripts.insert(scripts.end(), dflt.begin(), dflt.end());
+  scripts.insert(scripts.end(), math_head.begin(), math_head.end());
+  for (char c : std::string("TRK ")) { scripts.push_back(static_cast<uint8_t>(c)); }
+  const std::vector<uint8_t> math_tail = words({18, 0, 0xFFFF, 1, 1, 0, 0xFFFF, 1, 2});
+  scripts.insert(scripts.end(), math_tail.begin(), math_tail.end());
+  std::vector<uint8_t> gsub = layout_table("latn", -1, {{"rtlm", {0}}, {"rtlm", {1}}, {"rtlm", {2}}},
+      {{1, 0, single_delta({1}, 10)}, {1, 0, single_delta({1}, 20)}, {1, 0, single_delta({1}, 30)}});
+  gsub[4] = static_cast<uint8_t>(gsub.size() >> 8);
+  gsub[5] = static_cast<uint8_t>(gsub.size() & 0xFF);
+  gsub.insert(gsub.end(), scripts.begin(), scripts.end());
+  Font font(small_font({{kGSUB, gsub}}, 40));
+  ASSERT_EQ(font.result, GFNT_OK);
+  EXPECT_EQ(rtlm_of(font, 1), 11);
+  EXPECT_EQ(rtlm_of(font, 1, "math"), 21);
+  EXPECT_EQ(rtlm_of(font, 1, "math", "TRK "), 31);
+  EXPECT_EQ(rtlm_of(font, 1, "math", "DEU "), 21) << "a language it does not have: the script's default";
+  EXPECT_EQ(rtlm_of(font, 1, "arab", "TRK "), 11) << "a script it does not have: DFLT";
+}
+
+TEST(ShapeRtlm, ARequiredFeatureCountsWhenItIsAnRtlm) {
+  const std::vector<HandLookup> lookups = {{1, 0, single_delta({1}, 1)}};
+  Font rtlm(small_font({{kGSUB, layout_table("latn", 0, {{"rtlm", {0}}}, lookups)}}));
+  Font other(small_font({{kGSUB, layout_table("latn", 0, {{"xxxx", {0}}}, lookups)}}));
+  // Named as required and not among the listed ones: the count of listed features is made zero.
+  std::vector<uint8_t> only = layout_table("latn", 0, {{"rtlm", {0}}}, lookups);
+  ASSERT_EQ(only[27], 1);
+  only[27] = 0;
+  Font required(small_font({{kGSUB, only}}));
+  EXPECT_EQ(rtlm_of(rtlm, 1), 2);
+  EXPECT_EQ(rtlm_of(other, 1), -1);
+  EXPECT_EQ(rtlm_of(required, 1), 2);
+}
+
+TEST(ShapeRtlm, AnAlternateListedByTheRequiredFeatureToo) {
+  // Glyph 1 has the alternates 5 and 6. The feature's value, 1, chooses the first. A lookup that is under
+  // the required feature as well has two features' bits to read and takes neither, here as in a run
+  // (HarfBuzz 10.2.0 for all three).
+  const std::vector<HandLookup> lookups = {{3, 0, words({1, 8, 1, 14, 1, 1, 1, 2, 5, 6})}};
+  std::vector<uint8_t> only = layout_table("latn", 0, {{"rtlm", {0}}}, lookups);
+  only[27] = 0;
+  Font listed(small_font({{kGSUB, layout_table("latn", -1, {{"rtlm", {0}}}, lookups)}}));
+  Font required(small_font({{kGSUB, only}}));
+  Font both(small_font({{kGSUB, layout_table("latn", 0, {{"rtlm", {0}}}, lookups)}}));
+  EXPECT_EQ(rtlm_of(listed, 1), 5);
+  EXPECT_EQ(rtlm_of(required, 1), 5);
+  EXPECT_EQ(rtlm_of(both, 1), -1);
+  Request request;
+  request.rtl = true;
+  Glyphs g;
+  ASSERT_EQ(shape(both, V{'A'}, request, &g), GFNT_OK);
+  EXPECT_EQ(ids(g), (V{1}));
+  ASSERT_EQ(shape(required, V{'A'}, request, &g), GFNT_OK);
+  EXPECT_EQ(ids(g), (V{5}));
+}
+
+TEST(ShapeRtlm, ALookupThatSkipsTheGlyphsClassDoesNotAct) {
+  const std::vector<HandLookup> lookups = {{1, 0x0008, single_delta({1, 2}, 3)}};  // IgnoreMarks
+  const std::vector<uint8_t> gsub = layout_table("latn", -1, {{"rtlm", {0}}}, lookups);
+  Font marked(small_font({{kGSUB, gsub}, {GFNT_TAG('G', 'D', 'E', 'F'), gdef_one_class(1, 3)}}));
+  EXPECT_EQ(rtlm_of(marked, 1), -1);
+  EXPECT_EQ(rtlm_of(marked, 2), 5);
+  // With no classes a glyph is a base, as in a run.
+  Font bases(small_font({{kGSUB, layout_table("latn", -1, {{"rtlm", {0}}},
+      {{1, 0x0002, single_delta({1}, 3)}})}}));
+  EXPECT_EQ(rtlm_of(bases, 1), -1);
+}
+
+TEST(ShapeRtlm, AFeatureVariationReplacesTheLookupsAtItsLocation) {
+  Font font(small_font({{GFNT_TAG('f', 'v', 'a', 'r'), one_axis_fvar()},
+      {kGSUB, with_feature_variation(rtlm_gsub(), 8)}}, 40));
+  ASSERT_EQ(font.result, GFNT_OK);
+  EXPECT_EQ(rtlm_of(font, 1), 4);
+  EXPECT_EQ(rtlm_of(font, 1, "", "", "wght=600"), 4);
+  EXPECT_EQ(rtlm_of(font, 1, "", "", "wght=900"), 21);
+  EXPECT_EQ(rtlm_of(font, 2, "", "", "wght=900"), -1);
+}
+
+TEST(ShapeRtlm, EveryAllocationRefusedInTurnIsReported) {
+  const std::vector<uint8_t> bytes = small_font({{kGSUB, rtlm_gsub()}}, 40);
+  // The query takes its memory from the face, so the face is loaded with the failing allocator, and
+  // the requests to refuse are counted from where loading ended. Glyph 6 needs the run to grow.
+  const auto ask = [&](size_t refuse, size_t * loading, size_t * all, bool * present, uint32_t * variant) {
+    gfnttest::FailingAllocator allocator(refuse);
+    GFNT_Blob * blob = nullptr;
+    GFNT_Face * face = nullptr;
+    EXPECT_EQ(gfnt_blob_create_memory(bytes.data(), bytes.size(), GFNT_BLOB_COPY, nullptr, nullptr,
+        &blob, nullptr), GFNT_OK);
+    EXPECT_EQ(gfnt_face_load(blob, 0, nullptr, allocator.get(), &face, nullptr), GFNT_OK);
+    *loading = allocator.requests();
+    const size_t live = allocator.live();
+    GFNT_Error error;
+    const GFNT_Result result = gfnt_face_rtlm_variant(face, 6, 0, 0, nullptr, present, variant, &error);
+    EXPECT_EQ(error.result, result);
+    EXPECT_EQ(allocator.live(), live) << "nothing is kept";
+    *all = allocator.requests();
+    gfnt_face_free(face);
+    gfnt_blob_destroy(blob);
+    return result;
+  };
+  size_t loading = 0, all = 0;
+  bool present = false;
+  uint32_t variant = 0;
+  ASSERT_EQ(ask(static_cast<size_t>(-1), &loading, &all, &present, &variant), GFNT_OK);
+  EXPECT_TRUE(present);
+  EXPECT_EQ(variant, 9u);
+  ASSERT_GE(all, loading + 4) << "the lookups, the run's two arrays, and the one it grows into";
+  for (size_t refuse = loading; refuse < all; ++refuse) {
+    size_t before = 0, after = 0;
+    present = false;
+    variant = 77;
+    EXPECT_EQ(ask(refuse, &before, &after, &present, &variant), GFNT_ERR_OOM) << refuse - loading;
+    EXPECT_EQ(before, loading);
+    EXPECT_FALSE(present);
+    EXPECT_EQ(variant, 77u) << "written only on success";
+  }
+}
+
+TEST(ShapeRtlm, AReadPastTheTableIsCorruptAndSaysWhere) {
+  const std::vector<uint8_t> whole = layout_table("latn", -1, {{"rtlm", {0}}}, {{1, 0, single_delta({1}, 1)}});
+  std::vector<uint8_t> cut(whole.begin(), whole.end() - 1);  // the last glyph of the coverage
+  std::vector<uint8_t> long_feature = whole;                 // the feature's count of lookups
+  ASSERT_EQ(long_feature[41], 1);
+  long_feature[40] = 0x7F;
+  for (const std::vector<uint8_t> & gsub : {cut, long_feature}) {
+    Font font(small_font({{kGSUB, gsub}}));
+    ASSERT_EQ(font.result, GFNT_OK);
+    bool present = true;
+    uint32_t variant = 77;
+    GFNT_Error error;
+    EXPECT_EQ(gfnt_face_rtlm_variant(font.face, 1, 0, 0, nullptr, &present, &variant, &error), GFNT_ERR_CORRUPT);
+    EXPECT_EQ(error.result, GFNT_ERR_CORRUPT);
+    EXPECT_EQ(error.table, kGSUB);
+    EXPECT_TRUE(present);
+    EXPECT_EQ(variant, 77u);
+  }
+}
+
+TEST(ShapeRtlm, ADamagedTableIsRefusedOrAnswered) {
+  // Every byte of the GSUB in turn, and the table cut short at every length.
+  const std::vector<uint8_t> gsub = with_feature_variation(rtlm_gsub(), 8);
+  const std::vector<uint8_t> fvar = one_axis_fvar();
+  const GFNT_F2Dot14 bold = 0x4000;
+  GFNT_Variation variation{};
+  variation.coords = &bold;
+  variation.count = 1;
+  size_t answered = 0, refused = 0;
+  const auto ask = [&](const std::vector<uint8_t> & table) {
+    Font font(small_font({{GFNT_TAG('f', 'v', 'a', 'r'), fvar}, {kGSUB, table}}, 40));
+    if (font.result != GFNT_OK) {
+      return;
+    }
+    for (const GFNT_Variation * at : {static_cast<const GFNT_Variation *>(nullptr),
+             static_cast<const GFNT_Variation *>(&variation)}) {
+      for (uint32_t glyph = 1; glyph < 14; ++glyph) {
+        bool present = true;
+        uint32_t variant = 0xDEAD;
+        const GFNT_Result result = gfnt_face_rtlm_variant(font.face, glyph, tag4("math"), 0, at,
+            &present, &variant, nullptr);
+        if (result == GFNT_OK) {
+          ++answered;
+          EXPECT_TRUE(present || variant == glyph);
+          EXPECT_LE(variant, 0xFFFFu);
+        }
+        else {
+          ++refused;
+          EXPECT_TRUE(result == GFNT_ERR_CORRUPT || result == GFNT_ERR_UNSUPPORTED
+              || result == GFNT_ERR_LIMIT) << gfnt_result_string(result);
+          EXPECT_TRUE(present && variant == 0xDEAD) << "written only on success";
+        }
+      }
+    }
+  };
+  for (size_t at = 0; at < gsub.size(); ++at) {
+    for (int value : {0x00, 0x01, 0x03, 0x7F, 0x80, 0xFF, gsub[at] + 1}) {
+      std::vector<uint8_t> damaged = gsub;
+      damaged[at] = static_cast<uint8_t>(value);
+      ask(damaged);
+    }
+  }
+  for (size_t length = 0; length < gsub.size(); ++length) {
+    ask(std::vector<uint8_t>(gsub.begin(), gsub.begin() + static_cast<std::ptrdiff_t>(length)));
+  }
+  EXPECT_GT(answered, 10000u);
+  EXPECT_GT(refused, 1000u);
+}

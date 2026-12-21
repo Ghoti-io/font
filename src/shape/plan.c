@@ -627,13 +627,52 @@ typedef struct GFNT_TableState {
   bool have_record;
 } GFNT_TableState;
 
+/**
+ * Open @p table for a run: the script and language system it is shaped by, and the
+ * `FeatureVariations` record that holds at the location. The table must be there.
+ */
+static GFNT_Result gfnt_plan_open_table(const GFNT_Face * face, GFNT_Tag table,
+    GFNT_Tag script, GFNT_Tag language, const GFNT_Variation * variation,
+    GFNT_PlanTable * pt, GFNT_TableState * s, GFNT_Error * error) {
+  GFNT_Tag requested[2];
+  size_t requested_count = gfnt_script_tags(script, requested);
+  GFNT_Result result = gfnt_layout_open(face, table, &s->lt, error);
+
+  if (result != GFNT_OK) {
+    return result;
+  }
+  pt->present = true;
+  gfnt_gdef_open(face, &s->gdef);
+  s->c = gfnt_plan_context(&s->lt, &s->gdef);
+  s->script = gfnt_select_script(&s->c, requested, requested_count,
+      &pt->script, &pt->script_found);
+  s->langsys = s->script ? gfnt_select_langsys(&s->c, s->script, language,
+                               &pt->language) : 0;
+  pt->script_offset = s->script;
+  pt->langsys_offset = s->langsys;
+  if (s->lt.variations) {
+    // Even with no location: a variable font's default instance is the
+    // location where every axis is zero, and a record may hold there.
+    size_t found = GFNT_FEATURE_VARIATIONS_NONE;
+    const GFNT_F2Dot14 * coords = variation ? variation->coords : NULL;
+    size_t coord_count = coords ? variation->count : 0;
+
+    result = gfnt_face_feature_variations_match(face, table, coords,
+        coord_count, &found, error);
+    if (result != GFNT_OK) {
+      return result;
+    }
+    s->have_record = found != GFNT_FEATURE_VARIATIONS_NONE;
+    s->record = found;
+  }
+  return GFNT_OK;
+}
+
 GFNT_Result gfnt_plan_build(const GFNT_Face * face,
     const GFNT_ShapeOptions * options, size_t count, GFNT_Plan * plan,
     const GFNT_Allocator * a, GFNT_Error * error) {
   GFNT_TableState state[2];
   const GFNT_Tag tables[2] = {GFNT_TAG_GSUB, GFNT_TAG_GPOS};
-  GFNT_Tag requested[2];
-  size_t requested_count;
   size_t i;
   size_t t;
   GFNT_Result result;
@@ -644,7 +683,6 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
   plan->options = options;
   plan->count = count;
   plan->script = gfnt_old_script_tag(options->script);
-  requested_count = gfnt_script_tags(options->script, requested);
 
   // The tables, and which script and language system of each the run is shaped
   // by: the shaper is chosen by what the font has, as well as by the script.
@@ -655,37 +693,11 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
     if (!gfnt_face_has_table(face, tables[t])) {
       continue;
     }
-    result = gfnt_layout_open(face, tables[t], &s->lt, error);
+    result = gfnt_plan_open_table(face, tables[t], options->script,
+        options->language, options->variation, pt, s, error);
     if (result != GFNT_OK) {
       gfnt_plan_free(plan);
       return result;
-    }
-    pt->present = true;
-    gfnt_gdef_open(face, &s->gdef);
-    s->c = gfnt_plan_context(&s->lt, &s->gdef);
-    s->script = gfnt_select_script(&s->c, requested, requested_count,
-        &pt->script, &pt->script_found);
-    s->langsys = s->script ? gfnt_select_langsys(&s->c, s->script,
-                                 options->language, &pt->language) : 0;
-    pt->script_offset = s->script;
-    pt->langsys_offset = s->langsys;
-    if (s->lt.variations) {
-      // Even with no location: a variable font's default instance is the
-      // location where every axis is zero, and a record may hold there.
-      size_t found = GFNT_FEATURE_VARIATIONS_NONE;
-      const GFNT_F2Dot14 * coords = options->variation
-          ? options->variation->coords : NULL;
-      size_t coord_count = options->variation && coords
-          ? options->variation->count : 0;
-
-      result = gfnt_face_feature_variations_match(face, tables[t], coords,
-          coord_count, &found, error);
-      if (result != GFNT_OK) {
-        gfnt_plan_free(plan);
-        return result;
-      }
-      s->have_record = found != GFNT_FEATURE_VARIATIONS_NONE;
-      s->record = found;
     }
   }
 
@@ -915,4 +927,114 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
     }
   }
   return GFNT_OK;
+}
+
+/* --- one glyph's `rtlm` form --------------------------------------------- */
+
+/**
+ * Run the lookups, in the order shaping runs them, on a run of one glyph. A read that has
+ * already failed, while the feature was looked for, is reported here too.
+ */
+static GFNT_Result gfnt_rtlm_apply(GFNT_LApply * c, const GFNT_PlanTable * pt,
+    uint32_t glyph, const GFNT_Allocator * a, bool * out_present,
+    uint32_t * out_variant, GFNT_Error * error) {
+  GFNT_LBuffer buf;
+  GFNT_Result result = GFNT_OK;
+  size_t i;
+
+  if (!gfnt_lbuf_init(&buf, a, 1)) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_GSUB, 0, glyph,
+        "no memory for the glyph's `rtlm` form");
+  }
+  buf.info[0].glyph = glyph;
+  // As in a run: with no classes to go by, a glyph is a base.
+  buf.info[0].props = c->gdef->has_glyph_classes ? gfnt_gdef_props(c, glyph)
+                                                 : GFNT_PROP_BASE;
+  c->buf = &buf;
+  // Both features' bits, as a run has them: which alternate an alternate lookup gives
+  // is read from the bits of the features that list it.
+  buf.info[0].mask = 3;
+  c->auto_zwnj = true;
+  c->auto_zwj = true;
+  c->rtl = true;
+  for (i = 0; i < pt->count && !c->fault.bad && !buf.limit && !buf.oom; i++) {
+    c->lookup_mask = pt->lookups[i].mask;
+    gfnt_l_apply_lookup_to_buffer(c, pt->lookups[i].index);
+  }
+  if (c->fault.bad) {
+    result = gfnt_error_set(error, GFNT_ERR_CORRUPT, c->fault.table,
+        c->fault.offset, glyph, "the `rtlm` feature reads past its own table");
+  }
+  else if (buf.limit) {
+    result = gfnt_error_set(error, GFNT_ERR_LIMIT, GFNT_TAG_GSUB, 0, glyph,
+        "a lookup grew one glyph past the longest run it may make");
+  }
+  else if (buf.oom) {
+    result = gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_GSUB, 0, glyph,
+        "no memory while applying a layout lookup");
+  }
+  else {
+    // Whether a lookup acted is asked of the glyph and not of its number: a font may
+    // give a symmetrical glyph itself, to say that nothing else mirrors it.
+    *out_present = buf.len == 1
+        && (buf.info[0].props & GFNT_PROP_SUBSTITUTED) != 0;
+    *out_variant = *out_present ? buf.info[0].glyph : glyph;
+  }
+  c->buf = NULL;
+  gfnt_lbuf_free(&buf);
+  return result;
+}
+
+GFNT_Result gfnt_face_rtlm_variant(const GFNT_Face * face, uint32_t glyph,
+    GFNT_Tag script, GFNT_Tag language, const GFNT_Variation * variation,
+    bool * out_present, uint32_t * out_variant, GFNT_Error * error) {
+  const GFNT_Tag rtlm = GFNT_TAG('r', 't', 'l', 'm');
+  GFNT_PlanTable pt;
+  GFNT_TableState s;
+  GFNT_Result result;
+  uint32_t features[2];
+  size_t i;
+
+  gfnt_error_clear(error);
+  if (!face || !out_present || !out_variant) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no face, or nowhere to put the answer");
+  }
+  if (!gfnt_face_has_table(face, GFNT_TAG_GSUB)) {
+    *out_present = false;
+    *out_variant = glyph;
+    return GFNT_OK;
+  }
+  memset(&pt, 0, sizeof pt);
+  memset(&s, 0, sizeof s);
+  result = gfnt_plan_open_table(face, GFNT_TAG_GSUB, script, language, variation,
+      &pt, &s, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  s.c.face = face;
+  s.c.variation = variation;
+  // The feature the language system requires counts if it is an `rtlm`. In a run it has
+  // the bit that all the features of the whole run share, the lowest, and so here.
+  features[0] = s.langsys ? gfnt_lu16(&s.c, s.langsys + 2) : GFNT_NO_FEATURE;
+  if (features[0] >= s.lt.feature_count
+      || gfnt_lu32(&s.c, s.lt.feature_list + 2 + 6 * (size_t)features[0]) != rtlm) {
+    features[0] = GFNT_NO_FEATURE;
+  }
+  features[1] = gfnt_find_feature(&s.c, s.langsys, rtlm);
+  for (i = 0; i < 2 && result == GFNT_OK; i++) {
+    if (features[i] != GFNT_NO_FEATURE
+        && !gfnt_plan_add_lookups(&s.c, face, &pt, face->allocator, features[i],
+               s.record, s.have_record, 1u << i, 0, true, true, false)) {
+      result = gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_GSUB, 0, glyph,
+          "no memory for the `rtlm` feature's lookups");
+    }
+  }
+  if (result == GFNT_OK) {
+    gfnt_plan_finish_table(&pt);
+    result = gfnt_rtlm_apply(&s.c, &pt, glyph, face->allocator, out_present,
+        out_variant, error);
+  }
+  face->allocator->free_fn(face->allocator->ctx, pt.lookups);
+  return result;
 }

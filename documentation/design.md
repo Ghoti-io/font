@@ -2239,6 +2239,15 @@ bit per boolean feature and enough bits for an alternate's number. A nested
 lookup's positions follow the run as it grows or shrinks, the rule 9.1 names, and
 a run may not outgrow sixty-four times its text (never under 16,384 glyphs).
 
+**One glyph's right-to-left form** (`gfnt_face_rtlm_variant()`, in `plan.c`) is for a typesetter that picks a glyph
+itself and shapes nothing, such as MathML Core's "glyph corresponding to a character given a directionality", which
+wants the `rtlm` variant first and the mirrored code point second; a shaped run has them the other way round, as
+OpenType does. The answer is defined as what the feature's lookups, chosen and ordered as for a run, make of the glyph
+with nothing beside it: OpenType recommends one-to-one substitutions there and does not require them, so a lookup of
+another kind is run and not refused, and two glyphs or none are no variant. A substitution of a glyph by itself is an
+answer, and different from none. `check-oracle-rtlm` holds it to fontTools' reading of every corpus font that has the
+feature, and to HarfBuzz on random fonts.
+
 **Normalisation** is HarfBuzz's, not UAX #15's: a precomposed character the font
 maps is kept, one it lacks is taken apart, a base and a mark the font has a
 composite for are joined, marks sort by a *modified* combining class that puts

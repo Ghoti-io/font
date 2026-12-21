@@ -37,6 +37,7 @@
 #include <ghoti.io/font/featurevar.h>
 #include <ghoti.io/font/math.h>
 #include <ghoti.io/font/name.h>
+#include <ghoti.io/font/shape.h>
 #include <ghoti.io/font/stat.h>
 #include <ghoti.io/font/variation.h>
 
@@ -98,6 +99,20 @@ TEST(Arguments, MathQueries) {
   }
   REFUSED(gfnt_face_math_kern_count(font.face, 1, static_cast<GFNT_MathKernCorner>(9), &present,
       &count, nullptr));
+}
+
+TEST(Arguments, OneGlyphsMirroredForm) {
+  Loaded font("layout-gsub.ttf");
+  ASSERT_NE(font.face, nullptr);
+  bool present = true;
+  uint32_t variant = 99;
+  GFNT_Error error;
+  REFUSED(gfnt_face_rtlm_variant(nullptr, 1, 0, 0, nullptr, &present, &variant, &error));
+  EXPECT_EQ(error.result, GFNT_ERR_INVALID);
+  REFUSED(gfnt_face_rtlm_variant(font.face, 1, 0, 0, nullptr, nullptr, &variant, nullptr));
+  REFUSED(gfnt_face_rtlm_variant(font.face, 1, 0, 0, nullptr, &present, nullptr, nullptr));
+  EXPECT_TRUE(present);
+  EXPECT_EQ(variant, 99u);
 }
 
 TEST(Arguments, StyleAndVariationQueries) {

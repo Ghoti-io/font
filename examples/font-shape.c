@@ -47,6 +47,9 @@
  *                       `half-away` (FreeType)
  *   --layout            print the face's GSUB and GPOS (scripts, features,
  *                       lookup types) and stop; <text> is not needed
+ *   --rtlm              print `glyph variant` for every glyph the font's `rtlm`
+ *                       feature gives a form of its own, for the script, language
+ *                       and location named, and stop; <text> is not needed
  *
  * Without --batch, one line per glyph: `glyph cluster x_advance y_advance x_offset y_offset`, in
  * font units. That is the shape `tools/oracle/hb_diff.py` compares with
@@ -196,6 +199,7 @@ int main(int argc, char ** argv) {
   size_t index = 0;
   size_t i;
   bool layout = false;
+  bool rtlm = false;
   bool batch = false;
   bool bidi = false;
   GFNT_BidiDirection bidi_direction = GFNT_BIDI_LTR;
@@ -275,6 +279,9 @@ int main(int argc, char ** argv) {
     else if (strcmp(argv[arg], "--layout") == 0) {
       layout = true;
     }
+    else if (strcmp(argv[arg], "--rtlm") == 0) {
+      rtlm = true;
+    }
     else if (strcmp(argv[arg], "--face") == 0 && arg + 1 < argc) {
       index = (size_t)strtoul(argv[++arg], NULL, 10);
     }
@@ -289,7 +296,7 @@ int main(int argc, char ** argv) {
       break;
     }
   }
-  if (!path || (!text && !unicodes && !layout && !batch)) {
+  if (!path || (!text && !unicodes && !layout && !rtlm && !batch)) {
     fprintf(stderr,
         "usage: %s [--script tag] [--language tag] [--rtl|--ttb|--btt] [--features list]"
         " [--face n] [--unicodes U+0041,...] <font> <text>\n", argv[0]);
@@ -430,6 +437,28 @@ int main(int argc, char ** argv) {
     variation.count = axes;
     variation.delta_rounding = rounding;
     options.variation = &variation;
+  }
+  if (rtlm) {
+    size_t glyphs = 0;
+    size_t g;
+    GFNT_Result r = gfnt_face_num_glyphs(face, &glyphs, &error);
+
+    for (g = 0; g < glyphs && r == GFNT_OK; g++) {
+      bool present = false;
+      uint32_t variant = 0;
+
+      r = gfnt_face_rtlm_variant(face, (uint32_t)g, options.script, options.language,
+          options.variation, &present, &variant, &error);
+      if (r == GFNT_OK && present) {
+        printf("%zu %u\n", g, (unsigned)variant);
+      }
+    }
+    if (r != GFNT_OK) {
+      gfnt_error_dump(&error, stderr);
+    }
+    gfnt_face_free(face);
+    gfnt_blob_destroy(blob);
+    return r == GFNT_OK ? 0 : 1;
   }
   if (batch) {
     char line[8192];

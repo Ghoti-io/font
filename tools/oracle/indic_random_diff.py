@@ -21,7 +21,10 @@ ones. Lookups are shared between features and a feature holds several lookups. E
 seed picks a script, a new or old script tag, and whether there is a GDEF.
 
 Usage: indic_random_diff.py [--seeds N] [--first K] [--scripts a,b] [--old] [--gdef]
-                            [--userfeatures] [-v] [--driver PATH]
+                            [--userfeatures] [-v] [--driver PATH] [--strict]
+
+A difference in a font whose answer HarfBuzz leaves to chance (ambiguous(), below) is
+counted apart and does not fail the run, unless --strict.
 """
 
 import json
@@ -252,6 +255,25 @@ def build_gsub(seed, g, outs, tag, old):
     return u32(0x10000) + u16(h, h + len(sl), h + len(sl) + len(flist)) + sl + flist + ll
 
 
+# The features of the last stage. All but the last two work within a syllable.
+LAST_STAGE = ("init", "pres", "abvs", "blws", "psts", "haln", "calt", "clig")
+
+
+def ambiguous(feats):
+    """Whether HarfBuzz's answer hangs on how many lookups the last stage lists.
+
+    A lookup under both `calt` or `clig`, which work across syllables, and a feature that
+    works within one can be run either way, and OpenType does not say which. HarfBuzz takes
+    the first tag in alphabetical order while the stage lists up to nine lookups, and with
+    ten or more some other one, so the answer to one string changes when a lookup that never
+    applies is added. This library always takes the first tag.
+    """
+    listed = {t: set(ls) for t, ls in feats if t in LAST_STAGE}
+    across = listed.get("calt", set()) | listed.get("clig", set())
+    within = set().union(*[ls for t, ls in listed.items() if t not in ("calt", "clig")])
+    return sum(map(len, listed.values())) >= 10 and bool(across & within)
+
+
 def build_reveal(g, tag, feats):
     """One single substitution mapping every role glyph to its own marker, under each feature."""
     keys = sorted(g.values())
@@ -415,6 +437,7 @@ def main(argv):
     old_all = "--old" in argv
     os.makedirs(SCRATCH, exist_ok=True)
     cases, lines = {}, []
+    ties = set()
     for seed in range(first, first + seeds):
         r = random.Random(seed * 7 + 1)
         script = scripts[seed % len(scripts)]
@@ -427,6 +450,8 @@ def main(argv):
         font = os.path.join(SCRATCH, "s%d.ttf" % seed)
         text = os.path.join(SCRATCH, "s%d.txt" % seed)
         extra = {'GSUB': build_reveal(g, tag, KEEP) if REVEAL else build_gsub(seed, g, outs, tag, old)}
+        if not REVEAL and ambiguous(build_gsub.feats):
+            ties.add(seed)
         if "--gdef" in argv or r.random() < .3:
             extra['GDEF'] = gdef_table(g, outs, r)
         with open(font, "wb") as h:
@@ -454,7 +479,7 @@ def main(argv):
         return 2
     keys = ("g", "cl", "ax", "ay", "dx", "dy")
     norm = lambda gl: [tuple(x.get(k) for k in keys) for x in gl]
-    bad = compared = skipped = shown = 0
+    bad = compared = skipped = shown = tied = 0
     badseeds = []
     failing = []
     for seed, (script, tag, feat, font, text) in cases.items():
@@ -493,7 +518,9 @@ def main(argv):
                             out.append(gi.get(x, str(x)))
                     return ' '.join(out)
                 print("%-22s hb: %-38s our: %-38s %s" % (' '.join(inv2.get(ord(c), '?') for c in txt[i]), dec(norm(a)), dec(norm(b)), "" if norm(a) == norm(b) else "<<<"))
-            if norm(a) != norm(b):
+            if norm(a) != norm(b) and seed in ties and "--strict" not in argv:
+                tied += 1
+            elif norm(a) != norm(b):
                 bad += 1
                 seed_bad = True
                 failing.append((seed, txt[i]))
@@ -503,8 +530,9 @@ def main(argv):
                           "\n  hb ", [(t[0], t[1]) + tuple(t[2:]) for t in norm(a)], "\n  our", [(t[0], t[1]) + tuple(t[2:]) for t in norm(b)])
         if seed_bad:
             badseeds.append(seed)
-    print("indic_random_diff: %d seeds from %d, %d strings, %d differ, %d skipped"
-          % (seeds, first, compared, bad, skipped))
+    print("indic_random_diff: %d seeds from %d, %d strings, %d differ, %d skipped, "
+          "%d more differ in the %d fonts that ambiguous() describes"
+          % (seeds, first, compared, bad, skipped, tied, len(ties)))
     if "--minimize" in argv and failing:
         for (seed, string), (a, b) in zip(*(lambda m: (m, shape_both(driver, cases, m)))(minimize(driver, cases, failing, int(argv[argv.index("--minimize") + 1])))):
             inv = {v: k for k, v in chars(cases[seed][0]).items()}

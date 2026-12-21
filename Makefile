@@ -1195,9 +1195,12 @@ check-oracle-gsub: $(EXAMPLES)
 	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/indic_random_diff.py --scripts deva,beng,guru,gujr,orya,taml,telu,mlym \
 	    --feat $$f --reveal --seeds 160 || exit 1; \
 	done
-	@for f in half cjct abvf akhn rkrf nukt pres rphf blwf pstf pref; do \
+	@for f in half cjct abvf akhn rkrf nukt pres rphf blwf pstf pref vatu; do \
 	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/indic_random_diff.py --scripts deva,beng,guru,gujr,orya,taml,telu,mlym \
 	    --feat $$f --reveal --pairs --seeds 160 || exit 1; \
+	done
+	@for o in "" "--old 1"; do \
+	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/indic_random_diff.py $$o --seeds 1500 || exit 1; \
 	done
 	@$(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/gsub_random_diff.py --scriptsets --seeds 300
 	@for s in hang khmr sinh arab; do \

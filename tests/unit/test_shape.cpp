@@ -6887,10 +6887,10 @@ TEST(ShapeIndic, AnOldSpecNuktaBeforeAHalantTakesTheNextConsonantsPositionBefore
   EXPECT_EQ(ids(g), (V{1, 30, 1, 2}));
 }
 
-TEST(ShapeIndic, AVatuFormPutsAConsonantBelowTheBaseInTeluguButNotInDevanagari) {
-  // KA H KA U with a vatu ligature of H KA (30): in Telugu the second KA is below
-  // the base, so the sign U, which belongs after the base, comes before the pair;
-  // in a new-spec Devanagari font it does not count. (HarfBuzz 10.2.0.)
+TEST(ShapeIndic, ASignUGoesBeforeAVatuFormInTeluguAndAfterItInDevanagari) {
+  // KA H KA U with a vatu ligature of H KA (30): the second KA is below the base in
+  // both. A Telugu sign U belongs before the below-base forms and a Devanagari one
+  // after them. (HarfBuzz 10.2.0.)
   Bytes sub = lig_subtable({{2, {1}, 30}});
   EXPECT_EQ(shape_indic_run("tel2", "vatu", sub, 0xC00, "tel2",
                 {0xC15, 0xC4D, 0xC15, 0xC41}), (V{1, 5, 30}));
@@ -6925,15 +6925,200 @@ TEST(ShapeIndic, ARephIsProbedWithTwoGlyphsAndAConsonantWithoutRaCanFormOne) {
                 {0xC15, 0xC4D, 0x200D}), (V{30}));
 }
 
-TEST(ShapeIndic, AHalantThatStartsASyllableIsNotAReph) {
-  // Devanagari H KA H KA with an rphf ligature of H KA (30): nothing is asked of
-  // a syllable that starts with a halant. (HarfBuzz 10.2.0.)
+TEST(ShapeIndic, AHalantThatStartsASyllableWithABaseIsNotFormedIntoAReph) {
+  // Devanagari H KA H KA with an rphf ligature of H KA (30): no reph is formed.
+  // (HarfBuzz 10.2.0.)
   Bytes sub = lig_subtable({{2, {1}, 30}});
   V out = shape_indic_run("dev2", "rphf", sub, 0x900, "deva",
       {0x94D, 0x915, 0x94D, 0x915});
   for (uint16_t id : out) {
     EXPECT_NE(id, 30u);
   }
+}
+
+namespace {
+
+/** Format 1 of a multiple substitution: one glyph and what it becomes. */
+Bytes multiple_subst(uint16_t from, const std::vector<uint16_t> & to) {
+  Bytes out;
+  for (uint16_t v : {uint16_t(1), uint16_t(8), uint16_t(1), uint16_t(14), uint16_t(1),
+           uint16_t(1), from, static_cast<uint16_t>(to.size())}) {
+    gfnttest::put_u16(out, v);
+  }
+  for (uint16_t v : to) {
+    gfnttest::put_u16(out, v);
+  }
+  return out;
+}
+
+struct IndicFont {
+  std::vector<std::vector<HandLig>> lookups;   // ligature lookups, in lookup order
+  std::vector<HandFeature> features;           // sorted by tag
+  uint16_t first_flags = 0;                    // the first lookup's flags
+};
+
+// The glyphs: KA 1, TA 2, RA 3, the halant 6, the nukta 8, a left-hand matra 9 (`matra` is
+// its offset in the block: 0x3F or 0x47), the ZWNJ 7.
+Glyphs shape_indic_font(const IndicFont & made, const char * layout_script, uint32_t base,
+    const char * script, uint32_t matra, const std::vector<uint32_t> & text) {
+  std::vector<HandLookup> lookups;
+  for (const std::vector<HandLig> & ligs : made.lookups) {
+    lookups.push_back({4, lookups.empty() ? made.first_flags : uint16_t(0), lig_subtable(ligs)});
+  }
+  Font font(small_font({{kGSUB, layout_table(layout_script, -1, made.features, lookups)}}, 40,
+      {{base + 0x15, 1}, {base + 0x24, 2}, {base + 0x30, 3}, {base + 0x4D, 6},
+          {base + 0x3C, 8}, {base + matra, 9}, {0x200C, 7}}));
+  EXPECT_EQ(font.result, GFNT_OK);
+  Glyphs g;
+  Request request;
+  request.script = script;
+  EXPECT_EQ(shape(font, text, request, &g), GFNT_OK);
+  return g;
+}
+
+}  // namespace
+
+// The expected glyphs of the tests below are HarfBuzz 10.2.0's.
+
+TEST(ShapeIndic, AVatuFormIsBelowTheBaseEvenWhenThereIsAPostBaseFormToo) {
+  // KA H RA E, where RA H has a form. Under `pstf` alone the RA is written after the KA, so
+  // the matra goes in front of the halant; under `vatu` as well, the RA is below.
+  const std::vector<uint32_t> text = {0x915, 0x94D, 0x930, 0x947};
+  const std::vector<std::vector<HandLig>> lookups = {{{3, {6}, 30}}, {{1, {6}, 28}}};
+
+  EXPECT_EQ(ids(shape_indic_font({lookups, {{"half", {1}}, {"pstf", {0}}}}, "dev2", 0x900,
+                "deva", 0x47, text)), (V{1, 9, 6, 3}));
+  EXPECT_EQ(ids(shape_indic_font({lookups, {{"half", {1}}, {"pstf", {0}}, {"vatu", {0}}}},
+                "dev2", 0x900, "deva", 0x47, text)), (V{1, 6, 3, 9}));
+  EXPECT_EQ(ids(shape_indic_font({lookups, {{"half", {1}}, {"pref", {0}}, {"vatu", {0}}}},
+                "dev2", 0x900, "deva", 0x47, text)), (V{1, 6, 3, 9}));
+  EXPECT_EQ(ids(shape_indic_font({lookups, {{"half", {1}}, {"pstf", {0}}, {"vatu", {0}}}},
+                "deva", 0x900, "deva", 0x47, text)), (V{1, 30, 9}));
+}
+
+TEST(ShapeIndic, AConsonantLoclMadeOneWithItsHalantGoesWithTheConsonantAfterIt) {
+  // Oriya TA H KA H RA H TA: `locl` makes RA H one glyph (31), which stands between two
+  // consonants and keeps its place there, with either script tag.
+  const IndicFont made = {{{{3, {6}, 31}}, {{1, {6}, 30}, {2, {6}, 22}}},
+      {{"blwf", {1}}, {"locl", {0}}}};
+  const std::vector<uint32_t> text = {0xB24, 0xB4D, 0xB15, 0xB4D, 0xB30, 0xB4D, 0xB24};
+
+  EXPECT_EQ(ids(shape_indic_font(made, "ory2", 0xB00, "orya", 0x47, text)),
+      (V{2, 6, 30, 31, 2}));
+  EXPECT_EQ(ids(shape_indic_font(made, "orya", 0xB00, "orya", 0x47, text)),
+      (V{2, 30, 31, 22}));
+}
+
+TEST(ShapeIndic, AHalantThatStartsASyllableCanBeTheFirstOfARephPair) {
+  // Bengali H KA H with an `rphf` (and `blwf`) ligature of H KA, and H TA H RA with one of
+  // H TA: the font says what it forms a reph from, and it is the halant and the letter.
+  EXPECT_EQ(ids(shape_indic_font({{{{6, {1}, 28}}}, {{"blwf", {0}}, {"rphf", {0}}}}, "bng2",
+                0x980, "beng", 0x47, {0x9CD, 0x995, 0x9CD})), (V{28, 6}));
+  const Glyphs g = shape_indic_font({{{{3, {6}, 22}, {6, {2}, 33}}},
+      {{"rphf", {0}}, {"vatu", {0}}}}, "beng", 0x980, "beng", 0x47,
+      {0x9CD, 0x9A4, 0x9CD, 0x9B0});
+  ASSERT_EQ(ids(g), (V{33, 6, 3}));
+  EXPECT_EQ(g[0].cluster, 0u);
+  EXPECT_EQ(g[1].cluster, 0u);
+  EXPECT_EQ(g[2].cluster, 3u);
+}
+
+TEST(ShapeIndic, AZwnjStopsHalfFormsWhereItStandsAfterTheMatrasAreReordered) {
+  // Left-hand matras with a ZWNJ between them, and `half` ligatures of a matra and a nukta
+  // (30) and of the ZWNJ and a matra (31). The order the matras end in decides which of
+  // them the ZWNJ is after.
+  const IndicFont made = {{{{7, {9}, 31}, {9, {8}, 30}}}, {{"half", {0}}}};
+
+  EXPECT_EQ(ids(shape_indic_font(made, "dev2", 0x900, "deva", 0x3F,
+                {0x93F, 0x200C, 0x93F, 0x93C})), (V{9, 8, 9}));
+  EXPECT_EQ(ids(shape_indic_font(made, "dev2", 0x900, "deva", 0x3F,
+                {0x93F, 0x93F, 0x200C, 0x93F})), (V{9, 9, 31}));
+}
+
+TEST(ShapeIndic, TheClustersMergeByTheOrderTheMatrasAreWrittenIn) {
+  // Tamil TA H KA E, where `locl` makes three glyphs of the matra and KA is post-base: the
+  // three are written in the opposite order, and the KA is in the cluster of the rest.
+  Font font(small_font({{kGSUB, layout_table("tml2", -1, {{"locl", {0}}, {"pstf", {1}}},
+      {{2, 0, multiple_subst(9, {23, 29, 25})}, {4, 0, lig_subtable({{1, {6}, 30}})}})}}, 40,
+      {{0xBA4, 2}, {0xBCD, 6}, {0xB95, 1}, {0xBC7, 9}}));
+  ASSERT_EQ(font.result, GFNT_OK);
+  Glyphs g;
+  Request request;
+  request.script = "taml";
+  ASSERT_EQ(shape(font, {0xBA4, 0xBCD, 0xB95, 0xBC7}, request, &g), GFNT_OK);
+  ASSERT_EQ(ids(g), (V{25, 29, 23, 2, 6, 1}));
+  for (const auto & one : g) {
+    EXPECT_EQ(one.cluster, 0u);
+  }
+}
+
+TEST(ShapeIndic, ASplitLeftMatraMergesTheClustersOfAllItCrossed) {
+  // Oriya RA H YA H RA E, where `ccmp` makes three glyphs of the matra and one (30) of the
+  // first RA H, and the last RA is post-base. The matra's glyphs are in the opposite order,
+  // and the RA they were typed with is in their cluster still.
+  Font font(small_font({{kGSUB, layout_table("ory2", -1, {{"ccmp", {0, 2}}, {"pstf", {1}}},
+      {{2, 0, multiple_subst(9, {31, 23, 25})}, {4, 0, lig_subtable({{3, {6}, 34}})},
+          {4, 0, lig_subtable({{3, {6}, 30}})}})}}, 40,
+      {{0xB30, 3}, {0xB4D, 6}, {0xB2F, 4}, {0xB47, 9}}));
+  ASSERT_EQ(font.result, GFNT_OK);
+  Glyphs g;
+  Request request;
+  request.script = "orya";
+  ASSERT_EQ(shape(font, {0xB30, 0xB4D, 0xB2F, 0xB4D, 0xB30, 0xB47}, request, &g), GFNT_OK);
+  ASSERT_EQ(ids(g), (V{25, 23, 31, 30, 4, 6, 3}));
+  for (const auto & one : g) {
+    EXPECT_EQ(one.cluster, 0u);
+  }
+}
+
+TEST(ShapeIndic, AMarkBehindAZwnjStaysInTheClusterOfItsLeftMatra) {
+  // Devanagari KA ZWNJ I U, KA ZWNJ I nukta U and KA I ZWNJ I U: the ZWNJ begins a cluster.
+  // What was typed in one with the matra goes with it; what follows a second matra does not.
+  Font font(small_font({{kGSUB, layout_table("dev2", -1, {{"abvs", {0}}},
+      {{4, 0, lig_subtable({{30, {31}, 32}})}})}}, 40,
+      {{0x915, 1}, {0x93F, 9}, {0x941, 5}, {0x93C, 8}, {0x200C, 7}}));
+  ASSERT_EQ(font.result, GFNT_OK);
+  const struct {
+    std::vector<uint32_t> text;
+    V glyphs;
+    uint32_t last;
+  } cases[] = {
+      {{0x915, 0x200C, 0x93F, 0x941}, {9, 1, 5}, 0},
+      {{0x915, 0x200C, 0x93F, 0x93C, 0x941}, {9, 8, 1, 5}, 0},
+      {{0x915, 0x93F, 0x200C, 0x93F, 0x941}, {9, 9, 1, 5}, 2},
+  };
+  for (const auto & c : cases) {
+    Glyphs g;
+    Request request;
+    request.script = "deva";
+    ASSERT_EQ(shape(font, c.text, request, &g), GFNT_OK);
+    ASSERT_EQ(ids(g), c.glyphs);
+    EXPECT_EQ(g.back().cluster, c.last) << c.text.size();
+    EXPECT_EQ(g.front().cluster, 0u);
+  }
+}
+
+TEST(ShapeIndic, AKannadaHalantLoclHasLigatedDoesNotChangePlacesWithAZwj) {
+  // RA H ZWJ KA I, old-spec, with a `ccmp` ligature of H KA (23, over the joiner) and a
+  // `pref` one of 23 and I (26): the pair is not next to each other, so 26 is not formed.
+  Font font(small_font({{kGSUB, layout_table("knda", -1, {{"ccmp", {0}}, {"pref", {1}}},
+      {{4, 0, lig_subtable({{6, {1}, 23}})}, {4, 0, lig_subtable({{23, {9}, 26}})}})}}, 40,
+      {{0xCB0, 3}, {0xCCD, 6}, {0x200D, 7}, {0xC95, 1}, {0xCBF, 9}}));
+  ASSERT_EQ(font.result, GFNT_OK);
+  Glyphs g;
+  Request request;
+  request.script = "knda";
+  ASSERT_EQ(shape(font, {0xCB0, 0xCCD, 0x200D, 0xC95, 0xCBF}, request, &g), GFNT_OK);
+  EXPECT_EQ(ids(g), (V{3, 23, 9}));
+}
+
+TEST(ShapeIndic, APrefCandidateIsJudgedByItsFirstGlyphOnly) {
+  // Telugu TA H RA H KA, old-spec. `rkrf` ligates the RA and KA the reordering has put side
+  // by side (30, over the halant, a mark its flags ignore), and that is the glyph the `pref`
+  // pair begins with: it goes before the base.
+  EXPECT_EQ(ids(shape_indic_font({{{{3, {1}, 30}}, {{1, {6}, 29}, {3, {6}, 26}}},
+                {{"pref", {1}}, {"rkrf", {0}}}, 8}, "telu", 0xC00, "telu", 0x47,
+                {0xC24, 0xC4D, 0xC30, 0xC4D, 0xC15})), (V{30, 2, 6, 6}));
 }
 
 TEST(ShapeIndic, AnyNumberOfJoinersCanPrecedeAMatra) {

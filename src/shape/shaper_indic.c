@@ -459,6 +459,12 @@ static bool indic_is_one_of(const GFNT_LInfo * info, uint32_t flags) {
   return (FLAG(info->category) & flags) != 0;
 }
 
+/** Whether a lookup has made this glyph a ligature, and nothing has taken it apart since. */
+static bool indic_formed(const GFNT_LInfo * info) {
+  return (info->props & GFNT_PROP_SUBSTITUTED) && (info->props & GFNT_PROP_LIGATED)
+      && !(info->props & GFNT_PROP_MULTIPLIED);
+}
+
 static bool indic_is_joiner(const GFNT_LInfo * info) {
   return indic_is_one_of(info, JOINER_FLAGS);
 }
@@ -519,6 +525,12 @@ static int indic_consonant_position(const GFNT_ShapeCtx * ctx,
       || indic_would(ctx, data, IF_BLWF, glyphs + 1, 2)) {
     return IP_BELOW_C;
   }
+  // A vattu is a form written below the base, so `vatu` answers as `blwf` does, in
+  // every script and with either tag, and before the forms written after it.
+  if (indic_would(ctx, data, IF_VATU, glyphs, 2)
+      || indic_would(ctx, data, IF_VATU, glyphs + 1, 2)) {
+    return IP_BELOW_C;
+  }
   if (indic_would(ctx, data, IF_PSTF, glyphs, 2)
       || indic_would(ctx, data, IF_PSTF, glyphs + 1, 2)) {
     return IP_POST_C;
@@ -526,15 +538,6 @@ static int indic_consonant_position(const GFNT_ShapeCtx * ctx,
   if (indic_would(ctx, data, IF_PREF, glyphs, 2)
       || indic_would(ctx, data, IF_PREF, glyphs + 1, 2)) {
     return IP_POST_C;
-  }
-  // A `vatu` form counts in an old-spec font, and in a new-spec one for Oriya,
-  // Telugu and Kannada only (found with a ligature for every pair of glyphs under
-  // `vatu`, in every script): it puts the consonant below the base.
-  if ((data->is_old_spec || data->config->virama == 0x0B4D
-          || data->config->virama == 0x0C4D || data->config->virama == 0x0CCD)
-      && (indic_would(ctx, data, IF_VATU, glyphs, 2)
-          || indic_would(ctx, data, IF_VATU, glyphs + 1, 2))) {
-    return IP_BELOW_C;
   }
   return IP_BASE_C;
 }
@@ -557,6 +560,123 @@ static void indic_update_consonant_positions(GFNT_ShapeCtx * ctx,
   }
 }
 
+/**
+ * Reverse the order of the left-hand matras the sort left side by side: HarfBuzz
+ * does, each matra keeping the nukta or halant that followed it.
+ */
+static void indic_reverse_matra_runs(GFNT_LBuffer * buf, size_t start,
+    size_t end) {
+  size_t i = start;
+
+  while (i < end) {
+    if (buf->info[i].position == IP_PRE_M) {
+      size_t j = i;
+      size_t k;
+      size_t lo;
+      size_t hi;
+
+      while (j < end && buf->info[j].position == IP_PRE_M) {
+        j++;
+      }
+      // Reverse the whole run, then each block (a matra and what follows it)
+      // back into its own order.
+      for (lo = i, hi = j - 1; lo < hi; lo++, hi--) {
+        GFNT_LInfo t = buf->info[lo];
+        GFNT_LPos p = buf->pos[lo];
+
+        buf->info[lo] = buf->info[hi];
+        buf->pos[lo] = buf->pos[hi];
+        buf->info[hi] = t;
+        buf->pos[hi] = p;
+      }
+      for (k = i; k < j;) {
+        size_t e = k + 1;
+
+        // After the reversal a block's matra is its last element.
+        while (e < j && buf->info[e - 1].category != IC_M) {
+          e++;
+        }
+        for (lo = k, hi = e - 1; lo < hi; lo++, hi--) {
+          GFNT_LInfo t = buf->info[lo];
+          GFNT_LPos p = buf->pos[lo];
+
+          buf->info[lo] = buf->info[hi];
+          buf->pos[lo] = buf->pos[hi];
+          buf->info[hi] = t;
+          buf->pos[hi] = p;
+        }
+        k = e;
+      }
+      i = j;
+    }
+    else {
+      i++;
+    }
+  }
+}
+
+/**
+ * Give each glyph of a sorted syllable the features that reach it.
+ *
+ * This is after the sort because the features are about where a glyph stands now: a
+ * left-hand matra has gone in front of the base and takes `half` with what is there, and a
+ * joiner acts on the glyphs it has ended up behind.
+ *
+ * @param base Where the base is; @p end if the syllable has none in its place, and then
+ *   everything counts as before it.
+ */
+static void indic_set_masks(GFNT_LBuffer * buf, const IndicData * data, size_t start,
+    size_t base, size_t end) {
+  GFNT_LInfo * info = buf->info;
+  const IndicConfig * config = data->config;
+  uint32_t before = data->mask[IF_HALF] | data->mask[IF_AKHN] | data->mask[IF_CJCT];
+  uint32_t after = data->mask[IF_BLWF] | data->mask[IF_ABVF] | data->mask[IF_PSTF]
+      | data->mask[IF_CJCT];
+  size_t i;
+
+  if (config->blwf_mode == BLWF_PRE_AND_POST && !data->is_old_spec) {
+    before |= data->mask[IF_BLWF];
+  }
+  // The reph, and the halants and joiners that go with it.
+  for (i = start; i < end && info[i].position == IP_RA_TO_BECOME_REPH; i++) {
+    info[i].mask |= data->mask[IF_RPHF];
+  }
+  for (i = start; i < base; i++) {
+    info[i].mask |= before;
+  }
+  if (base < end) {
+    info[base].mask |= data->mask[IF_AKHN] | data->mask[IF_CJCT];
+  }
+  for (i = base + 1; i < end; i++) {
+    info[i].mask |= after;
+  }
+
+  // Before the base, an old-spec font's `blwf` reaches only a Devanagari Ra and its
+  // halant (the eyelash is asked for with a ZWJ, and that is not one).
+  if (data->is_old_spec && config->virama == 0x094D) {
+    for (i = start; i + 1 < base; i++) {
+      if (info[i].category == IC_RA && info[i + 1].category == IC_H
+          && (i + 2 == base || info[i + 2].category != IC_ZWJ)) {
+        info[i].mask |= data->mask[IF_BLWF];
+        info[i + 1].mask |= data->mask[IF_BLWF];
+      }
+    }
+  }
+
+  // A ZWNJ disables half forms, back to the consonant before it. (A joiner disables CJCT
+  // just by being there: the lookup is not told to skip it.)
+  for (i = start + 1; i < end; i++) {
+    if (indic_is_one_of(&info[i], FLAG(IC_ZWNJ))) {
+      size_t j = i;
+
+      do {
+        j--;
+        info[j].mask &= ~data->mask[IF_HALF];
+      } while (j > start && !indic_is_consonant(&info[j]));
+    }
+  }
+}
+
 static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
     const IndicData * data, size_t start, size_t end) {
   GFNT_LBuffer * buf = ctx->buf;
@@ -569,9 +689,10 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
 
   // Kannada: a syllable that starts with Ra, halant, ZWJ is shaped as Ra, ZWJ,
   // halant (found with a mask and a pair comparison: the first shows what the
-  // second does). The clusters stay where they were.
+  // second does). The clusters stay where they were. A halant that `locl` or `ccmp`
+  // has ligated is not one.
   if (config->virama == 0x0CCD && start + 3 <= end
-      && info[start].category == IC_RA && info[start + 1].category == IC_H
+      && indic_is_one_of(&info[start], FLAG(IC_RA)) && indic_is_halant(&info[start + 1])
       && info[start + 2].category == IC_ZWJ) {
     GFNT_LInfo swap = info[start + 1];
     uint32_t cluster = info[start + 1].cluster;
@@ -584,10 +705,9 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
   }
 
   // 1. Find the base consonant. If the syllable starts with Ra and a halant that
-  // the font forms a reph from, the Ra is out of the running.
+  // the font forms a reph from, the Ra is out of the running. It is the font that says
+  // what it forms one from: a broken syllable can start with a halant or a nukta.
   if (data->mask[IF_RPHF] && start + 3 <= end
-      && info[start].category != IC_H && info[start].category != IC_N
-      && !indic_is_joiner(&info[start])
       && ((config->reph_mode == REPH_IMPLICIT
               && !indic_is_joiner(&info[start + 2]))
           || (config->reph_mode == REPH_EXPLICIT
@@ -680,9 +800,6 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
   // there is no reph.
   if (has_reph && base == start && limit - base <= 2) {
     has_reph = false;
-    if (config->reph_mode != REPH_EXPLICIT) {
-      limit = start;   // and the font is not asked to form one
-    }
   }
 
   // Everything before the base is before it in the syllable.
@@ -741,18 +858,26 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
     }
   }
 
-  // A halant after the base goes with the consonant it is to be formed with, and
-  // so does a nukta or joiner that stands between that and the one before.
-  for (i = end - 1; i > base + 1; i--) {
-    if (info[i - 1].category == IC_H && indic_is_consonant(&info[i])
-        && info[i].position > IP_BASE_C) {
-      size_t k = i;
+  // Whatever stands between the base and a later consonant, or between two of those,
+  // goes with the later one: the halant it is to be formed with, a nukta or joiner, and
+  // a letter that `locl` or `ccmp` has made one glyph with its halant, which is no longer
+  // a consonant to form anything from. A matra ends the stretch.
+  {
+    size_t last = base;
 
-      while (k > base + 1
-          && (FLAG(info[k - 1].category) & (JOINER_FLAGS | FLAG(IC_N)
-              | FLAG(IC_RS) | HALANT_OR_COENG_FLAGS))) {
-        info[k - 1].position = info[i].position;
-        k--;
+    for (i = base + 1; i < end; i++) {
+      if (indic_is_consonant(&info[i])) {
+        size_t k;
+
+        for (k = last + 1; k < i; k++) {
+          if (info[k].position < IP_SMVD) {
+            info[k].position = info[i].position;
+          }
+        }
+        last = i;
+      }
+      else if (info[i].category == IC_M) {
+        last = i;
       }
     }
   }
@@ -786,82 +911,6 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
     }
   }
 
-  // The features' masks: the glyphs each applies to.
-  {
-    uint32_t mask;
-
-    for (i = start; i < limit; i++) {
-      info[i].mask |= data->mask[IF_RPHF];
-    }
-    // The halants right after the reph are reached too, with their joiners
-    // (found with a ligature for every pair).
-    if (has_reph) {
-      for (i = limit; i < end && (info[i].category == IC_H
-              || (i > limit && indic_is_joiner(&info[i]))); i++) {
-        info[i].mask |= data->mask[IF_RPHF];
-      }
-    }
-    // Pre-base. In an old-spec font `blwf` reaches only a Devanagari-style Ra
-    // and its halant, and not when a ZWJ asks for a half form (found with a
-    // ligature for every pair of glyphs; a consonant the font forms below the base
-    // gets nothing here); a new-spec font has it on every glyph there.
-    mask = data->mask[IF_HALF] | data->mask[IF_AKHN] | data->mask[IF_CJCT];
-    if (config->blwf_mode == BLWF_PRE_AND_POST && !data->is_old_spec) {
-      mask |= data->mask[IF_BLWF];
-    }
-    for (i = start; i < base; i++) {
-      info[i].mask |= mask;
-      if (config->blwf_mode == BLWF_PRE_AND_POST && data->is_old_spec
-          && ((info[i].category == IC_RA && config->virama == 0x094D
-                  && i + 1 < end && info[i + 1].category == IC_H
-                  && !(i + 2 < end && info[i + 2].category == IC_ZWJ))
-              || (info[i].category == IC_H && i > start
-                  && info[i - 1].category == IC_RA
-                  && config->virama == 0x094D
-                  && !(i + 1 < end && info[i + 1].category == IC_ZWJ)))) {
-        info[i].mask |= data->mask[IF_BLWF];
-      }
-    }
-    // The base.
-    mask = data->mask[IF_AKHN] | data->mask[IF_CJCT];
-    if (base < end) {
-      info[base].mask |= mask;
-    }
-    // Post-base. A left-hand matra is after the base in the text but goes in
-    // front of it, and takes the pre-base features for it (found with one lookup
-    // under each feature: HarfBuzz gives such a matra `half` and not `abvf`).
-    mask = data->mask[IF_BLWF] | data->mask[IF_ABVF] | data->mask[IF_PSTF]
-        | data->mask[IF_CJCT];
-    {
-      uint32_t before = data->mask[IF_HALF] | data->mask[IF_AKHN]
-          | data->mask[IF_CJCT];
-
-      if (config->blwf_mode == BLWF_PRE_AND_POST && !data->is_old_spec) {
-        before |= data->mask[IF_BLWF];
-      }
-      for (i = base + 1; i < end; i++) {
-        info[i].mask |= info[i].position < IP_BASE_C ? before : mask;
-      }
-    }
-  }
-
-  // The effects of ZWJ and ZWNJ.
-  for (i = start + 1; i < end; i++) {
-    if (indic_is_joiner(&info[i])) {
-      bool non_joiner = info[i].category == IC_ZWNJ;
-      size_t j = i;
-
-      do {
-        j--;
-        // A ZWNJ disables half forms. (A joiner disables CJCT just by being
-        // there: the lookup is not told to skip it.)
-        if (non_joiner) {
-          info[j].mask &= ~data->mask[IF_HALF];
-        }
-      } while (j > start && !indic_is_consonant(&info[j]));
-    }
-  }
-
   // Sort the syllable by position: the matras and the rest go where they go. The
   // sort is stable. Each character carries its place in the syllable while it
   // runs, so that the clusters of everything that moved can be merged after.
@@ -881,6 +930,9 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
         indic_move(buf, i, j);
       }
     }
+    // Before the clusters are merged: the reversal is part of the permutation they are
+    // merged by.
+    indic_reverse_matra_runs(buf, start, end);
     // Find the base again: the sort has moved it.
     base = end;
     for (i = start; i < end; i++) {
@@ -903,28 +955,32 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
     }
     // The positions after the base may shuffle about: in old-style mode halants
     // are moved too, so everything after the base is merged. Otherwise each
-    // cycle of the permutation is merged. A left-hand matra, which went to the
-    // front, takes the whole cycle it is in with it.
+    // cycle of the permutation is merged, from the base if it goes through what is
+    // before the base: that is where a left-hand matra has gone to the front.
     if (data->is_old_spec || end - start > 127) {
       gfnt_merge_clusters(info, buf->len, base, end);
     }
     else {
       for (i = base; i < end; i++) {
         if (info[i].syllable != 255) {
+          size_t first = i;
           size_t max = i;
           size_t j = start + info[i].syllable;
 
           while (j != i) {
             size_t next = start + info[j].syllable;
 
+            if (j < base) {
+              first = base;
+            }
             if (j > max) {
               max = j;
             }
             info[j].syllable = 255;
             j = next;
           }
-          if (i != max) {
-            gfnt_merge_clusters(info, buf->len, i, max + 1);
+          if (first != max) {
+            gfnt_merge_clusters(info, buf->len, first, max + 1);
           }
         }
       }
@@ -933,61 +989,7 @@ static void indic_reorder_consonant_syllable(GFNT_ShapeCtx * ctx,
       info[i].syllable = tag;
     }
   }
-}
-
-/**
- * Reverse the order of the left-hand matras the sort left side by side: HarfBuzz
- * does, each matra keeping the nukta or halant that followed it.
- */
-static void indic_reverse_matra_runs(GFNT_LBuffer * buf, size_t start,
-    size_t end) {
-  size_t i = start;
-
-  while (i < end) {
-    if (buf->info[i].position == IP_PRE_M) {
-      size_t j = i;
-      size_t k;
-      size_t lo;
-      size_t hi;
-
-      while (j < end && buf->info[j].position == IP_PRE_M) {
-        j++;
-      }
-      // Reverse the whole run, then each block (a matra and what follows it)
-      // back into its own order.
-      for (lo = i, hi = j - 1; lo < hi; lo++, hi--) {
-        GFNT_LInfo t = buf->info[lo];
-        GFNT_LPos p = buf->pos[lo];
-
-        buf->info[lo] = buf->info[hi];
-        buf->pos[lo] = buf->pos[hi];
-        buf->info[hi] = t;
-        buf->pos[hi] = p;
-      }
-      for (k = i; k < j;) {
-        size_t e = k + 1;
-
-        // After the reversal a block's matra is its last element.
-        while (e < j && buf->info[e - 1].category != IC_M) {
-          e++;
-        }
-        for (lo = k, hi = e - 1; lo < hi; lo++, hi--) {
-          GFNT_LInfo t = buf->info[lo];
-          GFNT_LPos p = buf->pos[lo];
-
-          buf->info[lo] = buf->info[hi];
-          buf->pos[lo] = buf->pos[hi];
-          buf->info[hi] = t;
-          buf->pos[hi] = p;
-        }
-        k = e;
-      }
-      i = j;
-    }
-    else {
-      i++;
-    }
-  }
+  indic_set_masks(buf, data, start, base, end);
 }
 
 static void indic_reorder_syllable(GFNT_ShapeCtx * ctx, const IndicData * data,
@@ -1002,7 +1004,6 @@ static void indic_reorder_syllable(GFNT_ShapeCtx * ctx, const IndicData * data,
       // The vowels were made to look like consonants, and so were the dotted
       // circle and the placeholder.
       indic_reorder_consonant_syllable(ctx, data, start, end);
-      indic_reverse_matra_runs(ctx->buf, start, end);
       break;
     default:
       break;
@@ -1085,19 +1086,21 @@ static void indic_final_reordering_syllable(GFNT_ShapeCtx * ctx,
     if (info[base].position >= IP_BASE_C) {
       if (try_pref && base + 1 < end) {
         for (i = base + 1; i < end; i++) {
-          if ((info[i].mask & data->mask[IF_PREF])
-              && !((info[i].props & GFNT_PROP_SUBSTITUTED)
-                  && (info[i].props & GFNT_PROP_LIGATED)
-                  && !(info[i].props & GFNT_PROP_MULTIPLIED))) {
+          if (!(info[i].mask & data->mask[IF_PREF])) {
+            continue;
+          }
+          if (!indic_formed(&info[i])) {
             // A pref candidate that formed nothing: the base is about here.
             base = i;
             while (base < end && indic_is_halant(&info[base])) {
               base++;
             }
-            info[base].position = IP_BASE_C;
+            if (base < end) {
+              info[base].position = IP_BASE_C;
+            }
             try_pref = false;
-            break;
           }
+          break;   // There is one candidate, and this is the first glyph of it.
         }
       }
       // For Malayalam, skip over unformed below forms, but not post forms.
@@ -1120,7 +1123,7 @@ static void indic_final_reordering_syllable(GFNT_ShapeCtx * ctx,
           }
         }
       }
-      if (start < base && info[base].position > IP_BASE_C) {
+      if (start < base && base < end && info[base].position > IP_BASE_C) {
         base--;
       }
       break;
@@ -1290,10 +1293,10 @@ static void indic_final_reordering_syllable(GFNT_ShapeCtx * ctx,
   // Reorder the pre-base-reordering consonants.
   if (try_pref && base + 1 < end) {
     for (i = base + 1; i < end; i++) {
-      if ((info[i].mask & data->mask[IF_PREF])
-          && (info[i].props & GFNT_PROP_SUBSTITUTED)
-          && (info[i].props & GFNT_PROP_LIGATED)
-          && !(info[i].props & GFNT_PROP_MULTIPLIED)) {
+      if (!(info[i].mask & data->mask[IF_PREF])) {
+        continue;
+      }
+      if (indic_formed(&info[i])) {
         // Only a glyph that something made while 'pref' was applied. (A font may
         // shape a Ra with the feature in general but block it in some context.)
         // Find the target as for a pre-base matra; failing that, just before the
@@ -1322,8 +1325,8 @@ static void indic_final_reordering_syllable(GFNT_ShapeCtx * ctx,
             base++;
           }
         }
-        break;
       }
+      break;
     }
   }
 

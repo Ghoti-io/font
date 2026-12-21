@@ -22,8 +22,7 @@ Runs the random differentials with a few seeds each and keeps, for every font
 they build, the font, the options it was shaped with, its strings and what
 HarfBuzz gave. tests/unit/test_shape_random.cpp replays them with no reference,
 shaping each font and a subset of it. A differential that disagrees fails the run
-and nothing is written, except the Indic one, whose disagreeing strings are left
-out.
+and nothing is written.
 
 Usage: hb_random_golden.py [OUT]
 """
@@ -77,12 +76,8 @@ def record(argv, *args, **kwargs):
         with open(font, 'rb') as h:
             data = h.read()
         strings = []
-        ours = answered.stdout.split('\n')
-        for text, line, mine in list(zip(texts, lines, ours))[:STRINGS]:
+        for text, line in list(zip(texts, lines))[:STRINGS]:
             glyphs = json.loads(line) if line.startswith('[') else []
-            given = json.loads(mine) if mine.startswith('[') else []
-            if [[g.get(k, 0) for k in KEYS] for g in glyphs] != [[g.get(k, 0) for k in KEYS] for g in given]:
-                continue  # an open difference is not an answer to replay
             strings.append('%s=%s' % (
                 ','.join('%X' % ord(c) for c in text),
                 ';'.join(','.join(str(g.get(k, 0)) for k in KEYS) for g in glyphs)))
@@ -115,7 +110,11 @@ def main():
     runs = [(gsub_random_diff, a) for a in gsub]
     runs += [(gpos_random_diff, ['--seeds', '24']), (morx_random_diff, ['--seeds', '24']),
              (morx_random_diff, ['--mort', '--seeds', '8']), (kerx_random_diff, ['--seeds', '24'])]
-    runs += [(indic_random_diff, ['--seeds', '96']), (indic_random_diff, ['--seeds', '32', '--old', '1']),
+    runs += [(indic_random_diff, ['--strict', '--seeds', '96']),
+             (indic_random_diff, ['--strict', '--seeds', '32', '--old', '1']),
+             # Two rare ones, `pref` pairs whose first glyph is a ligature.
+             (indic_random_diff, ['--strict', '--first', '1253', '--seeds', '1']),
+             (indic_random_diff, ['--strict', '--first', '267', '--seeds', '1', '--old', '1']),
              (mixed_random_diff, ['--seeds', '48']), (var_random_diff, ['--seeds', '16']),
              (featvar_random_diff, ['--seeds', '12']), (uvs_random_diff, ['--seeds', '12']),
              (varvert_random_diff, ['--seeds', '12'])]
@@ -129,9 +128,7 @@ def main():
         before = len(cases)
         name = module.__name__
         status = module.main(argv)
-        # The unrestricted Indic differential has open reordering differences; the strings
-        # that agree are recorded, and every other differential has to agree in full.
-        if status and module is not indic_random_diff:
+        if status:
             print('%s %s differs; nothing written' % (name, ' '.join(argv)))
             return 1
         assert len(cases) > before, '%s %s recorded nothing' % (name, argv)

@@ -2077,6 +2077,20 @@ shapers land one at a time and are declared** (§18): a script with no shaper
 uses the default and reports so in the run; there is no half-implemented Indic
 shaper that silently produces wrong output.
 
+**Where the Indic specifications are silent, the Indic shaper does what HarfBuzz does**, found by asking it about
+generated fonts and strings and never by reading it. The Microsoft script specifications describe a sound syllable; most
+of what they leave open is a broken one, or a font that substitutes before the syllable is reordered. The rules worth
+knowing: a consonant the font has a `vatu` form for is below the base, in every script and with either script tag, and
+that is asked before `pstf` and `pref`; it is the font that says what a reph is formed from, so a syllable that begins with
+a halant can have one; a letter that `locl` or `ccmp` has ligated is no longer a consonant to find a base in, and stands
+with the consonant after it; and each glyph is given its features by where the sort has put it, not where it was typed.
+
+One difference is kept. A lookup listed both under a feature that works within a syllable (`init`, `pres`, `abvs`,
+`blws`, `psts`, `haln`) and under `rlig`, `calt` or `clig`, which work across syllables, could be run either way, and OpenType does not
+say which. Here the first tag in alphabetical order decides, always. HarfBuzz 10.2.0 does the same while those features list
+up to nine lookups between them, and with ten or more sometimes takes another, so there a lookup that never applies can
+change the result. `tools/oracle/indic_random_diff.py` counts the differences in such fonts apart.
+
 ### 9.3 `GFNT_ShapedRun` and the cluster map
 
 The output of shaping one run: an array of `GFNT_ShapedGlyph`, each a glyph id,

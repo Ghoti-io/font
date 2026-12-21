@@ -4217,6 +4217,60 @@ def build_cff_subset(out):
     fb.save(out)
 
 
+def build_cff_stray_hints(out):
+    """Hint operators a subsetter cannot leave out without changing what the rest reads.
+
+    A charstring's first stack-clearing operator settles the advance: one operand more
+    than the operator takes is the width. After a hint operator that question is closed, so
+    a spare operand on the moveto that follows is only a spare. Take the hint operator away
+    and the same spare is a width, and the moveto reads the operands after it. No sound font
+    has one; a damaged one does, and the glyphs `mask` to `line` are the ways it can. `linefirst` draws
+    a line before it moves, and a line does not settle the advance: the mask after it does.
+
+    The other three are sound: `computed` works its last stem out, so its stems cannot all be
+    left out and its two-byte mask needs all nine; `alldrop` does the same after a stated
+    width; and `full` states a width and then fills the stack with a second stem operator.
+    """
+    order = [".notdef", "space", "mask", "stem", "statedstem", "hmove", "vmove", "twospare",
+             "line", "computed", "alldrop", "full", "linefirst"]
+    advances = {name: 600 for name in order}
+    advances["space"] = 300
+    advances["statedstem"] = 450
+    box = (400, "hlineto", 600, "vlineto", -400, "hlineto", "endchar")
+    eight = (100, 20) + (50, 20) * 7
+    programs = {
+        ".notdef": charstring(600, 50, 0, "rmoveto", 500, "hlineto", 700,
+            "vlineto", -500, "hlineto", "endchar"),
+        "space": charstring(300, "endchar"),
+        # No stems, so the mask is no bytes long: a lone operator before a spare 70.
+        "mask": charstring("hintmask", 70, 100, 30, "rmoveto", *box),
+        "stem": charstring(100, 50, "hstem", 70, 100, 30, "rmoveto", *box),
+        # The width is stated, and the spare is a second operand to be taken for one.
+        "statedstem": charstring(450, 100, 50, "hstem", 70, 100, 30, "rmoveto", *box),
+        "hmove": charstring("hintmask", 70, 100, "hmoveto", *box),
+        "vmove": charstring("cntrmask", 70, 100, "vmoveto", *box),
+        # Two stray stems, then two spares: the count is even, and a moveto still sees them.
+        "twospare": charstring(100, 50, 60, 20, "vstemhm", "hintmask", ("mask", b"\xc0"),
+            70, 80, 100, 30, "rmoveto", *box),
+        # Spares before a moveto that follows a dropped mask inside the drawing are harmless.
+        "line": charstring(100, 30, "rmoveto", 400, "hlineto", "hintmask", 600, "vlineto",
+            -400, "hlineto", "hintmask", 70, 40, 30, "rmoveto", *box),
+        "computed": charstring(*eight, "hstemhm", 100, 10, 2, "mul", "hintmask",
+            ("mask", b"\xff\x80"), 100, 30, "rmoveto", *box),
+        "alldrop": charstring(600, *eight, "hstemhm", 100, 10, 2, "mul", "vstemhm",
+            "hintmask", ("mask", b"\xff\x80"), 100, 30, "rmoveto", *box),
+        "full": charstring(600, 100, 50, "hstemhm", *((10, 5) * 24), "vstemhm", "hintmask",
+            ("mask", b"\xff\xff\xff\x80"), 100, 30, "rmoveto", *box),
+        "linefirst": charstring(400, "hlineto", "hintmask", 70, 40, 30, "rmoveto", *box),
+    }
+    charset, strings = cff_names(order)
+    table = assemble_cff(names("CFF stray hints")["psName"],
+        [programs[name] for name in order], charset=charset, strings=strings,
+        privates=[({20: 600, 21: 0}, [])])
+    fb = cff_otf("CFF stray hints", order, table, advances, {0x20: "space"})
+    fb.save(out)
+
+
 def build_cff_names(out):
     """A `CFF ` whose Top DICT states a FullName and a FamilyName out of its own strings.
 
@@ -5915,6 +5969,10 @@ FIXTURES = {
         "CFF: eight and sixteen stems before a hintmask (mask width on a "
         "multiple-of-eight boundary), three glyphs named in the font's own "
         "String INDEX, and a subroutine call, for the subsetter"),
+    "cff-stray-hints.otf": (build_cff_stray_hints,
+        "CFF: hint operators whose removal would leave a spare operand to be read "
+        "as the width, stems that arithmetic computes, and a stem operator that "
+        "fills the stack after a stated width, for the subsetter"),
     "cff-subrs.otf": (build_cff_subrs,
         "CFF: local and global subroutines with the bias applied, nesting, a "
         "subroutine that ends without return, defaultWidthX, a nominalWidthX "

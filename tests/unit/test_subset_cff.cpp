@@ -490,6 +490,69 @@ TEST(SubsetCff, DroppingHintingKeepsTheDrawingAndTheWidthAndRemovesTheHints) {
   }
 }
 
+/** Whether a glyph's program still has a hint operator in it. */
+bool hinted(const GFNT_Face * face, uint32_t glyph) {
+  const std::string p = program_of(face, glyph);
+  for (const char * hint : {"hstem", "vstem", "hintmask", "cntrmask"}) {
+    if (p.find(hint) != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// A spare operand on a moveto is only a spare after a hint operator, and is the width without
+// one. A charstring that has one keeps its hints, and so does one that computes its stems.
+TEST(SubsetCff, DroppingHintingDoesNotTurnASpareOperandIntoTheWidth) {
+  Font source("cff-stray-hints.otf");
+  // Glyph, the first point it draws from (x, y), its advance, and whether its hints can go.
+  const struct {
+    uint32_t glyph;
+    int x, y, width;
+    bool dropped;
+  } expected[] = {
+      {2, 70, 100, 600, false},    // hintmask 70 100 30 rmoveto
+      {3, 70, 100, 600, false},    // 100 50 hstem 70 100 30 rmoveto
+      {4, 70, 100, 450, false},    // 450 100 50 hstem 70 100 30 rmoveto
+      {5, 70, 0, 600, false},      // hintmask 70 100 hmoveto
+      {6, 0, 70, 600, false},      // cntrmask 70 100 vmoveto
+      {7, 70, 80, 600, false},     // two spares
+      {8, 100, 30, 600, true},     // the spare is after the drawing has begun
+      {9, 100, 30, 600, false},    // a computed stem and a two-byte mask
+      {10, 100, 30, 600, false},   // the same with a stated width
+      {11, 100, 30, 600, true},    // a full stack above the width
+      {12, 0, 0, 600, false},      // a line, then hintmask 70 40 30 rmoveto
+  };
+  for (bool whole : {false, true}) {
+    Subset sub(source.face, all_glyphs(source.glyphs()), false, true, {}, whole);
+    ASSERT_EQ(sub.result, GFNT_OK) << sub.error.message;
+    for (const auto & e : expected) {
+      SCOPED_TRACE("glyph " + std::to_string(e.glyph) + (whole ? " whole" : " packed"));
+      expect_same_glyph(source.face, e.glyph, sub.face, e.glyph);
+      const std::vector<int64_t> drawn = outline_of(sub.face, e.glyph);
+      ASSERT_GT(drawn.size(), 3u);
+      EXPECT_EQ(drawn[0], e.x * 64);
+      EXPECT_EQ(drawn[1], e.y * 64);
+      EXPECT_EQ(metrics_of(sub.face, e.glyph).width, e.width * 65536);
+      EXPECT_EQ(hinted(sub.face, e.glyph), !e.dropped) << program_of(sub.face, e.glyph);
+    }
+  }
+}
+
+TEST(SubsetCff2, DroppingHintingRemovesTheStemsABlendMade) {
+  Font source("variable-cff2.otf");
+  bool any = false;
+  for (uint32_t g = 0; g < source.glyphs(); ++g) {
+    any = any || hinted(source.face, g);
+  }
+  ASSERT_TRUE(any);
+  Subset sub(source.face, all_glyphs(source.glyphs()), false, true);
+  ASSERT_EQ(sub.result, GFNT_OK) << sub.error.message;
+  for (uint32_t g = 0; g < sub.map.count; ++g) {
+    EXPECT_FALSE(hinted(sub.face, g)) << g << "\n" << program_of(sub.face, g);
+  }
+}
+
 TEST(SubsetCff, ArithmeticOnCoordinatesSurvivesFlattening) {
   // cff-arith computes the coordinates it draws with, so its operands cannot be held back.
   Font ok("cff-arith.otf");
@@ -508,14 +571,14 @@ TEST(SubsetCff, TypeOneCharstringsInACffAreRefusedByName) {
 
 // The subsetter rewrites every charstring it keeps. Over a font with one byte of its CFF or
 // CFF2 table changed it may refuse, by name; when it accepts, a glyph the damaged font could
-// draw is drawn the same from the subset. Hinting is kept: without it, a damaged charstring
-// whose first moveto has spare operands behind a stray hint operator has them read as a width.
+// draw is drawn the same from the subset, at the same advance, with its hinting and without.
 TEST(SubsetCff, ADamagedTableIsRefusedOrDrawsWhatItDrew) {
   // Zero, a subroutine call, an escape, a hint mask, a number cut short and the largest byte.
   const uint8_t values[] = {0x00, 0x0A, 0x0C, 0x13, 0x1C, 0xFF};
   size_t accepted = 0, refused = 0, failures = 0;
   for (const char * name : {"cff.otf", "cff-arith.otf", "cff-hints.otf", "cff-seac.otf",
-           "cff-subrs.otf", "cff-cid.otf", "cff2-fds.otf", "variable-cff2.otf"}) {
+           "cff-subrs.otf", "cff-cid.otf", "cff2-fds.otf", "variable-cff2.otf",
+           "cff-stray-hints.otf"}) {
     std::ifstream file(gfnttest::data(std::string("fonts/") + name), std::ios::binary);
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)),
         std::istreambuf_iterator<char>());
@@ -547,23 +610,28 @@ TEST(SubsetCff, ADamagedTableIsRefusedOrDrawsWhatItDrew) {
                 &blob, nullptr) == GFNT_OK
             && gfnt_face_load(blob, 0, nullptr, nullptr, &face, nullptr) == GFNT_OK
             && gfnt_face_num_glyphs(face, &glyphs, nullptr) == GFNT_OK && glyphs < 512u) {
-          Subset sub(face, all_glyphs(glyphs), false, false, {}, (at & 1u) != 0);
-          if (sub.result != GFNT_OK) {
-            EXPECT_NE(sub.result, GFNT_ERR_INTERNAL) << name << " " << at - offset;
-            ++refused;
-          }
-          else if (sub.face) {
-            ++accepted;
-            for (size_t i = 0; i < sub.map.count && failures < 5u; ++i) {
-              const std::vector<int64_t> before = outline_of(face, sub.map.old_of_new[i]);
-              if (!before.empty() && before[0] == -1) {
-                continue;
-              }
-              const std::vector<int64_t> after = outline_of(sub.face, static_cast<uint32_t>(i));
-              if (after != before) {
-                ADD_FAILURE() << name << " byte " << at - offset << " set to " << int(value)
-                              << " glyph " << sub.map.old_of_new[i];
-                ++failures;
+          for (const bool unhinted : {false, true}) {
+            Subset sub(face, all_glyphs(glyphs), false, unhinted, {}, (at & 1u) != 0);
+            if (sub.result != GFNT_OK) {
+              EXPECT_NE(sub.result, GFNT_ERR_INTERNAL) << name << " " << at - offset;
+              ++refused;
+            }
+            else if (sub.face) {
+              ++accepted;
+              for (size_t i = 0; i < sub.map.count && failures < 5u; ++i) {
+                const std::vector<int64_t> before = outline_of(face, sub.map.old_of_new[i]);
+                if (!before.empty() && before[0] == -1) {
+                  continue;
+                }
+                const std::vector<int64_t> after = outline_of(sub.face, static_cast<uint32_t>(i));
+                if (after != before
+                    || metrics_of(sub.face, static_cast<uint32_t>(i)).width
+                        != metrics_of(face, sub.map.old_of_new[i]).width) {
+                  ADD_FAILURE() << name << " byte " << at - offset << " set to " << int(value)
+                                << (unhinted ? " unhinted" : "") << " glyph "
+                                << sub.map.old_of_new[i];
+                  ++failures;
+                }
               }
             }
           }

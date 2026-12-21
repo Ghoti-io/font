@@ -2531,7 +2531,9 @@ for the kept glyphs (ISOAdobe when it fits, else the smaller of formats 0, 1 and
 INDEX of the strings still named, with SIDs renumbered; for a CID-keyed font only the Font
 DICTs a kept glyph uses, renumbered, with a new `FDSelect`; and Private DICTs without `Subrs`
 (and, with `drop_hinting`, without hint zones, with stem hints and masks removed from the
-charstrings and the advance carried on the first operator kept). An accented character
+charstrings and the advance carried on the first operator kept; a charstring that computes
+its stems, or that a damaged font left spare operands in after a hint operator, keeps its
+hints, because the spare would otherwise be read as the advance). An accented character
 (`endchar` with four operands) keeps the two glyphs it names. The output is an `OTTO` sfnt. With
 retained ids a dropped glyph is a lone `endchar` and keeps its name. `make check-oracle-subset`
 covers it: 36 URW CFF fonts, 281 subsets in each mode, drawing and charstring width read back

@@ -1685,8 +1685,9 @@ GFNT_Result gfnt_cff_private_for_glyph(const GFNT_Face * face,
   if (!face || !cff || !out_private) {
     return GFNT_ERR_INVALID;
   }
-  if (cff->fdarray.count == 0) {
-    // The ordinary case: one Private DICT for the whole font, already parsed.
+  if (!cff->is_cid || cff->fdarray.count == 0) {
+    // The ordinary case: one Private DICT for the whole font, already parsed. FDArray and
+    // FDSelect are the specification's CIDFont operators, so without ROS they say nothing.
     *out_private = cff->priv;
     return GFNT_OK;
   }

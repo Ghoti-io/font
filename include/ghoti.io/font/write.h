@@ -348,7 +348,11 @@ typedef struct GFNT_SubsetOptions {
   bool retain_gids;
   /** Do not add the glyphs `GSUB` can turn the kept ones into. Off by default. */
   bool no_gsub_closure;
-  /** Drop `fpgm`, `prep`, `cvt ` and every glyph's instructions. */
+  /**
+   * Drop `fpgm`, `prep`, `cvt ` and every glyph's instructions, and a CFF font's hint zones,
+   * stems and masks. A CFF glyph whose charstring would draw or advance differently without
+   * its hints (one that computes its stems, or a damaged one) keeps them.
+   */
   bool drop_hinting;
   /**
    * Write every CFF charstring whole. By default the sequences several charstrings repeat are

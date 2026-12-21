@@ -210,6 +210,7 @@ const std::vector<Entry> & every_fixture() {
       {"latin-runs.ttf", 53},
       {"latin-serifs.ttf", 79},
       {"latin-greek-boxes.ttf", 203},
+      {"cff-stray-hints.otf", 13},
       {"cff-subrs.otf", 10},
       {"cff-type1.otf", 8},
       {"cmap-format0.ttf", kNumGlyphs},

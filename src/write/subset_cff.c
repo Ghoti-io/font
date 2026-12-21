@@ -320,6 +320,11 @@ typedef struct Flat {
   bool ended;
   bool seac;
   bool drop_hint;
+  bool dropped;             // a hint operator has been left out
+  bool decided;             // an operator that is written has settled what the width is
+  bool computed;            // an operator other than blend wrote bytes since the last clearing
+  bool keep_hints;          // leaving the hints out would change what the rest reads
+  size_t clear_at;          // where in `out` the operands now on the stack begin
   bool cff2;
   const uint8_t * vstore;   // the item variation store, for the region counts blend needs
   size_t vstore_n;
@@ -345,7 +350,8 @@ static void flush(Flat * f) {
 static GFNT_Result push_num(Flat * f, int64_t v, const uint8_t * raw, size_t len) {
   Ent * e;
 
-  if (f->depth >= f->max_stack) {
+  // A width carried past hints that were left out is not on the source's stack.
+  if (f->depth >= f->max_stack + (f->width_kept ? 1u : 0u)) {
     return flat_fail(f, GFNT_ERR_CORRUPT, "a charstring stack deeper than the format allows");
   }
   e = &f->st[f->depth++];
@@ -384,16 +390,74 @@ static GFNT_Result stem_args(Flat * f, size_t * pairs, bool * has_width) {
   return GFNT_OK;
 }
 
-/** Whether every operand above the width is still held back. */
-static bool droppable(const Flat * f, bool has_width) {
+/**
+ * Note that the operator just written took every operand, so the stack is empty.
+ *
+ * @param settles Whether it is one that can have a width under its operands, the hint
+ *   operators, the movetos and endchar. A line or a curve is not: in a charstring that
+ *   draws before it moves, the width is still to be read.
+ */
+static void cleared(Flat * f, bool settles) {
+  f->depth = 0;
+  f->width_checked = f->width_checked || settles;
+  f->width_kept = false;
+  f->decided = f->decided || settles;
+  f->computed = false;
+  f->clear_at = f->out.length;
+}
+
+/**
+ * Leave a hint operator and its operands out, all but the width.
+ *
+ * @return false if it has to stay: an operand was computed, and what computed it is written.
+ */
+static bool drop_hint_op(Flat * f, bool has_width) {
   size_t i;
+  bool held = true;
 
   for (i = has_width ? 1u : 0u; i < f->depth; ++i) {
-    if (!f->st[i].pending) {
+    held = held && f->st[i].pending;
+  }
+  if (!held) {
+    // What a CFF2 blends for a stem was written for that stem alone, so it is taken back.
+    if (!f->cff2 || f->computed) {
       return false;
     }
+    f->out.length = f->clear_at;
   }
+  f->depth = has_width ? 1 : 0;
+  f->width_kept = has_width;
+  f->dropped = true;
   return true;
+}
+
+/**
+ * Whether an operator that draws or ends reads the same with the hints before it gone.
+ *
+ * The first operator that clears the stack is where a reader decides whether the bottom
+ * operand is the width. With the hints left out that is no longer the hint operator but this
+ * one, so it has to hold exactly its own operands (and the width, if one is carried): any
+ * spare operand, which the hint operator had made harmless, would be read as a width.
+ */
+static bool reads_the_same(const Flat * f, uint8_t op) {
+  size_t own = f->depth - (f->width_kept ? 1u : 0u);
+
+  if (!f->dropped || f->decided || f->cff2) {
+    return true;
+  }
+  switch (op) {
+    case 21: return own == 2;
+    case 4: case 22: return own == 1;
+    case 14: return own == 0 || own == 4;
+    default: return false;     // not an operator that can carry a width
+  }
+}
+
+/** Give up on leaving the hints out: ::flatten_glyph starts again and keeps them. */
+static GFNT_Result keep_hints(Flat * f) {
+  f->keep_hints = true;
+  f->ended = true;
+  return GFNT_OK;
 }
 
 /** The regions one ItemVariationData names, or -1 when the store cannot say. */
@@ -528,15 +592,15 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         }
         f->nstems += pairs;
         f->width_checked = true;
-        if (f->drop_hint && droppable(f, w)) {
-          f->depth = w ? 1 : 0;
-          f->width_kept = w;
+        if (f->drop_hint) {
+          if (!drop_hint_op(f, w)) {
+            return keep_hints(f);
+          }
         }
         else {
           flush(f);
           gfnt_wbuf_u8(&f->out, c);
-          f->depth = 0;
-          f->width_kept = false;
+          cleared(f, true);
         }
         ++i;
         break;
@@ -559,23 +623,26 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         if (i + 1 + masklen > n) {
           return flat_fail(f, GFNT_ERR_CORRUPT, "a hint mask that runs off the charstring");
         }
-        if (f->drop_hint && droppable(f, w)) {
-          f->depth = w ? 1 : 0;
-          f->width_kept = w;
+        if (f->drop_hint) {
+          if (!drop_hint_op(f, w)) {
+            return keep_hints(f);
+          }
         }
         else {
           flush(f);
           gfnt_wbuf_u8(&f->out, c);
           gfnt_wbuf_bytes(&f->out, b + i + 1, masklen);
           gfnt_wbuf_u8(&f->masks, (uint32_t)masklen);
-          f->depth = 0;
-          f->width_kept = false;
+          cleared(f, true);
         }
         i += 1 + masklen;
         break;
       }
       case 10:
       case 29:
+        if (f->width_kept && f->depth == 1) {
+          return keep_hints(f);     // the width is no longer on the stack to be called
+        }
         result = flat_call(f, c == 29, level);
         if (result != GFNT_OK) {
           return result;
@@ -590,6 +657,9 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         if (f->cff2) {
           return flat_fail(f, GFNT_ERR_CORRUPT, "endchar, which a CFF2 charstring does not have");
         }
+        if (!reads_the_same(f, c)) {
+          return keep_hints(f);
+        }
 
         if (d == 4 || d == 5) {
           if (!f->st[d - 2].pending || !f->st[d - 1].pending) {
@@ -602,7 +672,7 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         }
         flush(f);
         gfnt_wbuf_u8(&f->out, 14);
-        f->depth = 0;
+        cleared(f, true);
         f->ended = true;
         ++i;
         break;
@@ -621,7 +691,12 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         f->vsindex = (uint32_t)(f->st[f->depth - 1].v >> 16);
         flush(f);
         gfnt_wbuf_u8(&f->out, 15);
-        --f->depth;
+        if (--f->depth == 0) {
+          f->clear_at = f->out.length;
+        }
+        else {
+          f->computed = true;
+        }
         ++i;
         break;
       }
@@ -655,11 +730,12 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
       }
       case 4: case 5: case 6: case 7: case 8: case 21: case 22: case 24: case 25:
       case 26: case 27: case 30: case 31:
+        if (!reads_the_same(f, c)) {
+          return keep_hints(f);
+        }
         flush(f);
         gfnt_wbuf_u8(&f->out, c);
-        f->depth = 0;
-        f->width_checked = true;
-        f->width_kept = false;
+        cleared(f, c == 4 || c == 21 || c == 22);
         ++i;
         break;
       case 12: {
@@ -672,14 +748,18 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         }
         c2 = b[i + 1];
         if (c2 >= 34 && c2 <= 37) {
+          if (!reads_the_same(f, c)) {
+            return keep_hints(f);
+          }
           flush(f);
           gfnt_wbuf_u8(&f->out, 12);
           gfnt_wbuf_u8(&f->out, c2);
-          f->depth = 0;
-          f->width_checked = true;
-          f->width_kept = false;
+          cleared(f, false);
         }
         else if (arithmetic(c2, &pops, &pushes)) {
+          if (f->width_kept) {
+            return keep_hints(f);     // it could reach the width, which was taken before it
+          }
           if (f->depth < pops) {
             return flat_fail(f, GFNT_ERR_CORRUPT, "an operator with too few operands");
           }
@@ -690,6 +770,7 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
           flush(f);
           gfnt_wbuf_u8(&f->out, 12);
           gfnt_wbuf_u8(&f->out, c2);
+          f->computed = true;
           f->depth = f->depth - pops + pushes;
           mark_unknown(f, pushes);
         }
@@ -833,9 +914,19 @@ static GFNT_Result flatten_glyph(const Src * s, uint32_t glyph, bool drop_hint,
   f->ended = false;
   f->seac = false;
   f->drop_hint = drop_hint;
+  f->dropped = false;
+  f->decided = false;
+  f->computed = false;
+  f->keep_hints = false;
+  f->clear_at = 0;
   result = flat_run(f, bytes, length, 0);
   if (result != GFNT_OK) {
     return result;
+  }
+  if (f->keep_hints || (f->dropped && !f->decided && !f->cff2)) {
+    // Only a charstring that computes its stems, or that leaves operands lying about, gets
+    // here: it keeps its hints, because without them it would draw something else.
+    return flatten_glyph(s, glyph, false, limits, f, error);
   }
   flush(f);
   if (f->out.oom) {

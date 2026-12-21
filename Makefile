@@ -1176,6 +1176,9 @@ check-oracle-gsub: $(EXAMPLES)
 	@for s in khmr mym2 arab thai hang tibt bali sinh; do \
 	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/gsub_random_diff.py --script $$s --seeds 300 || exit 1; \
 	done
+	@for s in deva deva-old bng2 gur2 gjr2 ory2 tml2 tel2 knd2 mlm2 beng guru gujr orya taml telu knda mlym; do \
+	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/gsub_random_diff.py --script $$s --one-side --seeds 300 || exit 1; \
+	done
 	@for d in rtl ttb btt; do \
 	  $(ORACLE_RUN) harfbuzz -- python3 $(ORACLE)/gsub_random_diff.py --direction $$d --seeds 200 || exit 1; \
 	done

@@ -2089,7 +2089,8 @@ One difference is kept. A lookup listed both under a feature that works within a
 `blws`, `psts`, `haln`) and under `rlig`, `calt` or `clig`, which work across syllables, could be run either way, and OpenType does not
 say which. Here the first tag in alphabetical order decides, always. HarfBuzz 10.2.0 does the same while those features list
 up to nine lookups between them, and with ten or more sometimes takes another, so there a lookup that never applies can
-change the result. `tools/oracle/indic_random_diff.py` counts the differences in such fonts apart.
+change the result. `tools/oracle/indic_random_diff.py` counts the differences in such fonts apart, and
+`gsub_random_diff.py --one-side` lists each such lookup on one side, where the two libraries have to agree.
 
 ### 9.3 `GFNT_ShapedRun` and the cluster map
 

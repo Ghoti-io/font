@@ -22,11 +22,17 @@ strings with each. Nothing is committed: every font is a function of its seed.
 What it found when it was first run: Latin agreed on every seed (3,000 seeds,
 36,000 strings), which is what `make check-oracle-gsub` holds. Devanagari showed
 four differences in the feature plan, fixed, and some in how the Indic shaper
-orders glyphs after `blwf`, `pstf`, `vatu` and `rphf`, which are not (about one
-string in ten); `--script deva` shows them and is not part of the gate.
+orders glyphs after `blwf`, `pstf`, `vatu` and `rphf`, fixed since.
+
+The other Indic scripts are here too. Nine of their fonts in ten list a lookup both under
+a feature that works within a syllable and under `rlig`, `calt` or `clig`, which work
+across them, and there HarfBuzz's answer is not one to be held to: see `one_side()`, and the
+Indic shaper in documentation/design.md. `--one-side` keeps such a lookup under one of the
+two, and then every string agrees, which is what the gate holds. Without it a few strings
+in ten thousand differ.
 
 Usage: gsub_random_diff.py [--seeds N] [--first K] [--script latn|deva|deva-old|khmr|mym2|arab|thai|hang|tibt|bali|sinh]
-                           [--reuse] [-v] [--driver PATH] [--scratch DIR]
+                           [--reuse] [--one-side] [-v] [--driver PATH] [--scratch DIR]
 
 `--reuse` takes HarfBuzz's answers from the `.hb` files a previous run left in the
 scratch directory, which is how a mutation pass runs it on a machine with no
@@ -439,6 +445,29 @@ OTHER = {
 }
 
 
+# The features of the Indic shapers' last stage, by whether a match may cross a syllable.
+WITHIN = ('init', 'pres', 'abvs', 'blws', 'psts', 'haln')
+ACROSS = ('rlig', 'calt', 'clig')
+
+
+def one_side(feats):
+    """The features again, with no lookup listed both in WITHIN and in ACROSS.
+
+    Such a lookup can be run either way, and OpenType does not say which. This library lets
+    the first tag in alphabetical order that lists it decide, and that is the side it is
+    kept on here. HarfBuzz 10.2.0 does the same while the stage lists up to nine lookups,
+    and with more sometimes takes another tag, so that there a lookup that never applies
+    can change the answer.
+    """
+    tags = {}
+    for t, ls in feats:
+        if t in WITHIN + ACROSS:
+            for i in ls:
+                tags[i] = min(t, tags.get(i, t))
+    return {t: [i for i in ls if t not in WITHIN + ACROSS or (t in WITHIN) == (tags[i] in WITHIN)]
+            for t, ls in feats}
+
+
 def texts_for(script, seed):
     r = random.Random(seed * 7)
     if script in OTHER:
@@ -525,10 +554,14 @@ def main(argv):
     for seed in range(first, first + seeds):
         font = os.path.join(SCRATCH, "s%d.ttf" % seed)
         text = os.path.join(SCRATCH, "s%d.txt" % seed)
+        kwargs = dict(old_spec=old, langs=langs, scriptset=scriptset,
+                      script_tag=OTHER[script][1] if script in OTHER else None)
+        if "--one-side" in argv:
+            build_gsub(seed, GLYPHS, tags, **kwargs)
+            kwargs["override"] = one_side(build_gsub.last[1])
         with open(font, "wb") as h:
             h.write(base_font(nglyphs=30, cmap_map=cmap, extra={**({'GDEF': __import__('gpos_random_diff').gdef()} if GDEF_ON else {}), **({'GPOS': __import__('gpos_random_diff').build_gpos(seed)} if '--with-gpos' in argv else {}), **(__import__('varvert_random_diff').vertical_tables(seed) if '--with-vmtx' in argv else {}),
-                'GSUB': build_gsub(seed, GLYPHS, tags, old_spec=old, langs=langs, scriptset=scriptset,
-                                   script_tag=OTHER[script][1] if script in OTHER else None)}))
+                'GSUB': build_gsub(seed, GLYPHS, tags, **kwargs)}))
         with open(text, "w", encoding="utf-8") as h:
             h.write(''.join(t + "\n" for t in texts_for(script, seed)))
         fopt = ""

@@ -221,16 +221,15 @@ PKG_CONFIG_LOOKUP_PATH := $(if $(PKG_CONFIG_PATH_ENV),$(PKG_CONFIG_PATH_ENV):)$(
 
 
 CXX := g++
-# A 32-bit x86 host computes a double in SSE, not in the x87 stack, whose 80-bit registers round a
+CC := cc
+# On 32-bit x86 a double is computed in SSE, not in the x87 stack, whose 80-bit registers round a
 # sum twice; tools/check-no-x87.sh fails when an object holds an x87 instruction.
-ifneq ($(filter i386 i486 i586 i686,$(shell uname -m)),)
-ARCH_FP_FLAGS := -msse2 -mfpmath=sse
-else
-ARCH_FP_FLAGS :=
-endif
+# The compiler is asked what it builds for, not the machine it runs on: a cross
+# compiler and `CC="gcc -m32"` on a 64-bit host need the flags too
+# (tools/check-arch-flags.sh).
+ARCH_FP_FLAGS := $(if $(shell $(CC) $(EXTRA_CFLAGS) -dM -E -x c /dev/null 2>/dev/null | grep -w __i386__),-msse2 -mfpmath=sse)
 
 CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -ffp-contract=off -std=c++20 -O1 -g $(ARCH_FP_FLAGS) $(EXTRA_CXXFLAGS)
-CC := cc
 # -Wfloat-conversion is not in -Wall or -Wextra and catches what the
 # sanitizer cannot: an *implicit* float-to-integer conversion, typically a
 # double handed to an integer parameter, where no cast appears in the source
@@ -542,7 +541,7 @@ TESTFLAGS := `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs --cfla
 TEST_GATES ?= check-symbols check-layering check-aliasing check-stamps \
 	check-reader check-seeds \
 	check-float-free check-scene-hash check-scene-example fuzz-replay \
-	check-fp-contract check-edges check-libm check-no-x87 check-gates \
+	check-arch-flags check-fp-contract check-edges check-libm check-no-x87 check-gates \
 	check-sanitizer-build
 
 # Valgrind flags (exclude "still reachable" as it's not a leak)
@@ -988,6 +987,13 @@ check-aliasing: ## Fail if the strict-aliasing warning is not actually armed
 
 check-fp-contract: ## Fail if a compile-flag set lacks -ffp-contract=off (a fused multiply-add changes bits)
 	@tools/check-fp-contract.sh
+
+.PHONY: check-arch-flags print-arch-fp-flags
+print-arch-fp-flags:
+	@echo '$(ARCH_FP_FLAGS)'
+
+check-arch-flags: ## Fail unless the SSE flags follow the compiler's target, not the build machine
+	@CC='$(CC)' EXTRA_CFLAGS='$(EXTRA_CFLAGS)' MAKE='$(MAKE_COMMAND)' tools/check-arch-flags.sh
 
 check-edges: $(APP_DIR)/$(TARGET) ## Fail on an #include or NEEDED edge outside EDGES_ALLOWED (AD-2)
 	@tools/check-edges.sh --allowed '$(EDGES_ALLOWED)' --self $(PROJECT) --includes .

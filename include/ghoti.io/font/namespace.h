@@ -321,6 +321,7 @@
 #define GFNT_FontAlias GHOTIIO_FONT(GFNT_FontAlias)
 #define GFNT_FontSkip GHOTIIO_FONT(GFNT_FontSkip)
 #define GFNT_FontSet GHOTIIO_FONT(GFNT_FontSet)
+#define gfnt_fontset_from_records GHOTIIO_FONT(gfnt_fontset_from_records)
 #define gfnt_fontset_scan GHOTIIO_FONT(gfnt_fontset_scan)
 #define gfnt_fontset_scan_system GHOTIIO_FONT(gfnt_fontset_scan_system)
 #define gfnt_fontset_count GHOTIIO_FONT(gfnt_fontset_count)

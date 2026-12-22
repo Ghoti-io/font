@@ -229,7 +229,8 @@ typedef struct GFNT_FontSkip {
  * @brief The faces, aliases and skips from one scan.
  *
  * Opaque. The caller creates it with ::gfnt_fontset_scan() or
- * ::gfnt_fontset_scan_system() and releases it with ::gfnt_fontset_free().
+ * ::gfnt_fontset_scan_system(), or from its own records with
+ * ::gfnt_fontset_from_records(), and releases it with ::gfnt_fontset_free().
  * Nothing in the process shares one.
  */
 typedef struct GFNT_FontSet GFNT_FontSet;
@@ -274,6 +275,29 @@ GFNT_API GFNT_Result gfnt_fontset_scan_system(
     const GFNT_FontAlias * aliases, size_t alias_count,
     const GFNT_Allocator * allocator, GFNT_FontSet ** out_set,
     GFNT_Error * error);
+
+/**
+ * @brief A set of faces the caller already knows, from a record of each.
+ *
+ * For faces no directory holds, as the ones the `@font-face` rules of a style sheet describe: matching (`match.h`) then chooses
+ * among them as it does among installed ones. The set holds copies of the records in the order given, and opens no file.
+ *
+ * A record says what a face is *for*. What a scan reads from a variable font a caller may write from a style sheet:
+ * `font-weight: 200 600` is a `wght_axis` present from 200 to 600, whatever the font's own axis covers, and one value is a range
+ * of one point (which `weight`, a whole number, and `width`, a class, cannot always say). A tie is won by the first face in the
+ * set, so a caller whose later rule wins lists it first.
+ *
+ * @param records The records. NULL only with a zero count. Each needs a `family`; a NULL in another string is the empty string, and
+ *   a NULL `legacy_family` is none.
+ * @param count How many.
+ * @param allocator Allocator for the set, or NULL for the default.
+ * @param out_set Receives the set. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK, ::GFNT_ERR_INVALID (also for a record with no family, a slant that is none, an axis whose least value is
+ *   above its most, or an instance without its strings) or ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_fontset_from_records(const GFNT_FontRecord * records, size_t count,
+    const GFNT_Allocator * allocator, GFNT_FontSet ** out_set, GFNT_Error * error);
 
 /**
  * @brief How many faces the set lists.

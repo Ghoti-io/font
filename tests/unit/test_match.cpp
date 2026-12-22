@@ -970,3 +970,116 @@ TEST(MatchSynthesis, TheStrokeIsSkiasAndMatchesTheMeasuredInkGrowth) {
   EXPECT_EQ(gfnt_fontsynthesis_embolden(9 * 65536), 9 * 65536 / 24);     // 1/24 to 9 down
   EXPECT_EQ(gfnt_fontsynthesis_embolden(6 * 65536), 6 * 65536 / 24);
 }
+
+// --- a set of the caller's own records ------------------------------------------
+
+namespace {
+
+GFNT_FontRecord described(const char * family, int weight_min, int weight_max, GFNT_Slant slant = GFNT_SLANT_ROMAN) {
+  GFNT_FontRecord r{};
+  r.family = family;
+  r.slant = slant;
+  r.wght_axis = {true, weight_min * 65536, weight_max * 65536};
+  return r;
+}
+
+struct Set {
+  GFNT_FontSet * set = nullptr;
+  explicit Set(const std::vector<GFNT_FontRecord> & records) {
+    EXPECT_EQ(gfnt_fontset_from_records(records.data(), records.size(), nullptr, &set, nullptr), GFNT_OK);
+  }
+  ~Set() { gfnt_fontset_free(set); }
+  // The record chosen for a family and weight, and the weight to apply; -1 for none.
+  std::pair<int, int> pick(const char * family, int weight, GFNT_Slant slant = GFNT_SLANT_ROMAN) {
+    GFNT_FontQuery q;
+    gfnt_fontquery_init(&q);
+    q.families = &family;
+    q.family_count = 1;
+    q.weight = weight * 65536;
+    q.slant = slant;
+    GFNT_FontMatch m{};
+    bool found = false;
+    EXPECT_EQ(gfnt_fontset_match(set, &q, nullptr, &m, &found, nullptr), GFNT_OK);
+    return found ? std::make_pair(static_cast<int>(m.index), m.weight / 65536) : std::make_pair(-1, 0);
+  }
+};
+
+using Pick = std::pair<int, int>;
+
+}  // namespace
+
+TEST(MatchRecords, DescribedFacesAreMatchedByTheRangesTheyAreFor) {
+  Set s({described("Web", 100, 350), described("Web", 351, 599), described("Web", 700, 700),
+      described("Web", 400, 400, GFNT_SLANT_ITALIC), described("Other", 400, 400)});
+  EXPECT_EQ(gfnt_fontset_count(s.set), 5u);
+  EXPECT_EQ(s.pick("web", 325), Pick(0, 325));   // caseless, and inside a range
+  EXPECT_EQ(s.pick("WEB", 400), Pick(1, 400));
+  EXPECT_EQ(s.pick("Web", 650), Pick(2, 700));
+  EXPECT_EQ(s.pick("Web", 700, GFNT_SLANT_ITALIC), Pick(3, 400));   // the style is decided before the weight
+  EXPECT_EQ(s.pick("Other", 900), Pick(4, 400));
+  EXPECT_EQ(s.pick("None", 400), Pick(-1, 0));
+}
+
+TEST(MatchRecords, TheFirstOfTwoEqualFacesIsChosenAndTheSetKeepsItsOwnCopies) {
+  std::string family = "Web", second = "2";
+  GFNT_FontInstance named{};
+  named.style = named.full_name = named.postscript_name = second.c_str();
+  GFNT_FontRecord a = described(family.c_str(), 400, 400), b = a;
+  b.style = second.c_str();
+  b.instances = &named;
+  b.instance_count = 1;
+  Set s({b, a});
+  family = "xxx";
+  second = "x";
+  EXPECT_EQ(s.pick("Web", 400), Pick(0, 400));
+  const GFNT_FontRecord * kept = gfnt_fontset_at(s.set, 0);
+  EXPECT_STREQ(kept->style, "2");
+  ASSERT_EQ(kept->instance_count, 1u);
+  EXPECT_STREQ(kept->instances[0].full_name, "2");
+  EXPECT_STREQ(gfnt_fontset_at(s.set, 1)->style, "");   // a string that was not given is never NULL
+  EXPECT_EQ(gfnt_fontset_at(s.set, 1)->legacy_family, nullptr);
+}
+
+TEST(MatchRecords, NoRecordsMakeAnEmptySetAndBadOnesAreRefused) {
+  Set none({});
+  EXPECT_EQ(gfnt_fontset_count(none.set), 0u);
+  GFNT_FontSet * set = nullptr;
+  GFNT_FontInstance unnamed{};
+  GFNT_FontRecord bad[5] = {described(nullptr, 400, 400), described("a", 500, 400), described("a", 1, 2), described("a", 1, 2),
+      described("a", 1, 2)};
+  bad[2].slant = static_cast<GFNT_Slant>(3);
+  bad[3].instance_count = 1;
+  bad[4].instance_count = 1;
+  bad[4].instances = &unnamed;
+  for (const GFNT_FontRecord & r : bad) {
+    EXPECT_EQ(gfnt_fontset_from_records(&r, 1, nullptr, &set, nullptr), GFNT_ERR_INVALID);
+  }
+  EXPECT_EQ(gfnt_fontset_from_records(nullptr, 1, nullptr, &set, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_fontset_from_records(bad, 0, nullptr, nullptr, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(set, nullptr);
+}
+
+TEST(MatchRecords, EveryRefusedAllocationIsReportedAndLeavesNothing) {
+  GFNT_FontInstance named{};
+  named.style = named.full_name = named.postscript_name = "n";
+  std::vector<GFNT_FontRecord> records(10, described("Web", 400, 400));
+  records[9].legacy_family = "Old";
+  records[9].instances = &named;
+  records[9].instance_count = 1;
+  size_t failed = 0;
+  for (size_t at = 0;; at++) {
+    gfnttest::FailingAllocator failing(at);
+    GFNT_FontSet * set = nullptr;
+    const GFNT_Result result = gfnt_fontset_from_records(records.data(), records.size(), failing.get(), &set, nullptr);
+    if (result == GFNT_OK) {
+      gfnt_fontset_free(set);
+      EXPECT_EQ(failing.live(), 0u);
+      break;
+    }
+    EXPECT_EQ(result, GFNT_ERR_OOM);
+    EXPECT_EQ(set, nullptr);
+    EXPECT_EQ(failing.live(), 0u) << at;
+    failed++;
+  }
+  EXPECT_GT(failed, 50u);
+}

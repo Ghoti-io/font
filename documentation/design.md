@@ -2363,6 +2363,10 @@ just what changed. The form is not for sharing between machines: its paths are t
 `make fuzz-run-fontset` fuzzes the reader (the harness writes the magic and the checksum itself, which
 a fuzzer cannot) and checks that what is read is a fixed point of writing.
 
+A caller that has faces no directory holds, as the ones the `@font-face` rules of a style sheet describe, makes the set of its
+own records (`gfnt_fontset_from_records()`), so that there is one matching for both. Such a record says what the rule says: a
+descriptor with a range is the record's axis range, whatever the font's own axis covers.
+
 **fontconfig is not linked and its configuration is not read**: its
 configuration is XML, the suite has no XML parser, and `cjelly`'s stated intent
 is to avoid external libraries. The directories fontconfig would scan are

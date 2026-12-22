@@ -1592,6 +1592,105 @@ GFNT_Result gfnt_fontset_scan_system(const GFNT_FontAlias * aliases,
   return result;
 }
 
+/** Whether @p r is a record gfnt_fontset_from_records() takes. */
+static bool discover_record_valid(const GFNT_FontRecord * r) {
+  const GFNT_FontAxisRange * const axes[4] = {&r->wght_axis, &r->wdth_axis, &r->slnt_axis, &r->ital_axis};
+
+  if (!r->family || r->slant < GFNT_SLANT_ROMAN || r->slant > GFNT_SLANT_OBLIQUE || (r->instance_count && !r->instances)) {
+    return false;
+  }
+  for (size_t i = 0; i < 4; i++) {
+    if (axes[i]->present && axes[i]->min > axes[i]->max) {
+      return false;
+    }
+  }
+  for (size_t i = 0; i < r->instance_count; i++) {
+    if (!r->instances[i].style || !r->instances[i].full_name || !r->instances[i].postscript_name) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Make @p to, a face of the set already, a copy of @p from. On false what was copied is @p to's, for gfnt_fontset_free(). */
+static bool discover_copy_record(const GFNT_Allocator * allocator, GFNT_FontRecord * to, const GFNT_FontRecord * from) {
+  GFNT_FontInstance * list = NULL;
+
+  *to = *from;
+  to->path = to->family = to->style = to->full_name = to->postscript_name = to->legacy_family = NULL;
+  to->instances = NULL;
+  to->instance_count = 0;
+  if (!(to->path = discover_dup_str(allocator, from->path))
+      || !(to->family = discover_dup_str(allocator, from->family))
+      || !(to->style = discover_dup_str(allocator, from->style))
+      || !(to->full_name = discover_dup_str(allocator, from->full_name))
+      || !(to->postscript_name = discover_dup_str(allocator, from->postscript_name))
+      || (from->legacy_family && !(to->legacy_family = discover_dup_str(allocator, from->legacy_family)))) {
+    return false;
+  }
+  if (!from->instance_count) {
+    return true;
+  }
+  if (from->instance_count > SIZE_MAX / sizeof *list
+      || !(list = discover_alloc(allocator, from->instance_count * sizeof *list))) {
+    return false;
+  }
+  memset(list, 0, from->instance_count * sizeof *list);
+  to->instances = list;
+  to->instance_count = from->instance_count;
+  for (size_t i = 0; i < from->instance_count; i++) {
+    list[i] = from->instances[i];
+    list[i].full_name = list[i].postscript_name = NULL;
+    if (!(list[i].style = discover_dup_str(allocator, from->instances[i].style))
+        || !(list[i].full_name = discover_dup_str(allocator, from->instances[i].full_name))
+        || !(list[i].postscript_name = discover_dup_str(allocator, from->instances[i].postscript_name))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+GFNT_Result gfnt_fontset_from_records(const GFNT_FontRecord * records, size_t count,
+    const GFNT_Allocator * allocator, GFNT_FontSet ** out_set, GFNT_Error * error) {
+  GFNT_FontSet * set;
+
+  gfnt_error_clear(error);
+  if (!out_set || (!records && count)) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no records or nowhere to put the set");
+  }
+  for (size_t i = 0; i < count; i++) {
+    if (!discover_record_valid(&records[i])) {
+      return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+          "a record with no family, or with a value out of range");
+    }
+  }
+  if (!allocator) {
+    allocator = gfnt_allocator_default();
+  }
+  set = discover_new(allocator);
+  if (!set) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE, "allocating the set");
+  }
+  for (size_t i = 0; i < count; i++) {
+    DiscoverFace * grown = discover_grow(allocator, set->faces, &set->face_cap, set->face_count, sizeof *grown);
+    bool copied = false;
+
+    if (grown) {
+      set->faces = grown;
+      memset(&grown[set->face_count], 0, sizeof *grown);
+      grown[set->face_count].weight_stated = grown[set->face_count].width_stated = grown[set->face_count].slant_stated = true;
+      copied = discover_copy_record(allocator, &grown[set->face_count++].rec, &records[i]);
+    }
+    if (!copied) {
+      gfnt_fontset_free(set);
+      return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE, "copying a record");
+    }
+  }
+  *out_set = set;
+  return GFNT_OK;
+}
+
 size_t gfnt_fontset_count(const GFNT_FontSet * set) {
   return set ? set->face_count : 0;
 }

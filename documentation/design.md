@@ -264,7 +264,8 @@ font units, so each is within half a unit of its percentage. `size-adjust` is on
 everything a face answers is in font units, and whoever multiplies by a size multiplies by this too. The descriptors that
 choose a face (`font-weight`, `font-width`, `font-style`) are kept because they go on to decide what is done with it: they
 stand in for what the file says of its own style, which `gfnt_face_match()` answers with, so a regular file described as bold
-is not emboldened.
+is not emboldened. A face whose ranges leave out U+0020 is not
+the first available font of a list, whose metrics a line and `ex` have (`gfnt_first_available_face()`).
 
 ### 5.4 `GFNT_Glyph` is a tagged union
 

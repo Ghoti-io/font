@@ -171,6 +171,7 @@
 #define gfnt_face_match GHOTIIO_FONT(gfnt_face_match)
 #define gfnt_face_load_described GHOTIIO_FONT(gfnt_face_load_described)
 #define gfnt_face_size_adjust GHOTIIO_FONT(gfnt_face_size_adjust)
+#define gfnt_first_available_face GHOTIIO_FONT(gfnt_first_available_face)
 #define gfnt_face_table_checksum GHOTIIO_FONT(gfnt_face_table_checksum)
 #define gfnt_face_table_count GHOTIIO_FONT(gfnt_face_table_count)
 #define gfnt_face_table_data GHOTIIO_FONT(gfnt_face_table_data)

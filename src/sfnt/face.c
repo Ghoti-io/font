@@ -551,6 +551,15 @@ bool gfnt_face_is_for(const GFNT_Face * face, uint32_t codepoint) {
   return lo < d->range_count && codepoint >= d->ranges[lo].first;
 }
 
+size_t gfnt_first_available_face(const GFNT_Face * const * faces, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    if (faces[i] && gfnt_face_is_for(faces[i], 0x20)) {
+      return i;
+    }
+  }
+  return 0;
+}
+
 void gfnt_face_free(GFNT_Face * face) {
   const GFNT_Allocator * allocator;
 

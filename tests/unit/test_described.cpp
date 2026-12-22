@@ -111,6 +111,26 @@ TEST(Described, ASizeAdjustIsToldAndZeroIsOne) {
   EXPECT_EQ(gfnt_face_size_adjust(file.load(&d)), 0x18000);
 }
 
+TEST(Described, TheFirstAvailableFaceIsTheFirstForTheSpace) {
+  // "The first font for which the character U+0020 (space) is not excluded by a unicode-range" (CSS Fonts 4).
+  File file;
+  const GFNT_CodeRange letters[] = {{'a', 'z'}}, more[] = {{0x20, 0x20}, {'a', 'z'}};
+  GFNT_FaceDescriptors d{};
+  d.ranges = letters;
+  d.range_count = 1;
+  const GFNT_Face * without = file.load(&d);
+  d.ranges = more;
+  d.range_count = 2;
+  const GFNT_Face * with = file.load(&d);
+  const GFNT_Face * plain = file.load(nullptr);
+  const GFNT_Face * a[] = {without, with, plain}, * b[] = {plain, with}, * c[] = {without, nullptr, plain}, * none[] = {without};
+  EXPECT_EQ(gfnt_first_available_face(a, 3), 1u);
+  EXPECT_EQ(gfnt_first_available_face(b, 2), 0u);
+  EXPECT_EQ(gfnt_first_available_face(c, 3), 2u);
+  EXPECT_EQ(gfnt_first_available_face(none, 1), 0u);
+  EXPECT_EQ(gfnt_first_available_face(nullptr, 0), 0u);
+}
+
 namespace {
 
 GFNT_FontMatch ask(const GFNT_Face * face, int weight, GFNT_Slant slant = GFNT_SLANT_ROMAN, int angle = 0) {

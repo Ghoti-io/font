@@ -271,6 +271,18 @@ GFNT_API GFNT_Result gfnt_face_load_described(const GFNT_Blob * blob, size_t ind
 GFNT_API GFNT_F16Dot16 gfnt_face_size_adjust(const GFNT_Face * face);
 
 /**
+ * @brief The first available font of a list: "the first font for which the character U+0020 (space) is not excluded by a
+ * 'unicode-range' descriptor" (CSS Fonts 4, "font style matching"), whose metrics are the ones of a line and of `ex`.
+ *
+ * A face loaded without ranges excludes nothing, whether or not it has a glyph for the space.
+ *
+ * @param faces The faces, in the order of the list; a NULL one is passed over.
+ * @param count How many.
+ * @return Its index; 0 also where there is none.
+ */
+GFNT_API size_t gfnt_first_available_face(const GFNT_Face * const * faces, size_t count);
+
+/**
  * @brief Release a face. The blob is left alone.
  *
  * @param face The face, or NULL.

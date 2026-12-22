@@ -428,6 +428,8 @@ GFNT_API GFNT_Result gfnt_face_rtlm_variant(const GFNT_Face * face, uint32_t gly
  * the first face that has the mark, so a stack of combining marks over a letter
  * is drawn with whichever fonts hold the marks. A character no face has is shaped
  * by the first face and comes out as its `.notdef`.
+ * A line break or a tab draws nothing and stays in the face of the text before it,
+ * whichever face maps it.
  *
  * Consecutive characters of one face are shaped together, so a face's own
  * substitution and positioning run across them. They do not run across a change

@@ -2271,7 +2271,8 @@ font with no `GPOS` has its marks **positioned by the shaper**, from the base's
 box and the mark's combining class (`fallback.c`).
 
 **A list of faces** (`gfnt_faces_shape()`, and `gfnt_faces_shape_bidi()` for a
-mixed paragraph) gives each cluster to the first face that maps all of it, shapes
+mixed paragraph) gives each cluster to the first face that maps all of it (a line
+break or a tab, which draws nothing, goes with the text before it), shapes
 each stretch of one face on its own (no ligature or join across a change of face),
 and returns which face shaped each stretch (M8). A mark taken from a later face than
 its base is centred over the base's ink and stacked on the cluster's marks so far.

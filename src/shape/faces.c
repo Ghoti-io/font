@@ -52,6 +52,11 @@ static bool is_attached(uint32_t u) {
   return is_mark(u) || gfnt_u_default_ignorable(u);
 }
 
+/** A line break or a tab, which no font draws, though many map it to an empty glyph. */
+static bool is_space_control(uint32_t u) {
+  return (u >= 0x09 && u <= 0x0D) || u == 0x85 || u == 0x2028 || u == 0x2029;
+}
+
 static size_t first_covering(const GFNT_Face * const * faces, size_t n,
     uint32_t u, size_t otherwise) {
   for (size_t f = 0; f < n; f++) {
@@ -66,7 +71,7 @@ static size_t first_covering(const GFNT_Face * const * faces, size_t n,
 static void choose(const GFNT_Face * const * faces, size_t n,
     const uint32_t * cp, size_t count, size_t * pick) {
   size_t i = 0;
-  size_t previous = 0;
+  size_t previous = gfnt_first_available_face(faces, n);
   while (i < count) {
     size_t end = i + 1;
     size_t whole = n;
@@ -74,7 +79,7 @@ static void choose(const GFNT_Face * const * faces, size_t n,
     while (end < count && is_attached(cp[end])) {
       end++;
     }
-    if (gfnt_u_default_ignorable(cp[i]) && !is_mark(cp[i])) {
+    if ((gfnt_u_default_ignorable(cp[i]) && !is_mark(cp[i])) || is_space_control(cp[i])) {
       // Nothing to draw: it goes where the text before it went.
       pick[i] = previous;
     } else {

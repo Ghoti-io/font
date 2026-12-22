@@ -5686,6 +5686,25 @@ TEST(ShapeFallback, AClusterStaysInOneFaceWhenOneHasAllOfIt) {
   gfnt_face_runs_free(&out);
 }
 
+TEST(ShapeFallback, ABreakStaysInTheFaceOfTheTextBeforeIt) {
+  // It draws nothing, so the face that happens to map it must not be in the line for it.
+  Faces f;
+  f.add(small_font({}, 3));                                 // A B
+  f.add(small_font({}, 8, {{0x85, 1}, {0x2028, 1}}));       // A to G and two breaks
+  std::vector<uint32_t> text = {'A', 0x85, 'B', 0x2028};
+  GFNT_FaceRuns out{};
+  ASSERT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), text.size(), nullptr, nullptr, &out, nullptr), GFNT_OK);
+  ASSERT_EQ(out.count, 1u);
+  EXPECT_EQ(out.runs[0].face, 0u);
+  gfnt_face_runs_free(&out);
+  text = {'E', 0x2028, 'A'};
+  ASSERT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), text.size(), nullptr, nullptr, &out, nullptr), GFNT_OK);
+  ASSERT_EQ(out.count, 2u);
+  EXPECT_EQ(out.runs[0].face, 1u);
+  EXPECT_EQ(out.runs[0].length, 2u);
+  gfnt_face_runs_free(&out);
+}
+
 TEST(ShapeFallback, AMarkTheBaseFaceLacksIsBorrowedAndCentredOverTheBase) {
   Faces f;
   f.add(small_font({}, 3));                 // A B

@@ -1122,7 +1122,23 @@ TEST(Gvar, WordSizedDeltasAreSignedSixteenBit) {
       whole({{1000, 0}, {-1000, 100}, {400, 100}, {-200, 0}}));
 }
 
-TEST(Gvar, AVariationOnAFaceThatCannotHonourItIsRefusedRatherThanIgnored) {
+TEST(Gvar, AFaceWithAnFvarAndNoGvarHasOutlinesThatDoNotMove) {
+  Moving font({square(), gfnttest::build_glyf_glyph({})}, {});
+  GFNT_Result result = GFNT_OK;
+  const auto stored = font.points(0, {0}, &result);
+
+  ASSERT_EQ(result, GFNT_OK);
+  ASSERT_FALSE(stored.empty());
+  EXPECT_EQ(font.points(0, kFull, &result), stored);
+  EXPECT_EQ(result, GFNT_OK);
+  EXPECT_TRUE(font.points(1, kFull, &result).empty());
+  EXPECT_EQ(result, GFNT_OK);
+  // A location the face does not have is still the caller's mistake.
+  font.points(0, {16384, 16384}, &result);
+  EXPECT_EQ(result, GFNT_ERR_INVALID);
+}
+
+TEST(Gvar, AVariationThatNamesNoLocationOfTheFaceIsRefusedRatherThanIgnored) {
   Tuple tuple;
 
   tuple.peak = {16384};
@@ -1131,19 +1147,6 @@ TEST(Gvar, AVariationOnAFaceThatCannotHonourItIsRefusedRatherThanIgnored) {
   spec.glyphs = {glyph_variation_data({tuple})};
   GFNT_Result result = GFNT_OK;
 
-  // fvar and glyf, no gvar: a design space with nothing that moves an outline
-  // through it. The default instance still answers, and so does a variation that
-  // moves nothing; anything else would be a shape for a location it is not at.
-  {
-    Moving font({square()}, {});
-
-    EXPECT_FALSE(font.points(0, {0}, &result).empty());
-    EXPECT_EQ(result, GFNT_OK);
-    font.points(0, kFull, &result);
-    EXPECT_EQ(result, GFNT_ERR_UNSUPPORTED);
-    ASSERT_NE(font.error.message, nullptr);
-    EXPECT_NE(std::string(font.error.message).find("gvar"), std::string::npos);
-  }
   // More coordinates than axes is the caller's mistake.
   {
     Moving font({square()}, build_gvar(spec));
@@ -1861,20 +1864,6 @@ TEST(Gvar, ABackwardsOffsetEntryIsNamedAsOne) {
   EXPECT_NE(std::string(font.error.message).find("backwards"), std::string::npos);
 }
 
-TEST(Gvar, AnEmptyGlyphOnAFaceWithNoGvarStillRefusesARealLocation) {
-  // The refusal is the face's and not the glyph's: a face that has an fvar and no
-  // gvar cannot honour a location, so the answer is the same for a glyph with
-  // nothing to move as for one with something. A `space` that succeeded here
-  // would make the face's answer depend on which glyph a caller tried first.
-  Moving font({gfnttest::build_glyf_glyph({})}, {});
-  GFNT_Result result = GFNT_OK;
-
-  font.points(0, kFull, &result);
-  EXPECT_EQ(result, GFNT_ERR_UNSUPPORTED);
-  font.points(0, {0}, &result);
-  EXPECT_EQ(result, GFNT_OK);
-}
-
 TEST(Gvar, AGlyphAppendedToAnOutlineThatAlreadyHasPointsIsInferredFromItsOwn) {
   // ::gfnt_glyf_load() appends, and the contour ends it records are absolute: an
   // inference that took them as relative to the glyph would walk the *first*
@@ -2230,13 +2219,19 @@ TEST(Hvar, ABearingNeedsItsOwnMappingAndTheTableSaysNothingWithoutOne) {
   EXPECT_EQ(value, 100);
 }
 
-TEST(Hvar, AFontWithNeitherHvarNorGvarSaysSoRatherThanAnswerTheDefault) {
+TEST(Hvar, AFontWithNeitherHvarNorGvarHasMetricsThatDoNotMove) {
   Metric font(1, {});
-  GFNT_Result result = GFNT_OK;
+  GFNT_Result result = GFNT_ERR_OOM;
+  const GFNT_F2Dot14 one = 16384;
+  const GFNT_Variation at{&one, 1, GFNT_DELTA_ROUND_HALF_UP };
+  int32_t stored = 0;
+  int32_t moved = -1;
 
-  EXPECT_EQ(font.advance(0, 16384, &result), -1);
-  EXPECT_EQ(result, GFNT_ERR_UNSUPPORTED);
-  ASSERT_NE(font.error.message, nullptr);
+  EXPECT_EQ(font.advance(0, 16384, &result), font.advance(0, 0));
+  EXPECT_EQ(result, GFNT_OK);
+  ASSERT_EQ(gfnt_face_glyph_side_bearing(font.face, 0, nullptr, &stored, &font.error), GFNT_OK);
+  ASSERT_EQ(gfnt_face_glyph_side_bearing(font.face, 0, &at, &moved, &font.error), GFNT_OK);
+  EXPECT_EQ(moved, stored);
 }
 
 TEST(Hvar, AMetricAtTheDefaultNeverReadsTheTable) {

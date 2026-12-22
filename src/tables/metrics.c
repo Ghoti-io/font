@@ -447,9 +447,15 @@ static GFNT_Result gfnt_metrics_advance_delta(const GFNT_Face * face,
     return GFNT_OK;
   }
   if (!gfnt_face_has_table(face, GFNT_TAG_GVAR)) {
+    if (gfnt_sfnt_producer(face) == GFNT_PRODUCER_GLYF) {
+      // The same answer from a `glyf` font: with neither table, no outline and no
+      // advance of it moves.
+      *out_delta = 0;
+      return GFNT_OK;
+    }
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, glyph,
-        "the font has neither HVAR nor gvar, so nothing says how an advance "
-        "moves at a location other than the default");
+        "the font has no HVAR, and outlines that no table can move, so nothing "
+        "says how an advance moves at a location other than the default");
   }
   result = gfnt_glyf_phantom_deltas(face, glyph, variation, &left, &right,
       error);
@@ -556,6 +562,11 @@ GFNT_Result gfnt_face_glyph_side_bearing(const GFNT_Face * face, uint32_t glyph,
     // follows its outline, and answering that needs the varied outline's box,
     // which this accessor does not load.
     if (!gfnt_face_has_table(face, GFNT_TAG_HVAR)) {
+      if (gfnt_sfnt_producer(face) == GFNT_PRODUCER_GLYF
+          && !gfnt_face_has_table(face, GFNT_TAG_GVAR)) {
+        *out_bearing = bearing;   // neither the outline nor its origin moves
+        return GFNT_OK;
+      }
       return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, glyph,
           "a side bearing at a location needs an HVAR with a bearing mapping");
     }

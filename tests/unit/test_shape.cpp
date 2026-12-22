@@ -4811,9 +4811,8 @@ TEST(Shape, TheDirectionPairsOfFeaturesAreAskedForOnlyInTheirOwnDirection) {
 }
 
 TEST(ShapeVariation, AVariableFontWithNoMetricVariationKeepsItsDefaultAdvances) {
-  // A font with an fvar and no HVAR and no gvar: nothing says how an advance
-  // moves, so the metrics call refuses, and the run keeps the hmtx advance
-  // instead of the zero a refusal used to leave. (HarfBuzz 10.2.0.)
+  // A font with an fvar and no HVAR and no gvar: nothing moves an advance, so the
+  // run has the hmtx advance. (HarfBuzz 10.2.0.)
   std::vector<uint8_t> fvar = one_axis_fvar();
   Font font(small_font({{GFNT_TAG('f', 'v', 'a', 'r'), fvar}}, 40, {}));
   ASSERT_EQ(font.result, GFNT_OK);

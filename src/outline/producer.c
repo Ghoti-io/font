@@ -93,11 +93,12 @@ static GFNT_Result gfnt_producer_refuse(const GFNT_Face * face, uint32_t glyph,
  *     for something this library can give.
  *   * `CFF2` moves through its own `blend` operators, so a location is passed
  *     down and the charstrings read the variation store themselves.
- *   * Anything else needs `gvar` over `glyf`, and is refused by name when the
- *     face has something else: a `CFF ` font has no blend operators, and a `glyf`
- *     face with an `fvar` and no `gvar` has a design space and no outlines that
- *     move through it. Drawing the default and reporting success would hand back
- *     a shape for a location it is not at.
+ *   * `glyf` moves by `gvar`. A face with an `fvar` and no `gvar` says that no
+ *     outline moves through its design space (its axes choose glyphs, or move what
+ *     `GPOS` places), so its outlines at any location are the stored ones.
+ *   * Anything else is refused by name: a `CFF ` font has no blend operators.
+ *     Drawing the default and reporting success would hand back a shape for a
+ *     location it is not at.
  */
 static GFNT_Result gfnt_producer_variation(const GFNT_Face * face,
     uint32_t glyph, const GFNT_Variation * variation,
@@ -119,12 +120,9 @@ static GFNT_Result gfnt_producer_variation(const GFNT_Face * face,
         "this face's outlines are charstrings with no blend operators - only a "
         "CFF2 varies - so a location other than the default cannot be honoured");
   }
-  if (!gfnt_face_has_table(face, GFNT_TAG_GVAR)) {
-    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_GVAR, 0, glyph,
-        "this face has glyf outlines and no gvar, so nothing moves them through "
-        "a design space");
+  if (gfnt_face_has_table(face, GFNT_TAG_GVAR)) {
+    *out_active = variation;
   }
-  *out_active = variation;
   return GFNT_OK;
 }
 

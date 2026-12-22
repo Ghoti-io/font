@@ -340,8 +340,9 @@ GFNT_API bool gfnt_face_num_glyphs_disagreement(const GFNT_Face * face,
  * @return ::GFNT_OK, ::GFNT_ERR_INVALID for a glyph the face does not have or
  *   a variation with more coordinates than the face has axes,
  *   ::GFNT_ERR_UNSUPPORTED if the font has no `hmtx` or `hhea` - or, at a
- *   location, is a `glyf` font with neither `HVAR` nor `gvar` to say how the
- *   advance moves (a CFF2 font without an `HVAR` says it does not) - or
+ *   location, is a `CFF ` font with no `HVAR` to say how the advance moves (a
+ *   CFF2 font without an `HVAR`, and a `glyf` font with neither that nor a
+ *   `gvar`, say it does not) - or
  *   ::GFNT_ERR_CORRUPT.
  */
 GFNT_API GFNT_Result gfnt_face_glyph_advance(const GFNT_Face * face,
@@ -356,7 +357,9 @@ GFNT_API GFNT_Result gfnt_face_glyph_advance(const GFNT_Face * face,
  * @param variation The instance, or NULL for the default. At a location other
  *   than the default the bearing is `hmtx`'s plus `HVAR`'s **left-bearing
  *   mapping**; a font whose `HVAR` has none (which is most of them) is refused,
- *   because its bearing then follows the varied outline and not any table.
+ *   because its bearing then follows the varied outline and not any table. A
+ *   `glyf` font with neither `HVAR` nor `gvar` has outlines that do not move, and
+ *   its bearings with them.
  * @param out_bearing Receives the bearing in font units. Written only on
  *   success.
  * @param error Receives a diagnostic on failure, or NULL.

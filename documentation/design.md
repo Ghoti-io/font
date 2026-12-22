@@ -1165,17 +1165,20 @@ decides, and what a reader can get wrong without any error:
 - **A request is decided once, in one function (`gfnt_variation_moves()`).** A
   variation that moves nothing - every coordinate zero - is the default instance and
   is answered as one, for any face. More coordinates than axes, or coordinates
-  promised and not given, is `ERR_INVALID`. Anything else needs `glyf` and a `gvar`,
-  and a face with charstring outlines or an `fvar` and no `gvar` is
-  `ERR_UNSUPPORTED` **for every glyph, an empty one included**, so the answer does
-  not depend on which glyph a caller tried first. The outline accessors and the
+  promised and not given, is `ERR_INVALID`. A face with charstring outlines that do not
+  blend is `ERR_UNSUPPORTED` **for every glyph, an empty one included**, so the answer does
+  not depend on which glyph a caller tried first. A `glyf` face with an `fvar` and no
+  `gvar` is not refused: outline variation data "can be provided" in `gvar` (Font
+  Variations overview), so a font that provides none has outlines that do not move, and
+  its axes do something else (choose glyphs, or move what `GPOS` places). Both Chromium
+  and Firefox draw such a font's stored outlines. The outline accessors and the
   metric accessors share the function, because "all zeros is the default" is a rule
   and a rule held in two places is two.
 - **A metric at a location is `HVAR`, `MVAR`, or the phantom points, and is refused
   where none of them says.** An advance is the stored one plus `HVAR`'s delta for the
   glyph (through its advance mapping, or by glyph number when it has none); in a font
   with **no `HVAR`** it is the difference of `gvar`'s first two phantom points, which
-  is FreeType's order and fontTools'; a `glyf` font with neither is `ERR_UNSUPPORTED`, and a
+  is FreeType's order and fontTools'; a `glyf` font with neither says nothing moves, and a
   CFF2 font without `HVAR` has no other way to vary an advance, so its advances do not
   move - which `variable-cff2.otf` is what showed, when fontTools and this library
   disagreed about it for the one font in the corpus that has no `HVAR`. A left

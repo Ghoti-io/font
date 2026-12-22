@@ -190,6 +190,14 @@ typedef struct GFNT_CodeRange {
   uint32_t last;  ///< The last.
 } GFNT_CodeRange;
 
+/** @brief `font-style` of a described face. */
+typedef enum GFNT_FaceSlope {
+  GFNT_FACE_SLOPE_AUTO = 0, ///< `auto`: chosen as an upright face, and set at whatever its axes cover.
+  GFNT_FACE_SLOPE_UPRIGHT,  ///< `normal`.
+  GFNT_FACE_SLOPE_ITALIC,   ///< `italic`.
+  GFNT_FACE_SLOPE_OBLIQUE   ///< `oblique`, over a range of angles.
+} GFNT_FaceSlope;
+
 /**
  * @brief What a style sheet says of a face over what its file does: the descriptors of a CSS `@font-face` rule that change what the
  *   face answers. A zeroed one says nothing.
@@ -198,7 +206,7 @@ typedef struct GFNT_FaceDescriptors {
   /**
    * `unicode-range`: the characters the face is for, sorted and apart. ::gfnt_face_glyph_for_codepoint() and
    * ::gfnt_face_variation_glyph() map no other, so a list of faces goes on to the next one for them. NULL for all.
-   * ("The effective character map is the intersection of the codepoints defined by 'unicode-range' with the font's character
+   * ("the effective character map is the intersection of the codepoints defined by 'unicode-range' with the font's character
    * map", CSS Fonts 4.)
    */
   const GFNT_CodeRange * ranges;
@@ -220,6 +228,19 @@ typedef struct GFNT_FaceDescriptors {
    */
   GFNT_F16Dot16 size_adjust;
   bool has_size_adjust;           ///< Whether @p size_adjust is given (it may be 0).
+  /**
+   * Whether `font-weight`, `font-width` and `font-style`, as the fields after this have them, are "used in place of the style
+   * implied by the underlying font data" (CSS Fonts 4), as they are for every `@font-face` rule: ::gfnt_face_match() then
+   * answers from them, and so does whoever asks it whether bold or slanted glyphs are to be made. False: from the file.
+   */
+  bool has_style;
+  GFNT_F16Dot16 weight_min;       ///< The least weight, 1 to 1000; 0 for `auto`.
+  GFNT_F16Dot16 weight_max;       ///< The most, or 0 with @p weight_min.
+  GFNT_F16Dot16 width_min;        ///< The least width in percent; 0, with @p width_max, for `auto`.
+  GFNT_F16Dot16 width_max;        ///< See @p width_min.
+  GFNT_FaceSlope slope;           ///< `font-style`.
+  GFNT_F16Dot16 oblique_min;      ///< `oblique`'s least angle in degrees, clockwise from upright.
+  GFNT_F16Dot16 oblique_max;      ///< Its most.
 } GFNT_FaceDescriptors;
 
 /**
@@ -235,7 +256,7 @@ typedef struct GFNT_FaceDescriptors {
  * @param out_face As ::gfnt_face_load().
  * @param error Receives a diagnostic on failure, or NULL.
  * @return As ::gfnt_face_load(); ::GFNT_ERR_INVALID also for ranges that are not sorted and apart or that end past U+10FFFF, and
- *   for a negative metric or ratio.
+ *   for a negative metric, ratio, weight or width, or a range whose least is above its most.
  */
 GFNT_API GFNT_Result gfnt_face_load_described(const GFNT_Blob * blob, size_t index,
     const GFNT_FaceDescriptors * descriptors, const GFNT_Limits * limits,

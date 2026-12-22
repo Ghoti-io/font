@@ -478,7 +478,9 @@ GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
 
 /** Whether @p d is what gfnt_face_load_described() takes. */
 static bool gfnt_descriptors_valid(const GFNT_FaceDescriptors * d) {
-  if (!d->ranges != !d->range_count || d->ascent < 0 || d->descent < 0 || d->line_gap < 0 || d->size_adjust < 0) {
+  if (!d->ranges != !d->range_count || d->ascent < 0 || d->descent < 0 || d->line_gap < 0 || d->size_adjust < 0
+      || d->weight_min < 0 || d->weight_max < d->weight_min || d->width_min < 0 || d->width_max < d->width_min
+      || d->oblique_max < d->oblique_min || d->slope < GFNT_FACE_SLOPE_AUTO || d->slope > GFNT_FACE_SLOPE_OBLIQUE) {
     return false;
   }
   for (size_t i = 0; i < d->range_count; i++) {

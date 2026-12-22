@@ -13,7 +13,9 @@
 #include <vector>
 
 #include <ghoti.io/font/cmap.h>
+#include <ghoti.io/font/match.h>
 #include <ghoti.io/font/metrics.h>
+#include <ghoti.io/font/variation.h>
 
 using gfnttest::Table;
 
@@ -25,8 +27,7 @@ struct File {
   GFNT_Blob * blob = nullptr;
   std::vector<GFNT_Face *> faces;
 
-  File() {
-    gfnttest::Os2Spec spec;
+  explicit File(const gfnttest::Os2Spec & spec = {}) {
     std::vector<Table> tables = {
         {GFNT_TAG('O', 'S', '/', '2'), gfnttest::build_os2(spec)},
         {GFNT_TAG('c', 'm', 'a', 'p'), gfnttest::build_cmap({{3, 1,
@@ -110,6 +111,84 @@ TEST(Described, ASizeAdjustIsToldAndZeroIsOne) {
   EXPECT_EQ(gfnt_face_size_adjust(file.load(&d)), 0x18000);
 }
 
+namespace {
+
+GFNT_FontMatch ask(const GFNT_Face * face, int weight, GFNT_Slant slant = GFNT_SLANT_ROMAN, int angle = 0) {
+  GFNT_FontQuery q;
+  gfnt_fontquery_init(&q);
+  q.weight = weight * 65536;
+  q.slant = slant;
+  q.oblique_angle = angle * 65536;
+  q.oblique_angle_set = angle != 0;
+  GFNT_FontMatch m{};
+  gfnt_face_match(face, &q, &m);
+  return m;
+}
+
+} // namespace
+
+TEST(Described, TheStyleOfTheRuleStandsInForTheFiles) {
+  // "The value for these font face style attributes is used in place of the style implied by the underlying font data."
+  gfnttest::Os2Spec spec;
+  spec.weight_class = 700;
+  spec.fs_selection = GFNT_OS2_FS_ITALIC;
+  File bold(spec);
+  const GFNT_Face * plain = bold.load(nullptr);
+  EXPECT_EQ(ask(plain, 400).weight, 700 * 65536);
+  EXPECT_EQ(ask(plain, 400).italic, 65536);
+  GFNT_FaceDescriptors d{};
+  d.has_style = true;   // every descriptor auto: chosen as a normal face, and a bold is made of it
+  EXPECT_EQ(ask(bold.load(&d), 700).weight, 400 * 65536);
+  EXPECT_EQ(ask(bold.load(&d), 700).width, 100 * 65536);
+  EXPECT_EQ(ask(bold.load(&d), 700, GFNT_SLANT_ITALIC).italic, 0);
+  d.weight_min = 300 * 65536;
+  d.weight_max = 500 * 65536;
+  d.width_min = d.width_max = 75 * 65536;
+  d.slope = GFNT_FACE_SLOPE_OBLIQUE;
+  d.oblique_min = -5 * 65536;
+  d.oblique_max = 10 * 65536;
+  const GFNT_Face * ranged = bold.load(&d);
+  EXPECT_EQ(ask(ranged, 350).weight, 350 * 65536);
+  EXPECT_EQ(ask(ranged, 900).weight, 500 * 65536);
+  EXPECT_EQ(ask(ranged, 100).weight, 300 * 65536);
+  EXPECT_EQ(ask(ranged, 400).width, 75 * 65536);
+  EXPECT_EQ(ask(ranged, 400).oblique, 0);
+  EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_ITALIC).oblique, 10 * 65536);
+  EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_OBLIQUE, -20).oblique, -5 * 65536);
+  EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_OBLIQUE, 7).oblique, 7 * 65536);
+  d.slope = GFNT_FACE_SLOPE_ITALIC;
+  EXPECT_EQ(ask(bold.load(&d), 400).italic, 65536);
+  d.slope = GFNT_FACE_SLOPE_UPRIGHT;
+  EXPECT_EQ(ask(bold.load(&d), 400, GFNT_SLANT_ITALIC).italic, 0);
+}
+
+TEST(Described, AVariableFaceIsClampedToItsAxesAndToTheRuleOnlyWhenItSaysSo) {
+  GFNT_Blob * blob = nullptr;
+  GFNT_Face * face = nullptr;
+  ASSERT_EQ(gfnt_blob_create_file((gfnttest::data_dir() + "/fonts/variable-hvar.ttf").c_str(), nullptr, nullptr, &blob, nullptr),
+      GFNT_OK);
+  ASSERT_EQ(gfnt_face_load(blob, 0, nullptr, nullptr, &face, nullptr), GFNT_OK);
+  GFNT_Axis axis{};
+  size_t count = 0;
+  ASSERT_EQ(gfnt_face_axis_count(face, &count, nullptr), GFNT_OK);
+  for (size_t i = 0; i < count && axis.tag != GFNT_TAG('w', 'g', 'h', 't'); i++) {
+    ASSERT_EQ(gfnt_face_axis_at(face, i, &axis, nullptr), GFNT_OK);
+  }
+  ASSERT_EQ(axis.tag, GFNT_TAG('w', 'g', 'h', 't'));
+  gfnt_face_free(face);
+  GFNT_FaceDescriptors d{};
+  d.has_style = true;
+  for (int clamped = 0; clamped < 2; clamped++) {
+    d.weight_min = clamped ? axis.def : 0;
+    d.weight_max = clamped ? axis.def + 65536 : 0;
+    ASSERT_EQ(gfnt_face_load_described(blob, 0, &d, nullptr, nullptr, &face, nullptr), GFNT_OK);
+    EXPECT_EQ(ask(face, 1000).weight, clamped ? axis.def + 65536 : axis.max);
+    EXPECT_EQ(ask(face, 1).weight, clamped ? axis.def : axis.min);
+    gfnt_face_free(face);
+  }
+  gfnt_blob_destroy(blob);
+}
+
 TEST(Described, DescriptorsOutOfRangeAreRefused) {
   File file;
   const std::vector<std::vector<GFNT_CodeRange>> bad = {{{5, 4}}, {{1, 9}, {9, 12}}, {{20, 30}, {1, 2}}, {{0, 0x110000}}};
@@ -120,9 +199,13 @@ TEST(Described, DescriptorsOutOfRangeAreRefused) {
     d.range_count = ranges.size();
     EXPECT_EQ(gfnt_face_load_described(file.blob, 0, &d, nullptr, nullptr, &face, nullptr), GFNT_ERR_INVALID);
   }
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < 9; i++) {
     GFNT_FaceDescriptors d{};
     if (i == 4) d.range_count = 1;   // of no ranges
+    else if (i == 5) d.weight_min = 2;   // above its most
+    else if (i == 6) d.width_min = 2;
+    else if (i == 7) d.oblique_max = -1;
+    else if (i == 8) d.slope = static_cast<GFNT_FaceSlope>(4);
     else *(i == 0 ? &d.ascent : i == 1 ? &d.descent : i == 2 ? &d.line_gap : &d.size_adjust) = -1;
     EXPECT_EQ(gfnt_face_load_described(file.blob, 0, &d, nullptr, nullptr, &face, nullptr), GFNT_ERR_INVALID) << i;
   }

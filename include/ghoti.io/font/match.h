@@ -152,6 +152,21 @@ GFNT_API GFNT_Result gfnt_fontset_match_family(const GFNT_FontSet * set,
     GFNT_FontMatch * out_match, bool * out_found, GFNT_Error * error);
 
 /**
+ * @brief What one face gives of a query, as the match that chose it would say: the weight, width and slant it is set at.
+ *
+ * For a caller that holds a face and no set: ::gfnt_fontmatch_location() then sets its axes, and ::gfnt_fontmatch_synthesis()
+ * says whether bold or slanted glyphs are to be made. A face described with a style (GFNT_FaceDescriptors::has_style) answers
+ * with the query clamped into the ranges the style sheet states, whatever its file says of itself, and for `auto` into those of
+ * its axes, a face with none being of weight 400, width 100 and upright. Any other face answers from its axes, and without them
+ * from `OS/2`, `head` and `post`.
+ *
+ * @param face The face.
+ * @param query What is asked for. Its families are not read.
+ * @param out_match Receives the answer, `index` and `family` 0; left alone when @p face or @p query is NULL.
+ */
+GFNT_API void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_FontMatch * out_match);
+
+/**
  * @brief The normalised coordinates that apply a match to a face.
  *
  * Sets `wght`, `wdth`, `slnt` (the negated oblique angle) and `ital` from @p match, each

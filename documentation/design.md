@@ -262,7 +262,9 @@ through a list of faces goes on to the next one with no rule of its own; the aut
 letters. `ascent-override`, `descent-override` and `line-gap-override` replace what every line-metrics policy answers, in
 font units, so each is within half a unit of its percentage. `size-adjust` is only kept (`gfnt_face_size_adjust()`):
 everything a face answers is in font units, and whoever multiplies by a size multiplies by this too. The descriptors that
-choose a face (`font-weight`, `font-style`, `src`) are for whoever holds the rules, not for the face.
+choose a face (`font-weight`, `font-width`, `font-style`) are kept because they go on to decide what is done with it: they
+stand in for what the file says of its own style, which `gfnt_face_match()` answers with, so a regular file described as bold
+is not emboldened.
 
 ### 5.4 `GFNT_Glyph` is a tagged union
 

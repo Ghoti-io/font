@@ -39,7 +39,9 @@
  */
 
 #include "match_int.h"
+#include "../sfnt/sfnt.h"
 
+#include <ghoti.io/font/metrics.h>
 #include <ghoti.io/font/variation.h>
 #include <ghoti.io/unicode/case.h>
 
@@ -543,6 +545,88 @@ GFNT_Result gfnt_fontset_match(const GFNT_FontSet * set, const GFNT_FontQuery * 
     }
   }
   return GFNT_OK;
+}
+
+void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_FontMatch * out_match) {
+  const GFNT_FaceDescriptors * d;
+  const GFNT_Os2 * os2 = NULL;
+  const GFNT_Head * head = NULL;
+  const GFNT_Post * post = NULL;
+  GFNT_Axis wght = {0}, wdth = {0}, slnt = {0}, ital = {0};
+  GFNT_FontMatch m;
+  int64_t weight;
+  int64_t width;
+  int64_t angle;
+  size_t axes = 0;
+
+  if (!face || !query || !out_match) {
+    return;
+  }
+  d = &face->described;
+  memset(&m, 0, sizeof m);
+  weight = query->weight ? query->weight : 400 * ONE;
+  width = query->width ? query->width : 100 * ONE;
+  angle = query->slant == GFNT_SLANT_ROMAN ? 0
+      : query->slant == GFNT_SLANT_OBLIQUE && query->oblique_angle_set ? query->oblique_angle : GFNT_OBLIQUE_DEFAULT_ANGLE;
+  if (gfnt_face_axis_count(face, &axes, NULL) != GFNT_OK) {
+    axes = 0;
+  }
+  for (size_t i = 0; i < axes; i++) {
+    GFNT_Axis axis;
+
+    if (gfnt_face_axis_at(face, i, &axis, NULL) == GFNT_OK) {
+      GFNT_Axis * const one = axis.tag == GFNT_TAG('w', 'g', 'h', 't') ? &wght : axis.tag == GFNT_TAG('w', 'd', 't', 'h') ? &wdth
+          : axis.tag == GFNT_TAG('s', 'l', 'n', 't') ? &slnt : axis.tag == GFNT_TAG('i', 't', 'a', 'l') ? &ital : NULL;
+
+      if (one) {
+        *one = axis;
+      }
+    }
+  }
+  if (!d->has_style && gfnt_face_os2(face, &os2, NULL) != GFNT_OK) {
+    os2 = NULL;
+  }
+
+  if (d->has_style && d->weight_min) {
+    m.weight = (GFNT_F16Dot16)clamp64(weight, d->weight_min, d->weight_max);
+  } else if (wght.tag) {
+    m.weight = (GFNT_F16Dot16)clamp64(weight, wght.min, wght.max);
+  } else {
+    m.weight = (GFNT_F16Dot16)((os2 && os2->weight_class ? (int64_t)os2->weight_class : 400) * ONE);
+  }
+  if (d->has_style && d->width_min) {
+    m.width = (GFNT_F16Dot16)clamp64(width, d->width_min, d->width_max);
+  } else if (wdth.tag) {
+    m.width = (GFNT_F16Dot16)clamp64(width, wdth.min, wdth.max);
+  } else {
+    m.width = (GFNT_F16Dot16)width_of_class(os2 ? os2->width_class : 0);
+  }
+
+  if (d->has_style && d->slope == GFNT_FACE_SLOPE_ITALIC) {
+    m.italic = (GFNT_F16Dot16)ONE;
+  } else if (d->has_style && d->slope == GFNT_FACE_SLOPE_OBLIQUE) {
+    m.oblique = (GFNT_F16Dot16)clamp64(angle, d->oblique_min, d->oblique_max);
+  } else if (d->has_style && d->slope == GFNT_FACE_SLOPE_UPRIGHT) {
+    // Neither.
+  } else if (ital.tag && (query->slant == GFNT_SLANT_ITALIC || !slnt.tag)) {
+    m.italic = (GFNT_F16Dot16)clamp64(query->slant == GFNT_SLANT_ROMAN ? 0 : ONE, ital.min, ital.max);
+  } else if (slnt.tag) {
+    m.oblique = (GFNT_F16Dot16)clamp64(angle, -(int64_t)slnt.max, -(int64_t)slnt.min);
+  } else if (!d->has_style) {
+    bool italic = os2 && (os2->fs_selection & GFNT_OS2_FS_ITALIC) != 0;
+
+    if (!italic && gfnt_face_head(face, &head, NULL) == GFNT_OK) {
+      italic = (head->mac_style & 2u) != 0;
+    }
+    if (italic) {
+      m.italic = (GFNT_F16Dot16)ONE;
+    } else if (os2 && (os2->fs_selection & GFNT_OS2_FS_OBLIQUE) != 0) {
+      m.oblique = GFNT_OBLIQUE_DEFAULT_ANGLE;
+    } else if (gfnt_face_post(face, &post, NULL) == GFNT_OK) {
+      m.oblique = (GFNT_F16Dot16)clamp64(-(int64_t)post->italic_angle, -90 * ONE, 90 * ONE);
+    }
+  }
+  *out_match = m;
 }
 
 GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch * match,

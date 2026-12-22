@@ -160,6 +160,8 @@ struct Request {
   float point_size = 0;  ///< For `trak`, or 0.
   uint32_t ppem = 0;     ///< For a hinting device table, or 0.
   bool ascender_origin = false;
+  std::vector<uint32_t> before = {};  ///< The text beside the run.
+  std::vector<uint32_t> after = {};
 };
 
 /** The normalised coordinates of a location: every axis at its default but the named. */
@@ -212,6 +214,10 @@ GFNT_Result shape(const Font & font, const std::vector<uint32_t> & text,
   options.point_size = request.point_size;
   options.ppem = request.ppem;
   options.vertical_origin_ascender = request.ascender_origin;
+  options.context_before = request.before.data();
+  options.context_before_count = request.before.size();
+  options.context_after = request.after.data();
+  options.context_after_count = request.after.size();
   std::vector<GFNT_F2Dot14> coordinates =
       normalised_location(font.face, request.location);
   GFNT_Variation located{coordinates.data(), coordinates.size(), GFNT_DELTA_ROUND_HALF_UP };
@@ -2108,6 +2114,64 @@ TEST(ShapeArabic, AFontWithNoLayoutIsJoinedFromItsPresentationForms) {
   EXPECT_EQ(ids(g), (V{6, 8, 7}));
   EXPECT_EQ(g[0].cluster, 2u);
   EXPECT_EQ(g[2].cluster, 0u);
+}
+
+TEST(ShapeArabic, ALetterTakesTheFormTheTextBesideTheRunGivesIt) {
+  // Glyphs 5 to 8 are the isolated, final, initial and medial forms.
+  Font font(beh_font());
+  struct Case {
+    V before;
+    V after;
+    uint32_t form;
+    uint32_t turned;  // set left to right by an override: the letter before is on its left, and joins it there
+  };
+  const Case cases[] = {
+    {{}, {}, 5, 5}, {{0x628}, {}, 6, 7}, {{}, {0x628}, 7, 6}, {{0x628}, {0x628}, 8, 8},
+    // Marks are looked past, at any number; only the nearest letter counts.
+    {{0x628, 0x64E, 0x651, 0x64E, 0x651, 0x64E, 0x651, 0x64E}, {}, 6, 7},
+    {{}, {0x64E, 0x628}, 7, 6}, {{0x628, 0x200C}, {}, 5, 5}, {{0x628, ' '}, {' ', 0x628}, 5, 5},
+    {{0x200D}, {0x200D}, 8, 8},
+    // Alef joins to the letter before it and to none after.
+    {{0x627}, {0x627}, 7, 7},
+  };
+  for (const Case & c : cases) {
+    Request request;
+    Glyphs g;
+    request.script = "arab";
+    request.before = c.before;
+    request.after = c.after;
+    for (bool rtl : {true, false}) {
+      request.rtl = rtl;
+      ASSERT_EQ(shape(font, V{0x628}, request, &g), GFNT_OK);
+      EXPECT_EQ(ids(g), (V{rtl ? c.form : c.turned})) << &c - cases << " " << rtl;
+    }
+  }
+  // Only the ends of the run look out of it.
+  Request request;
+  Glyphs g;
+  request.script = "arab";
+  request.rtl = true;
+  request.before = {0x628};
+  ASSERT_EQ(shape(font, V{0x628, 0x628}, request, &g), GFNT_OK);
+  EXPECT_EQ(ids(g), (V{6, 8}));
+}
+
+TEST(ShapeArabic, LettersInTwoFacesKeepTheFormsTheyHaveBesideEachOther) {
+  // The second letter is only in the second face.
+  Font first(beh_font());
+  Font second(small_font({}, 10, {{0x62A, 4}, {0xFE95, 5}, {0xFE96, 6}, {0xFE97, 7}, {0xFE98, 8}}));
+  const GFNT_Face * faces[2] = {first.face, second.face};
+  const V text = {0x628, 0x62A, 0x628};
+  GFNT_ShapeOptions options{};
+  GFNT_FaceRuns out{};
+  options.script = tag4("arab");
+  options.direction = GFNT_DIRECTION_RTL;
+  ASSERT_EQ(gfnt_faces_shape(faces, 2, text.data(), text.size(), &options, nullptr, &out, nullptr), GFNT_OK);
+  ASSERT_EQ(out.count, 3u);
+  EXPECT_EQ(out.runs[0].run.glyphs[0].glyph, 6u);
+  EXPECT_EQ(out.runs[1].run.glyphs[0].glyph, 8u);
+  EXPECT_EQ(out.runs[2].run.glyphs[0].glyph, 7u);
+  gfnt_face_runs_free(&out);
 }
 
 TEST(ShapeArabic, AZeroWidthNonJoinerStopsTheJoin) {

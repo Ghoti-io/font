@@ -205,15 +205,14 @@ static bool gfnt_arabic_listed_non_joining(uint32_t u) {
 }
 
 /** A letter's column in the state machine; GFNT_JT_T for one that is skipped. */
-static unsigned gfnt_arabic_joining(const GFNT_LInfo * info) {
-  uint32_t u = info->unicode;
+static unsigned gfnt_arabic_joining(uint32_t u, unsigned gc) {
   GUNI_JoiningType type = guni_joining_type(u);
   GUNI_JoiningGroup group;
 
   if (type == GUNI_JT_NON_JOINING && u >= 0x80
-      && (info->gc == GUNI_GC_NONSPACING_MARK
-          || info->gc == GUNI_GC_ENCLOSING_MARK
-          || info->gc == GUNI_GC_FORMAT)) {
+      && (gc == GUNI_GC_NONSPACING_MARK
+          || gc == GUNI_GC_ENCLOSING_MARK
+          || gc == GUNI_GC_FORMAT)) {
     // Not listed: a mark or a format character is transparent by default, except
     // the two that are listed (ZWJ joins, ZWNJ does not) and the format characters the data
     // lists as non-joining (the prepended number signs, the Mongolian vowel separator): the
@@ -244,16 +243,76 @@ static unsigned gfnt_arabic_joining(const GFNT_LInfo * info) {
   }
 }
 
+/**
+ * How far beside a run a letter is looked for past the marks on it. A text of nothing but marks, each in another face,
+ * would else be read once for each.
+ */
+#define GFNT_CONTEXT_MARKS 32u
+
+bool gfnt_joining_nearest(const uint32_t * codepoints, size_t count, bool last,
+    uint32_t * out) {
+  for (size_t i = 0; i < count && i < GFNT_CONTEXT_MARKS; i++) {
+    uint32_t u = codepoints[last ? count - 1 - i : i];
+
+    if (gfnt_arabic_joining(u, (unsigned)guni_general_category(u))
+        != GFNT_JT_T) {
+      *out = u;
+      return true;
+    }
+  }
+  return false;
+}
+
+void gfnt_shape_context_cut(const GFNT_ShapeOptions * whole,
+    const uint32_t * codepoints, size_t count, size_t from, size_t to,
+    uint32_t letters[2], GFNT_ShapeOptions * part) {
+  // The letter next to the stretch: in the text it was cut from, else in what stands beside that text.
+  bool before = gfnt_joining_nearest(codepoints, from, true, &letters[0])
+      || gfnt_joining_nearest(whole->context_before, whole->context_before_count,
+          true, &letters[0]);
+  bool after = gfnt_joining_nearest(codepoints + to, count - to, false,
+          &letters[1])
+      || gfnt_joining_nearest(whole->context_after, whole->context_after_count,
+          false, &letters[1]);
+
+  part->context_before = before ? &letters[0] : NULL;
+  part->context_before_count = before;
+  part->context_after = after ? &letters[1] : NULL;
+  part->context_after_count = after;
+}
+
 static void gfnt_arabic_apply_masks(const GFNT_ArabicData * data,
     GFNT_ShapeCtx * ctx) {
   GFNT_LBuffer * buf = ctx->buf;
   uint8_t * action;
   size_t prev = (size_t)-1;
   unsigned state = 0;
+  uint32_t before = 0;
+  uint32_t after = 0;
+  bool has_before;
+  bool has_after;
   size_t i;
 
   if (!buf->len) {
     return;
+  }
+  has_before = gfnt_joining_nearest(ctx->options->context_before,
+      ctx->options->context_before_count, true, &before);
+  has_after = gfnt_joining_nearest(ctx->options->context_after,
+      ctx->options->context_after_count, false, &after);
+  if (ctx->turned) {
+    // The run was turned round, so what follows the text is before the first of the buffer.
+    const uint32_t letter = before;
+    const bool has = has_before;
+
+    before = after;
+    has_before = has_after;
+    after = letter;
+    has_after = has;
+  }
+  if (has_before) {
+    state = gfnt_arabic_states[0][gfnt_arabic_joining(before,
+        (unsigned)guni_general_category(before))].next_state;
   }
   action = ctx->allocator->calloc_fn(ctx->allocator->ctx, buf->len, 1);
   if (!action) {
@@ -261,7 +320,7 @@ static void gfnt_arabic_apply_masks(const GFNT_ArabicData * data,
     return;
   }
   for (i = 0; i < buf->len; i++) {
-    unsigned type = gfnt_arabic_joining(&buf->info[i]);
+    unsigned type = gfnt_arabic_joining(buf->info[i].unicode, buf->info[i].gc);
     const GFNT_ArabicStateEntry * entry;
 
     if (type == GFNT_JT_T) {
@@ -285,6 +344,14 @@ static void gfnt_arabic_apply_masks(const GFNT_ArabicData * data,
     action[i] = entry->curr_action;
     prev = i;
     state = entry->next_state;
+  }
+  if (has_after && prev != (size_t)-1) {
+    const GFNT_ArabicStateEntry * entry = &gfnt_arabic_states[state][
+        gfnt_arabic_joining(after, (unsigned)guni_general_category(after))];
+
+    if (entry->prev_action != GFNT_AR_NONE) {
+      action[prev] = entry->prev_action;
+    }
   }
   // A Mongolian free variation selector takes the form of the letter before it,
   // so that a lookup for the form can take the pair together.

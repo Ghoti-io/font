@@ -212,6 +212,16 @@ typedef struct GFNT_ShapeOptions {
    * horizontal scale, already applied to the advances and offsets.
    */
   bool combine_upright;
+  /**
+   * The text that stands before the run and is not shaped with it, in the text's order, or NULL: what is left on the line
+   * before, or is set in another size or face. A letter of a script that joins has the form its neighbour gives it, here as inside
+   * the run (CSS Text 3, #word-break-shaping). Nothing else is read of it: no ligature, kerning or contextual form of the
+   * font reaches out of the run, and the letter is looked for among the 32 code points nearest to the run. NULL, the default, begins the run as a text begins.
+   */
+  const uint32_t * context_before;
+  size_t context_before_count;        ///< How many code points @p context_before has.
+  const uint32_t * context_after;     ///< The text that stands after the run, as @p context_before.
+  size_t context_after_count;         ///< How many code points @p context_after has.
 } GFNT_ShapeOptions;
 
 /**
@@ -433,7 +443,8 @@ GFNT_API GFNT_Result gfnt_face_rtlm_variant(const GFNT_Face * face, uint32_t gly
  *
  * Consecutive characters of one face are shaped together, so a face's own
  * substitution and positioning run across them. They do not run across a change
- * of face: a ligature or an Arabic join cannot span two fonts. A mark set apart
+ * of face: a ligature cannot span two fonts. The letters of a script that joins keep the forms they
+ * have beside each other whatever faces they are in (::GFNT_ShapeOptions::context_before). A mark set apart
  * from its base this way is given no advance and is centred over the base's
  * glyph, from the extents of the two, and stacked on the ink the cluster has so far:
  * a mark that hangs below the baseline under it, any other over it, so marks

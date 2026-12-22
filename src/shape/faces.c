@@ -34,6 +34,7 @@
 #include <string.h>
 #include "../layout_tables/layout.h"
 #include "fallback.h"
+#include "plan.h"
 #include "uprops.h"
 
 /** Whether the face maps the code point to a glyph other than `.notdef`. */
@@ -293,6 +294,10 @@ static GFNT_Result faces_shape_at(const GFNT_Face * const * faces, size_t face_c
   if (!allocator) {
     allocator = gfnt_allocator_default();
   }
+  if ((options->context_before_count && !options->context_before)
+      || (options->context_after_count && !options->context_after)) {
+    return GFNT_ERR_INVALID;
+  }
   if (options->face_features) {
     if (!options->face_feature_counts) {
       return GFNT_ERR_INVALID;
@@ -343,6 +348,7 @@ static GFNT_Result faces_shape_at(const GFNT_Face * const * faces, size_t face_c
     GFNT_ShapeOptions located = resolved;   /* the stretch's face's location, for the ink of its marks */
     GFNT_ShapeFeature * features = NULL;
     GFNT_FaceRun * run = &result.runs[result.count];
+    uint32_t beside[2];
     while (end < count && pick[end] == pick[i]) {
       end++;
     }
@@ -359,6 +365,7 @@ static GFNT_Result faces_shape_at(const GFNT_Face * const * faces, size_t face_c
     part.face_variations = NULL;
     part.face_features = NULL;
     part.face_feature_counts = NULL;
+    gfnt_shape_context_cut(&resolved, codepoints, count, i, end, beside, &part);
     located.variation = part.variation;
     run->face = pick[i];
     run->start = i;
@@ -417,12 +424,14 @@ GFNT_Result gfnt_faces_shape(const GFNT_Face * const * faces, size_t face_count,
 
 /** Shape one level run into @p out, rebased to the whole text. */
 static GFNT_Result bidi_part(const GFNT_Face * const * faces, size_t face_count,
-    const uint32_t * codepoints, size_t start, size_t length, bool rtl,
+    const uint32_t * codepoints, size_t count, size_t start, size_t length, bool rtl,
     const GFNT_ShapeOptions * options, const GFNT_Allocator * allocator,
     GFNT_FaceRuns * out, GFNT_Error * error) {
   GFNT_ShapeOptions part = *options;
+  uint32_t beside[2];
   GFNT_Result r;
 
+  gfnt_shape_context_cut(options, codepoints, count, start, start + length, beside, &part);
   part.direction = rtl ? GFNT_DIRECTION_RTL : GFNT_DIRECTION_LTR;
   r = faces_shape_at(faces, face_count, codepoints + start, length, start, &part,
       allocator, out, error);
@@ -458,6 +467,10 @@ GFNT_Result gfnt_faces_shape_bidi(const GFNT_Face * const * faces,
   }
   if (!options) {
     options = &defaults;
+  }
+  if ((options->context_before_count && !options->context_before)
+      || (options->context_after_count && !options->context_after)) {
+    return GFNT_ERR_INVALID;
   }
   if (!allocator) {
     allocator = gfnt_allocator_default();
@@ -496,7 +509,7 @@ GFNT_Result gfnt_faces_shape_bidi(const GFNT_Face * const * faces,
   }
   run_start[nruns] = count;
   for (size_t k = 0; k < nruns && r == GFNT_OK; k++) {
-    r = bidi_part(faces, face_count, codepoints, run_start[k],
+    r = bidi_part(faces, face_count, codepoints, count, run_start[k],
         run_start[k + 1] - run_start[k], (run_level[k] & 1) != 0, options,
         allocator, &parts[k], error);
     total += parts[k].count;

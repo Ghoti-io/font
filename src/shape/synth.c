@@ -533,6 +533,7 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       size_t to = from + 1, fc = 0;
       GFNT_ShapeOptions s = o;
       GFNT_ShapeFeature * fs;
+      uint32_t beside[2];
 
       while (to < mapped_count && small[to] == small[from]) {
         to++;
@@ -546,6 +547,7 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       else {
         s.features = fs;
         s.feature_count = fc;
+        gfnt_shape_context_cut(&o, mapped, mapped_count, from, to, beside, &s);
         result = gfnt_face_shape_core(face, mapped + from, to - from, &s,
             allocator, &pieces[p], error);
       }

@@ -74,6 +74,7 @@ typedef struct GFNT_ShapeCtx {
   GFNT_LApply * gsub;    ///< For asking `GSUB` what it would do; NULL if the face has none.
   const GFNT_Allocator * allocator;
   bool native_rtl;   ///< The run is in a right-to-left script's own order.
+  bool turned;       ///< The text was turned round before shaping, to be in that order.
   bool oom;          ///< A hook ran out of memory; shaping gives up.
 } GFNT_ShapeCtx;
 
@@ -235,6 +236,21 @@ extern const GFNT_Shaper gfnt_shaper_myanmar;
 extern const GFNT_Shaper gfnt_shaper_hangul;
 
 /** The joining masks the Arabic shaper sets, for a shaper that borrows them. */
+/**
+ * The code point nearest to the end (@p last) or to the start of a text that is not transparent to joining, for what
+ * stands beside a run. False where there is none.
+ */
+bool gfnt_joining_nearest(const uint32_t * codepoints, size_t count, bool last,
+    uint32_t * out);
+
+/**
+ * Give @p part, the options of the stretch [@p from, @p to) of a text that is shaped by @p whole, the letters beside the stretch.
+ * They are kept in @p letters, which has to last as long as @p part is used.
+ */
+void gfnt_shape_context_cut(const GFNT_ShapeOptions * whole,
+    const uint32_t * codepoints, size_t count, size_t from, size_t to,
+    uint32_t letters[2], GFNT_ShapeOptions * part);
+
 void * gfnt_arabic_masks_create(const GFNT_Plan * plan,
     const GFNT_Allocator * allocator);
 void gfnt_arabic_masks_apply(const void * data, GFNT_ShapeCtx * ctx);

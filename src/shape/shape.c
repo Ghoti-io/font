@@ -364,6 +364,11 @@ GFNT_Result gfnt_face_shape(const GFNT_Face * face, const uint32_t * codepoints,
     size_t count, const GFNT_ShapeOptions * options,
     const GFNT_Allocator * allocator, GFNT_ShapedRun * out_run,
     GFNT_Error * error) {
+  if (options && ((options->context_before_count && !options->context_before)
+                     || (options->context_after_count && !options->context_after))) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "a count of the text beside a run, and no text");
+  }
   // Capitals and positions are worked out first, since a face that lacks them
   // has the run shaped in pieces (synth.c); everything else goes straight to
   // the shaper.
@@ -484,6 +489,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   ctx.native_rtl = native_rtl;
   reversed_first = (options->direction == GFNT_DIRECTION_RTL
                        || options->direction == GFNT_DIRECTION_BTT) != native_rtl;
+  ctx.turned = reversed_first;
   if (reversed_first) {
     gfnt_reverse_clusters(chars, count);
   }

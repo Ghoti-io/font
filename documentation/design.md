@@ -2291,7 +2291,10 @@ since `@font-feature-values` names a `font-variant-alternates` value per family.
 A run is shaped by **a shaper chosen from its script** (`shaper.c`): the default,
 the Arabic one for the scripts that join (joining forms from a state machine over
 each letter's joining type, run one feature at a time in the specification's
-order, with Unicode's presentation forms standing in for a font that has none),
+order, with Unicode's presentation forms standing in for a font that has none; the
+machine begins and ends in the text beside the run, `context_before` and
+`context_after`, so a letter cut from its neighbour by a line's end or by another
+face keeps its form, as HarfBuzz does with a buffer's context),
 and Hebrew's (letters and points composed into the presentation forms an old font
 expects, and a `GPOS` believed only if it names the Hebrew script). A shaper
 supplies features and *pauses* between stages, a normalisation mode and hooks, the

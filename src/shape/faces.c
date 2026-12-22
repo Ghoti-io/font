@@ -30,6 +30,7 @@
 #include <ghoti.io/font/shape.h>
 #include <ghoti.io/unicode/bidi.h>
 #include <ghoti.io/unicode/char.h>
+#include <ghoti.io/unicode/norm.h>
 #include <stdlib.h>
 #include <string.h>
 #include "../layout_tables/layout.h"
@@ -68,7 +69,23 @@ static size_t first_covering(const GFNT_Face * const * faces, size_t n,
   return otherwise;
 }
 
-/** Choose a face for each code point: one per cluster where one has it all. */
+/** Whether the face maps every character of the text that draws something. */
+static bool covers_all(const GFNT_Face * face, const uint32_t * cp, size_t count) {
+  for (size_t k = 0; k < count; k++) {
+    if (!gfnt_u_default_ignorable(cp[k]) && !covers(face, cp[k])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** The longest cluster whose composed form is looked for. */
+enum { COMPOSED_MAX = 32 };
+
+/**
+ * Choose a face for each code point: one per cluster where one has it all. A face has a cluster also when it maps
+ * the characters the cluster composes to (CSS Fonts 4, "Cluster matching", step 1.2), which are what the shaper then draws.
+ */
 static void choose(const GFNT_Face * const * faces, size_t n,
     const uint32_t * cp, size_t count, size_t * pick) {
   size_t i = 0;
@@ -84,14 +101,16 @@ static void choose(const GFNT_Face * const * faces, size_t n,
       // Nothing to draw: it goes where the text before it went.
       pick[i] = previous;
     } else {
+      uint32_t composed[COMPOSED_MAX];
+      size_t composed_count = 0;
+      if (end - i > 1 && end - i <= COMPOSED_MAX
+          && (guni_normalize(GUNI_NFC, cp + i, end - i, NULL, composed, COMPOSED_MAX, &composed_count) != GUNI_OK
+              || composed_count >= end - i)) {
+        composed_count = 0;   // nothing in it composes
+      }
       for (size_t f = 0; f < n && whole == n; f++) {
-        size_t k;
-        for (k = i; k < end; k++) {
-          if (!gfnt_u_default_ignorable(cp[k]) && !covers(faces[f], cp[k])) {
-            break;
-          }
-        }
-        if (k == end) {
+        if (covers_all(faces[f], cp + i, end - i)
+            || (composed_count && covers_all(faces[f], composed, composed_count))) {
           whole = f;
         }
       }

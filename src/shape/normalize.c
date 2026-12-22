@@ -363,6 +363,33 @@ static void gfnt_decompose_current(GFNT_NormCtx * c, bool shortest) {
   gfnt_next_char(c, glyph);
 }
 
+/**
+ * How many marks from @p i compose with the starter to a character the font has, or 0. One, as HarfBuzz has it; or
+ * more where the font has neither what the first of them makes nor every one of the marks, but has what they make
+ * together: a letter with two marks, in a font with that letter and not the letter with the first of them.
+ */
+static size_t gfnt_composing_marks(const GFNT_NormCtx * c, const GFNT_LInfo * out, size_t n, size_t i,
+    size_t starter, size_t w, uint32_t * composed, uint32_t * glyph) {
+  uint32_t u = out[starter].unicode;
+  bool wanting = false;
+
+  for (size_t k = i; k < n; k++) {
+    uint32_t next, own = 0;
+
+    if (!(out[k].flags & GFNT_GF_MARK) || !(starter == w - 1 || out[w - 1].mcc < out[k].mcc)
+        || !gfnt_compose_pair(c, u, out[k].unicode, &next)) {
+      return 0;
+    }
+    wanting = wanting || !gfnt_nominal(c, out[k].unicode, &own);
+    if (gfnt_nominal(c, next, glyph) && (k == i || wanting)) {
+      *composed = next;
+      return k - i + 1;
+    }
+    u = next;
+  }
+  return 0;
+}
+
 /** Sort marks by modified combining class, stably, merging the clusters moved. */
 static void gfnt_sort_marks(GFNT_LInfo * info, size_t len, size_t start,
     size_t end) {
@@ -503,14 +530,19 @@ bool gfnt_normalize(const GFNT_Face * face, GFNT_LInfo ** info, size_t * len,
       for (i = 1; i < n; i++) {
         uint32_t composed;
         uint32_t glyph = 0;
+        const size_t marks = gfnt_composing_marks(&c, out, n, i, starter, w, &composed, &glyph);
 
-        if ((out[i].flags & GFNT_GF_MARK)
-            && (starter == w - 1 || out[w - 1].mcc < out[i].mcc)
-            && gfnt_compose_pair(&c, out[starter].unicode, out[i].unicode,
-                   &composed)
-            && gfnt_nominal(&c, composed, &glyph)) {
-          uint32_t old_cluster = out[i].cluster;
+        if (marks) {
+          const uint32_t old_cluster = out[i + marks - 1].cluster;
           size_t j;
+
+          // The marks between two that compose go with them.
+          for (j = i; j + 1 < i + marks; j++) {
+            if (out[j].cluster < out[starter].cluster) {
+              out[starter].cluster = out[j].cluster;
+            }
+          }
+          i += marks - 1;
 
           out[w] = out[i];
           gfnt_merge_clusters(out, w + 1, starter, w + 1);

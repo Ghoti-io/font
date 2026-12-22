@@ -433,7 +433,8 @@ GFNT_API GFNT_Result gfnt_face_rtlm_variant(const GFNT_Face * face, uint32_t gly
  * @brief Shape a text with the first face of a list that has each character.
  *
  * Font fallback. Each cluster (a character and the marks that follow it) goes to
- * the first face whose `cmap` maps all of it. When none does, the base character
+ * the first face whose `cmap` maps all of it, or the characters it composes to (`a` and U+0300 go to a face with
+ * U+00E0 and no U+0300, as CSS Fonts 4 has it). When none does, the base character
  * goes to the first face that has it and each mark the base's face lacks goes to
  * the first face that has the mark, so a stack of combining marks over a letter
  * is drawn with whichever fonts hold the marks. A character no face has is shaped

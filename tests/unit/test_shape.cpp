@@ -5749,6 +5749,31 @@ TEST(ShapeFallback, AClusterStaysInOneFaceWhenOneHasAllOfIt) {
   gfnt_face_runs_free(&out);
 }
 
+TEST(ShapeFallback, AFaceHasAClusterWhenItHasTheCharacterItComposesTo) {
+  Faces f;
+  f.add(small_font({}, 6, {{0xC0, 4}, {0x1EA6, 5}}));          // A to E, and A with a grave and with a circumflex and a grave
+  f.add(small_font({}, 6, {{0x300, 3}, {0x302, 4}, {0x316, 5}}));   // A to E and the three marks
+  const struct {
+    std::vector<uint32_t> text;
+    size_t face, glyphs;
+  } cases[] = {
+      {{'A', 0x300}, 0, 1},
+      {{'A', 0x302, 0x300}, 0, 1},
+      {{'A', 0x302}, 1, 2},          // the first face has not this one
+      {{'B', 0x300}, 1, 2},          // no such character
+      {{'A', 0x300, 0x316}, 1, 3},   // and the first has not the mark that is left
+  };
+  for (const auto & c : cases) {
+    GFNT_FaceRuns out{};
+    ASSERT_EQ(gfnt_faces_shape(f.faces.data(), 2, c.text.data(), c.text.size(), nullptr, nullptr, &out, nullptr), GFNT_OK);
+    ASSERT_EQ(out.count, 1u);
+    EXPECT_EQ(out.runs[0].face, c.face);
+    EXPECT_EQ(out.runs[0].length, c.text.size());
+    EXPECT_EQ(out.runs[0].run.count, c.glyphs);
+    gfnt_face_runs_free(&out);
+  }
+}
+
 TEST(ShapeFallback, ABreakStaysInTheFaceOfTheTextBeforeIt) {
   // It draws nothing, so the face that happens to map it must not be in the line for it.
   Faces f;

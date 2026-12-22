@@ -604,6 +604,7 @@ static GFNT_Result gfnt_avar_variate(const GFNT_Face * face,
   GFNT_Reader map;
   GFNT_Reader store;
   int32_t * deltas;
+  bool mapped = avar->map_offset != 0;
   GFNT_Result result;
 
   if (avar->major < 2 || avar->store_offset == 0 || count == 0) {
@@ -615,7 +616,25 @@ static GFNT_Result gfnt_avar_variate(const GFNT_Face * face,
         &store);
   }
   if (result == GFNT_OK && avar->map_offset != 0) {
+    uint8_t format = 0;
+    uint16_t narrow = 0;
+    uint32_t entries = 1;
+
     result = gfnt_reader_sub(&table, avar->map_offset, GFNT_READER_REST, &map);
+    if (result == GFNT_OK) {
+      result = gfnt_reader_u8_at(&map, 0, &format);
+    }
+    if (result == GFNT_OK && format == 0) {
+      result = gfnt_reader_u16_at(&map, 2, &narrow);
+      entries = narrow;
+    }
+    else if (result == GFNT_OK && format == 1) {
+      result = gfnt_reader_u32_at(&map, 2, &entries);
+    }
+    // A map of no entries says nothing of any axis: each has the row of its own
+    // number, as with no map. Fonts are made with one, and browsers read it so.
+    // (A map of another format is refused where it is read.)
+    mapped = entries != 0;
   }
   if (result != GFNT_OK) {
     return result;
@@ -631,7 +650,7 @@ static GFNT_Result gfnt_avar_variate(const GFNT_Face * face,
     uint32_t inner = (uint32_t)i;
     int64_t delta = 0;
 
-    if (avar->map_offset != 0) {
+    if (mapped) {
       result = gfnt_ivs_map(&map, GFNT_TAG_AVAR, (uint32_t)i, &outer, &inner,
           error);
     }

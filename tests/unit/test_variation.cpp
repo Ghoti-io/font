@@ -2684,6 +2684,26 @@ TEST(Avar2, AnIndexMapChoosesWhichRowMovesWhichAxis) {
   EXPECT_EQ(out[1], 10240);
 }
 
+TEST(Avar2, AnIndexMapWithNoEntriesLeavesEachAxisItsOwnRow) {
+  const std::vector<uint8_t> store = build_store(crossed_store(4096, -4000));
+  Variable without(build_fvar({kWeight, kWidth}, {}),
+      build_avar2({{}, {}}, store));
+  std::vector<GFNT_F2Dot14> own;
+
+  ASSERT_EQ(without.normalise({kWeight650, kWidth125}, &own), GFNT_OK);
+  EXPECT_EQ(own[0], 12288);
+  EXPECT_EQ(own[1], 14384);
+  for (uint8_t format : {0, 1}) {
+    Variable font(build_fvar({kWeight, kWidth}, {}),
+        build_avar2({{}, {}}, store, build_map(format, 0x00, {})));
+    std::vector<GFNT_F2Dot14> out;
+
+    ASSERT_EQ(font.normalise({kWeight650, kWidth125}, &out), GFNT_OK)
+        << int(format);
+    EXPECT_EQ(out, own) << int(format);
+  }
+}
+
 TEST(Avar2, TheStoreIsReadAtTheSegmentMapsOutputNotTheUsersCoordinate) {
   // Weight's segment map sends 0.5 to 0.75 (8192 -> 12288). Row 1 then scales by
   // 0.75: -4000 * 0.75 = -3000, so width 16384 -> 13384.

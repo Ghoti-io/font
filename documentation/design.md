@@ -1112,7 +1112,9 @@ error anywhere.
   output at every axis, rounded once half away from zero, and clamped to -1..1. The
   deltas are all read before any is applied - an axis moved by its own delta must not
   change where the next is read - and a delta's unit is the coordinate's own (2.14).
-  An axis's row is its number, or what the delta-set index map says; fontTools
+  An axis's row is its number, or what the delta-set index map says, and its number
+  again where that map has no entries, as browsers read a font made so (an `HVAR`,
+  `VVAR` or `COLR` map of no entries is still refused); fontTools
   returns "no variation" for an axis past the end of a map where the item variation
   store's own rule takes the last entry, and this library does the latter, which no
   font here distinguishes.

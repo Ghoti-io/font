@@ -345,6 +345,7 @@
 #define gfnt_fontset_match GHOTIIO_FONT(gfnt_fontset_match)
 #define gfnt_fontset_match_family GHOTIIO_FONT(gfnt_fontset_match_family)
 #define gfnt_fontset_match_local GHOTIIO_FONT(gfnt_fontset_match_local)
+#define gfnt_fontmatch_axes GHOTIIO_FONT(gfnt_fontmatch_axes)
 #define gfnt_fontmatch_location GHOTIIO_FONT(gfnt_fontmatch_location)
 #define gfnt_fontmatch_synthesis GHOTIIO_FONT(gfnt_fontmatch_synthesis)
 #define gfnt_fontsynthesis_embolden GHOTIIO_FONT(gfnt_fontsynthesis_embolden)

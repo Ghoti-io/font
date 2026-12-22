@@ -764,6 +764,15 @@ TEST(MatchVariable, TheLocationOfAMatchSetsTheNamedAxesAndLeavesTheRestAtDefault
   EXPECT_NE(coords[2], 0);
   size_t small = 99;
   EXPECT_EQ(gfnt_fontmatch_location(face, &m, coords, 2, &small, nullptr), GFNT_ERR_LIMIT);
+  GFNT_F16Dot16 place[8];
+  ASSERT_EQ(gfnt_fontmatch_axes(face, &m, place, 8, &count, nullptr), GFNT_OK);
+  ASSERT_EQ(count, 3u);
+  EXPECT_EQ(place[0], user[0]);
+  EXPECT_EQ(place[1], user[1]);
+  EXPECT_EQ(place[2], user[2]);
+  EXPECT_EQ(gfnt_fontmatch_axes(face, &m, place, 2, &small, nullptr), GFNT_ERR_LIMIT);
+  EXPECT_EQ(gfnt_fontmatch_axes(nullptr, &m, place, 8, &small, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(small, 99u);
   gfnt_face_free(face);
   gfnt_blob_destroy(blob);
 }

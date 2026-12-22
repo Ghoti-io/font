@@ -173,6 +173,26 @@ GFNT_API GFNT_Result gfnt_fontset_match_family(const GFNT_FontSet * set,
 GFNT_API void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_FontMatch * out_match);
 
 /**
+ * @brief Where a match sets a face on its axes, in user coordinates.
+ *
+ * What ::gfnt_fontmatch_location() normalises: `wght`, `wdth`, `slnt` and `ital` from the
+ * match, each clamped to its axis, and every other axis at its default. For a caller that
+ * sets further axes before ::gfnt_face_normalize(): the whole place has to be normalised at
+ * once, because in a face with `avar` version 2 one axis moves another.
+ *
+ * @param face The face the match chose.
+ * @param match The match.
+ * @param out_user Receives one 16.16 value per axis, in `fvar` order.
+ * @param capacity How many @p out_user holds.
+ * @param out_count Receives the axis count, zero for a face with none.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK, ::GFNT_ERR_INVALID, or ::GFNT_ERR_LIMIT when @p capacity is short.
+ */
+GFNT_API GFNT_Result gfnt_fontmatch_axes(const GFNT_Face * face,
+    const GFNT_FontMatch * match, GFNT_F16Dot16 * out_user, size_t capacity,
+    size_t * out_count, GFNT_Error * error);
+
+/**
  * @brief The normalised coordinates that apply a match to a face.
  *
  * Sets `wght`, `wdth`, `slnt` (the negated oblique angle) and `ital` from @p match, each

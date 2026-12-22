@@ -645,11 +645,10 @@ void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_
   *out_match = m;
 }
 
-GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch * match,
-    GFNT_F2Dot14 * out_coordinates, size_t capacity, size_t * out_count, GFNT_Error * error) {
+GFNT_Result gfnt_fontmatch_axes(const GFNT_Face * face, const GFNT_FontMatch * match,
+    GFNT_F16Dot16 * out_user, size_t capacity, size_t * out_count, GFNT_Error * error) {
   size_t axes = 0;
   size_t i;
-  GFNT_F16Dot16 user[64];
   GFNT_Result result;
 
   if (!face || !match || !out_count) {
@@ -664,7 +663,7 @@ GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch
     *out_count = 0;
     return GFNT_OK;
   }
-  if (axes > capacity || axes > sizeof user / sizeof user[0] || !out_coordinates) {
+  if (axes > capacity || !out_user) {
     return gfnt_error_set(error, GFNT_ERR_LIMIT, 0, 0, GFNT_GLYPH_NONE,
         "more axes than the coordinates have room for");
   }
@@ -686,7 +685,33 @@ GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch
     } else if (axis.tag == GFNT_TAG('i', 't', 'a', 'l')) {
       v = match->italic;
     }
-    user[i] = (GFNT_F16Dot16)clamp64(v, axis.min, axis.max);
+    out_user[i] = (GFNT_F16Dot16)clamp64(v, axis.min, axis.max);
+  }
+  *out_count = axes;
+  return GFNT_OK;
+}
+
+GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face, const GFNT_FontMatch * match,
+    GFNT_F2Dot14 * out_coordinates, size_t capacity, size_t * out_count, GFNT_Error * error) {
+  size_t axes = 0;
+  GFNT_F16Dot16 user[64];
+  GFNT_Result result;
+
+  if (!out_count) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no face, match or place for the count");
+  }
+  result = gfnt_fontmatch_axes(face, match, user, sizeof user / sizeof user[0], &axes, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (axes == 0) {
+    *out_count = 0;
+    return GFNT_OK;
+  }
+  if (axes > capacity || !out_coordinates) {
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, 0, 0, GFNT_GLYPH_NONE,
+        "more axes than the coordinates have room for");
   }
   result = gfnt_face_normalize(face, user, axes, out_coordinates, capacity, error);
   if (result == GFNT_OK) {

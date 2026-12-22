@@ -2391,7 +2391,8 @@ specification's "Default Caseless Matching"), against the typographic family and
 (name ID 1), and a name no family has is followed once through the set's alias table, which is
 where a caller maps a generic family. A variable face takes part as the range its axes cover, so a
 face whose `wght` spans 100 to 900 is every weight in between, and the match reports the value to
-set each axis to; `gfnt_fontmatch_location()` turns it into coordinates. Two readings of the
+set each axis to; `gfnt_fontmatch_location()` turns it into coordinates, and
+`gfnt_fontmatch_axes()` gives the place before it is normalized, for a caller that sets more axes. Two readings of the
 specification are noted in the source: its fourth style step says "italic values less than 1"
 for a small oblique request, read here as "up to 1" because an italic face is 1; and a tie is the
 first face in the set. A CSS `local()` source is `gfnt_fontset_match_local()`: the record keeps each

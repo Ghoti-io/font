@@ -184,6 +184,71 @@ GFNT_API GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
     const GFNT_Limits * limits, const GFNT_Allocator * allocator,
     GFNT_Face ** out_face, GFNT_Error * error);
 
+/** @brief A range of code points, both ends in it. */
+typedef struct GFNT_CodeRange {
+  uint32_t first; ///< The first.
+  uint32_t last;  ///< The last.
+} GFNT_CodeRange;
+
+/**
+ * @brief What a style sheet says of a face over what its file does: the descriptors of a CSS `@font-face` rule that change what the
+ *   face answers. A zeroed one says nothing.
+ */
+typedef struct GFNT_FaceDescriptors {
+  /**
+   * `unicode-range`: the characters the face is for, sorted and apart. ::gfnt_face_glyph_for_codepoint() and
+   * ::gfnt_face_variation_glyph() map no other, so a list of faces goes on to the next one for them. NULL for all.
+   * ("The effective character map is the intersection of the codepoints defined by 'unicode-range' with the font's character
+   * map", CSS Fonts 4.)
+   */
+  const GFNT_CodeRange * ranges;
+  size_t range_count;             ///< How many; 0 with a NULL @p ranges.
+  bool has_ascent;                ///< Whether `ascent-override` is a percentage.
+  bool has_descent;               ///< Whether `descent-override` is.
+  bool has_line_gap;              ///< Whether `line-gap-override` is.
+  /**
+   * The metrics that take the place of the font's, whatever policy ::gfnt_face_line_metrics() is asked for and at every
+   * location, as parts of the size (`ascent-override: 90%` is 0.9). Positive or zero, the descent too. They are
+   * answered in font units, each at its nearest.
+   */
+  GFNT_F16Dot16 ascent;
+  GFNT_F16Dot16 descent;          ///< See @p ascent.
+  GFNT_F16Dot16 line_gap;         ///< See @p ascent.
+  /**
+   * `size-adjust` as a ratio (110% is 1.1), or 0 with @p has_size_adjust false. It is not applied here, for what the face
+   * answers is in font units: whoever sets text in the face multiplies its size by ::gfnt_face_size_adjust().
+   */
+  GFNT_F16Dot16 size_adjust;
+  bool has_size_adjust;           ///< Whether @p size_adjust is given (it may be 0).
+} GFNT_FaceDescriptors;
+
+/**
+ * @brief ::gfnt_face_load() of a face that a style sheet describes.
+ *
+ * Several described faces may be loaded from one blob: each has its own descriptors.
+ *
+ * @param blob As ::gfnt_face_load().
+ * @param index As ::gfnt_face_load().
+ * @param descriptors What is said of the face, copied; NULL for nothing.
+ * @param limits As ::gfnt_face_load().
+ * @param allocator As ::gfnt_face_load().
+ * @param out_face As ::gfnt_face_load().
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return As ::gfnt_face_load(); ::GFNT_ERR_INVALID also for ranges that are not sorted and apart or that end past U+10FFFF, and
+ *   for a negative metric or ratio.
+ */
+GFNT_API GFNT_Result gfnt_face_load_described(const GFNT_Blob * blob, size_t index,
+    const GFNT_FaceDescriptors * descriptors, const GFNT_Limits * limits,
+    const GFNT_Allocator * allocator, GFNT_Face ** out_face, GFNT_Error * error);
+
+/**
+ * @brief What the size of text set in the face is multiplied by: `size-adjust` as it was described, else 1.
+ *
+ * @param face The face, or NULL.
+ * @return The ratio, 16.16.
+ */
+GFNT_API GFNT_F16Dot16 gfnt_face_size_adjust(const GFNT_Face * face);
+
 /**
  * @brief Release a face. The blob is left alone.
  *
@@ -303,7 +368,7 @@ GFNT_API GFNT_Result gfnt_face_table_checksum(const GFNT_Face * face,
 /**
  * @brief Write the face's directory to a stream, one table per line.
  *
- * The `_dump` every top-level parsed object has (CONVENTIONS.md section 3),
+ * The `_dump` every top-level parsed object has,
  * and the input `ttx_diff` compares against fontTools.
  *
  * @param face The face.

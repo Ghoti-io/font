@@ -127,6 +127,7 @@ struct GFNT_Face {
   const GFNT_Allocator * allocator; ///< Where this face came from.
   GFNT_Limits limits;               ///< A copy of the caller's caps.
   size_t index;                     ///< Which face of the collection.
+  GFNT_FaceDescriptors described;   ///< What the loader's caller said of it; its ranges are the face's own.
   GFNT_Tag flavour;                 ///< The sfnt version.
   size_t directory_offset;          ///< Where this face's offset table is.
   GFNT_SfntTable * tables;          ///< Directory entries, in file order.
@@ -185,6 +186,15 @@ struct GFNT_Face {
   GFNT_Cached name_cmap_state;      ///< The characters the glyph names give, built on first use.
   GFNT_NameCmap name_cmap;
 };
+
+/** Whether the face's `unicode-range` (GFNT_FaceDescriptors::ranges) has @p codepoint. */
+bool gfnt_face_is_for(const GFNT_Face * face, uint32_t codepoint);
+
+/**
+ * ::gfnt_face_glyph_for_codepoint() whatever characters the face is described to be for: for what is measured on the font's own
+ * letters.
+ */
+GFNT_Result gfnt_face_glyph_in_file(const GFNT_Face * face, uint32_t codepoint, uint32_t * out_glyph, GFNT_Error * error);
 
 /**
  * Which outline format a face carries, if either.

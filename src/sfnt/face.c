@@ -32,6 +32,8 @@
  * the Apple TrueType Reference Manual, "TrueType Collections".
  */
 
+#include <string.h>
+
 #include <ghoti.io/cutil/safemath.h>
 #include <ghoti.io/font/macros.h>
 #include "../bitmap/bitmap.h"
@@ -474,6 +476,79 @@ GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
   return GFNT_OK;
 }
 
+/** Whether @p d is what gfnt_face_load_described() takes. */
+static bool gfnt_descriptors_valid(const GFNT_FaceDescriptors * d) {
+  if (!d->ranges != !d->range_count || d->ascent < 0 || d->descent < 0 || d->line_gap < 0 || d->size_adjust < 0) {
+    return false;
+  }
+  for (size_t i = 0; i < d->range_count; i++) {
+    if (d->ranges[i].first > d->ranges[i].last || d->ranges[i].last > 0x10FFFF
+        || (i && d->ranges[i].first <= d->ranges[i - 1].last)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+GFNT_Result gfnt_face_load_described(const GFNT_Blob * blob, size_t index,
+    const GFNT_FaceDescriptors * descriptors, const GFNT_Limits * limits,
+    const GFNT_Allocator * allocator, GFNT_Face ** out_face, GFNT_Error * error) {
+  GFNT_Face * face = NULL;
+  GFNT_CodeRange * ranges = NULL;
+  GFNT_Result result;
+
+  gfnt_error_clear(error);
+  if (!out_face || (descriptors && !gfnt_descriptors_valid(descriptors))) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "nowhere to put the face, or descriptors that are out of range");
+  }
+  result = gfnt_face_load(blob, index, limits, allocator, &face, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (descriptors) {
+    if (descriptors->range_count) {
+      if (descriptors->range_count <= SIZE_MAX / sizeof *ranges) {
+        ranges = face->allocator->malloc_fn(face->allocator->ctx, descriptors->range_count * sizeof *ranges);
+      }
+      if (!ranges) {
+        gfnt_face_free(face);
+        return gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+            "copying the ranges of a described face");
+      }
+      memcpy(ranges, descriptors->ranges, descriptors->range_count * sizeof *ranges);
+    }
+    face->described = *descriptors;
+    face->described.ranges = ranges;
+  }
+  *out_face = face;
+  return GFNT_OK;
+}
+
+GFNT_F16Dot16 gfnt_face_size_adjust(const GFNT_Face * face) {
+  return face && face->described.has_size_adjust ? face->described.size_adjust : 0x10000;
+}
+
+bool gfnt_face_is_for(const GFNT_Face * face, uint32_t codepoint) {
+  const GFNT_FaceDescriptors * d = &face->described;
+  size_t lo = 0, hi = d->range_count;
+
+  if (!d->ranges) {
+    return true;
+  }
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+
+    if (codepoint > d->ranges[mid].last) {
+      lo = mid + 1;
+    }
+    else {
+      hi = mid;
+    }
+  }
+  return lo < d->range_count && codepoint >= d->ranges[lo].first;
+}
+
 void gfnt_face_free(GFNT_Face * face) {
   const GFNT_Allocator * allocator;
 
@@ -505,6 +580,7 @@ void gfnt_face_free(GFNT_Face * face) {
   gfnt_fvar_release(allocator, &face->fvar);
   gfnt_avar_release(allocator, &face->avar);
   allocator->free_fn(allocator->ctx, face->tables);
+  allocator->free_fn(allocator->ctx, (void *)face->described.ranges);
   // The caller's blob is left alone - every other face of a collection is still
   // using it - and a blob this face derived for itself is destroyed, because
   // nobody else has ever seen it.

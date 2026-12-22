@@ -255,6 +255,15 @@ before any variation table is parsed - because adding the
 parameter later is a break across the whole API and adding it now is an
 unused argument (§7.7).
 
+**A described face** (`gfnt_face_load_described()`) is one a style sheet says something of over its file: the descriptors of a
+CSS `@font-face` rule that change what a face answers. They belong to the face and not to a call, because the rule describes
+the face wherever it is used, and one file may be described twice. `unicode-range` narrows the character map, so shaping
+through a list of faces goes on to the next one with no rule of its own; the automatic hinter still measures the font's own
+letters. `ascent-override`, `descent-override` and `line-gap-override` replace what every line-metrics policy answers, in
+font units, so each is within half a unit of its percentage. `size-adjust` is only kept (`gfnt_face_size_adjust()`):
+everything a face answers is in font units, and whoever multiplies by a size multiplies by this too. The descriptors that
+choose a face (`font-weight`, `font-style`, `src`) are for whoever holds the rules, not for the face.
+
 ### 5.4 `GFNT_Glyph` is a tagged union
 
 Five different things can come back for one glyph id, and a caller that cannot

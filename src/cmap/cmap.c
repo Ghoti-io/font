@@ -512,7 +512,7 @@ GFNT_Result gfnt_face_variation_glyph(const GFNT_Face * face, uint32_t base,
   }
   *out_kind = GFNT_UVS_NONE;
   *out_glyph = 0;
-  if (!gfnt_face_has_table(face, GFNT_CMAP_TAG)) {
+  if (!gfnt_face_has_table(face, GFNT_CMAP_TAG) || !gfnt_face_is_for(face, base)) {
     return GFNT_OK;
   }
   result = gfnt_cmap_open(face, &cmap, &count, error);
@@ -634,6 +634,16 @@ GFNT_Result gfnt_face_variation_glyph(const GFNT_Face * face, uint32_t base,
 }
 
 GFNT_Result gfnt_face_glyph_for_codepoint(const GFNT_Face * face,
+    uint32_t codepoint, uint32_t * out_glyph, GFNT_Error * error) {
+  if (face && out_glyph && !gfnt_face_is_for(face, codepoint)) {
+    gfnt_error_clear(error);
+    *out_glyph = 0;
+    return GFNT_OK;
+  }
+  return gfnt_face_glyph_in_file(face, codepoint, out_glyph, error);
+}
+
+GFNT_Result gfnt_face_glyph_in_file(const GFNT_Face * face,
     uint32_t codepoint, uint32_t * out_glyph, GFNT_Error * error) {
   GFNT_CmapSubtable best;
   GFNT_Result result;

@@ -900,7 +900,7 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
   const GFNT_Allocator * a = face->allocator;
   bool found = false;
 
-  if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
+  if (gfnt_face_glyph_in_file(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
     return false;
   }
   GFNT_Result loaded = gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL);
@@ -986,7 +986,7 @@ static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * 
   int32_t best = 0;
 
   *widest = 0;
-  if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
+  if (gfnt_face_glyph_in_file(face, cp, &glyph, NULL) != GFNT_OK || glyph == 0) {
     return 0;
   }
   GFNT_Result loaded = gfnt_face_glyph_outline(face, glyph, variation, NULL, &outline, NULL);
@@ -1118,7 +1118,7 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
   uint32_t mapped = 0;
 
   if (standard && af_blue_strings[sc].standard[1]
-      && (gfnt_face_glyph_for_codepoint(face, standard, &mapped, NULL) != GFNT_OK || mapped == 0)) {
+      && (gfnt_face_glyph_in_file(face, standard, &mapped, NULL) != GFNT_OK || mapped == 0)) {
     standard = af_blue_strings[sc].standard[1];
   }
   script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest, oom);
@@ -1204,7 +1204,7 @@ static GFNT_Result af_script_map(const GFNT_Face * face, GFNT_Autofit * af) {
       for (uint32_t cp = af_ranges[sc][r]; af_ranges[sc][r] && cp <= af_ranges[sc][r + 1]; ++cp) {
         uint32_t glyph = 0;
 
-        if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count
+        if (gfnt_face_glyph_in_file(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count
             && af->script_of[glyph] == 0xFF) {
           af->script_of[glyph] = (uint8_t)sc;
         }
@@ -1318,7 +1318,7 @@ static GFNT_Result af_nonbase_map(const GFNT_Face * face, GFNT_Autofit * af) {
     for (uint32_t cp = af_nonbase_ranges[r][0]; cp <= af_nonbase_ranges[r][1]; ++cp) {
       uint32_t glyph = 0;
 
-      if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
+      if (gfnt_face_glyph_in_file(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
         af->nonbase[glyph] |= AF_NONBASE;
       }
     }
@@ -1334,7 +1334,7 @@ static GFNT_Result af_nonbase_map(const GFNT_Face * face, GFNT_Autofit * af) {
       for (uint32_t cp = ranges[r][0]; cp <= ranges[r][1]; ++cp) {
         uint32_t glyph = 0;
 
-        if (gfnt_face_glyph_for_codepoint(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
+        if (gfnt_face_glyph_in_file(face, cp, &glyph, NULL) == GFNT_OK && glyph != 0 && glyph < count) {
           af->nonbase[glyph] |= (uint8_t)flags[t];
         }
       }
@@ -1395,7 +1395,7 @@ GFNT_Result gfnt_autofit_create(const GFNT_Face * face, uint32_t ppem, const GFN
   // asked here, so that no memory for it fails the hinter rather than leaving it
   // with no letters to measure.
   uint32_t first = 0;
-  bool oom = gfnt_face_glyph_for_codepoint(face, 'o', &first, NULL) == GFNT_ERR_OOM;
+  bool oom = gfnt_face_glyph_in_file(face, 'o', &first, NULL) == GFNT_ERR_OOM;
 
   for (int sc = 0; sc < AF_SCRIPTS; ++sc) {
     af_script_build(face, af, sc, scale, &oom);

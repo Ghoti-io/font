@@ -718,7 +718,7 @@ GFNT_Result gfnt_face_mvar_value(const GFNT_Face * face, GFNT_Tag tag,
   return GFNT_OK;
 }
 
-GFNT_Result gfnt_face_line_metrics(const GFNT_Face * face,
+static GFNT_Result gfnt_line_metrics_of_font(const GFNT_Face * face,
     GFNT_LineMetricsPolicy policy, const GFNT_Variation * variation,
     GFNT_LineMetrics * out_metrics, GFNT_Error * error) {
   GFNT_LineMetrics metrics;
@@ -784,4 +784,36 @@ GFNT_Result gfnt_face_line_metrics(const GFNT_Face * face,
     *out_metrics = metrics;
   }
   return result;
+}
+
+/** A part of the em in font units, to the nearest. */
+static int32_t gfnt_em_part(GFNT_F16Dot16 part, uint16_t units) {
+  int64_t value = ((int64_t)part * units + 0x8000) >> 16;
+
+  return value > INT32_MAX ? INT32_MAX : (int32_t)value;
+}
+
+GFNT_Result gfnt_face_line_metrics(const GFNT_Face * face,
+    GFNT_LineMetricsPolicy policy, const GFNT_Variation * variation,
+    GFNT_LineMetrics * out_metrics, GFNT_Error * error) {
+  GFNT_LineMetrics metrics;
+  uint16_t units = 0;
+  GFNT_Result result = gfnt_line_metrics_of_font(face, policy, variation, out_metrics ? &metrics : NULL, error);
+
+  if (result != GFNT_OK) {
+    return result;
+  }
+  const GFNT_FaceDescriptors * d = &face->described;
+
+  if (d->has_ascent || d->has_descent || d->has_line_gap) {
+    result = gfnt_face_units_per_em(face, &units, error);
+    if (result != GFNT_OK) {
+      return result;
+    }
+    metrics.ascent = d->has_ascent ? gfnt_em_part(d->ascent, units) : metrics.ascent;
+    metrics.descent = d->has_descent ? -gfnt_em_part(d->descent, units) : metrics.descent;
+    metrics.line_gap = d->has_line_gap ? gfnt_em_part(d->line_gap, units) : metrics.line_gap;
+  }
+  *out_metrics = metrics;
+  return GFNT_OK;
 }

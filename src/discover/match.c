@@ -437,7 +437,22 @@ void gfnt_fontquery_init(GFNT_FontQuery * query) {
   }
 }
 
-static GFNT_Result match_one(const GFNT_FontSet * set, const char * family,
+/** Whether a name is spelled as one of CSS's generic families, which are ASCII case-insensitive keywords (CSS Fonts 4). */
+static bool generic_keyword(const char * name) {
+  static const char * const keywords[] = {"serif", "sans-serif", "cursive", "fantasy", "monospace", "system-ui", "math", "emoji",
+      "fangsong", "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"};
+  size_t i;
+
+  for (i = 0; i < sizeof keywords / sizeof keywords[0]; i++) {
+    if (name_is(keywords[i], name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** @p named says that the family was written as a name, so that a generic one's alias is not its. */
+static GFNT_Result match_one(const GFNT_FontSet * set, const char * family, bool named,
     const GFNT_FontQuery * q, const GFNT_Allocator * allocator, GFNT_FontMatch * out,
     bool * found, GFNT_Error * error) {
   const size_t total = gfnt_fontset_count(set);
@@ -459,7 +474,7 @@ static GFNT_Result match_one(const GFNT_FontSet * set, const char * family,
         "allocating the faces of a family");
   }
   result = match_name(set, family, q, allocator, recs, indices, out, found);
-  if (result == GFNT_OK && !*found
+  if (result == GFNT_OK && !*found && !(named && generic_keyword(family))
       && gfnt_fontset_resolve_alias(set, family, &alias, NULL) == GFNT_OK
       && alias && strcmp(alias, family) != 0) {
     result = match_name(set, alias, q, allocator, recs, indices, out, found);
@@ -510,7 +525,7 @@ GFNT_Result gfnt_fontset_match_family(const GFNT_FontSet * set, const char * fam
   if (!allocator) {
     allocator = gfnt_allocator_default();
   }
-  result = match_one(set, family, query, allocator, out_match, out_found, error);
+  result = match_one(set, family, false, query, allocator, out_match, out_found, error);
   out_match->family = 0;
   return result;
 }
@@ -535,7 +550,8 @@ GFNT_Result gfnt_fontset_match(const GFNT_FontSet * set, const GFNT_FontQuery * 
       return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
           "a NULL family name");
     }
-    result = match_one(set, query->families[i], query, allocator, out_match, out_found, error);
+    result = match_one(set, query->families[i], query->family_named && query->family_named[i], query, allocator, out_match,
+        out_found, error);
     if (result != GFNT_OK) {
       return result;
     }

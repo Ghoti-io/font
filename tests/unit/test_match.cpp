@@ -500,6 +500,30 @@ TEST(MatchFamily, ANameNoFamilyHasIsFollowedThroughTheAliasTable) {
   EXPECT_EQ(f.pick(query("monospace")), "");
 }
 
+// `font-family: "serif"` names a family of that name, which an alias made for the generic one is not; an alias of any other name is,
+// and a query that does not say is taken as the keyword.
+TEST(MatchFamily, ANameSpelledAsAGenericFamilyIsNotThatFamily) {
+  Fonts f;
+  Spec a;
+  a.family = "DejaVu Sans";
+  a.label = "dv";
+  f.add(a);
+  f.scan({{"sans-serif", "DejaVu Sans"}, {"Arial", "DejaVu Sans"}});
+  const bool name[] = {true}, keyword[] = {false};
+  GFNT_FontQuery q = query("sans-serif");
+  EXPECT_EQ(f.pick(q), "dv");
+  q.family_named = keyword;
+  EXPECT_EQ(f.pick(q), "dv");
+  q.family_named = name;
+  EXPECT_EQ(f.pick(q), "");
+  GFNT_FontQuery upper = query("Sans-Serif");
+  upper.family_named = name;
+  EXPECT_EQ(f.pick(upper), "");
+  GFNT_FontQuery arial = query("Arial");
+  arial.family_named = name;
+  EXPECT_EQ(f.pick(arial), "dv");
+}
+
 TEST(MatchFamily, AFaceThatTiesIsTheFirstInTheSet) {
   Fonts f;
   Spec a;

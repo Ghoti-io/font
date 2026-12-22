@@ -88,6 +88,12 @@ typedef struct GFNT_FontQuery {
    */
   GFNT_F16Dot16 oblique_angle;
   bool oblique_angle_set;        ///< Whether @p oblique_angle was given.
+  /**
+   * Which of @p families were written as the names of families, not as generic ones: @p family_count of them, or NULL where that
+   * is not known, and a generic family's keyword is then taken for the generic family. A name spelled as such a keyword (CSS's
+   * `font-family: "serif"`) is not that generic family, so ::gfnt_fontset_match() does not try the set's alias for it.
+   */
+  const bool * family_named;
 } GFNT_FontQuery;
 
 /**

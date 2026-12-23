@@ -1,5 +1,5 @@
 Name: Ghoti.io Font(BRANCH)
-Description: Fonts: every file family, shaping, rasterisation and paragraph layout
+Description: Fonts: every file family, shaping, rasterization and discovery
 Version: (VERSION)
 URL: https://github.com/Ghoti-io/font
 Libs: -L(PC_LIB_DIR) -l(SUITE)-(PROJECT)(BRANCH)

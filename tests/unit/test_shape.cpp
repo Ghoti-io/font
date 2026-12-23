@@ -7837,6 +7837,29 @@ TEST(ShapeSynthesis, AHorizontalCompositionFitsOneEmWithTheFacesWidthVariantsOrC
   gfnt_shaped_run_free(&partial);
 }
 
+TEST(ShapeSynthesis, AHorizontalCompositionIsInTheDirectionAsked) {
+  // Of the four directions, only right to left turns the composition's characters round, compressed (three) or not (two).
+  Font f(caps_font());
+  ASSERT_EQ(f.result, GFNT_OK);
+  for (const auto direction : {GFNT_DIRECTION_LTR, GFNT_DIRECTION_RTL, GFNT_DIRECTION_TTB, GFNT_DIRECTION_BTT}) {
+    for (const size_t count : {2u, 3u}) {
+      GFNT_ShapeOptions o{};
+      o.script = GFNT_TAG('l', 'a', 't', 'n');
+      o.direction = direction;
+      o.combine_upright = true;
+      const std::vector<uint32_t> text = {'A', 'B', 'C'};
+      GFNT_ShapedRun run{};
+      ASSERT_EQ(gfnt_face_shape(f.face, text.data(), count, &o, nullptr, &run, nullptr), GFNT_OK);
+      ASSERT_EQ(run.count, count);
+      const bool turned = direction == GFNT_DIRECTION_RTL;
+      EXPECT_EQ(run.glyphs[0].cluster, turned ? count - 1 : 0) << direction;
+      EXPECT_EQ(run.glyphs[0].glyph, turned ? count : 1) << direction;
+      EXPECT_EQ(run.combine_scale, count == 3 ? 10922 : 0) << direction;
+      gfnt_shaped_run_free(&run);
+    }
+  }
+}
+
 // --- one glyph's `rtlm` form ---------------------------------------------------------
 
 namespace {

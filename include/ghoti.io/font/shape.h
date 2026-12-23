@@ -210,8 +210,8 @@ typedef struct GFNT_ShapeOptions {
   /**
    * Shape the run as one horizontal composition that takes the space of a
    * single character in vertical text (CSS Writing Modes 4,
-   * `text-combine-upright`): left to right whatever @p direction says, and no
-   * wider than one em. When it would be wider, the face's width variants are
+   * `text-combine-upright`): from right to left where @p direction is
+   * ::GFNT_DIRECTION_RTL, else from left to right, and no wider than one em. When it would be wider, the face's width variants are
    * used if the feature changes the glyph of every visible character (`hwid`
    * for two characters, `twid` for three, `qwid` for four or more: "OpenType
    * implementations must use width-specific variants ... in cases where those

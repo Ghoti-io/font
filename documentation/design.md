@@ -2228,7 +2228,8 @@ the scales (`small_caps_scale`, `position_scale`, 2.14): the caller draws the
 glyph's outline at that fraction of the size.
 
 `GFNT_ShapeOptions::combine_upright` shapes a run as CSS Writing Modes 4's
-`text-combine-upright` composition: left to right whatever the direction, with
+`text-combine-upright` composition: a horizontal run, from right to left where the
+direction is that and else from left to right (the vertical directions too), with
 capitals and positions as asked, and no wider than one em. A composition that is
 wider takes the face's width variants (`hwid` for two characters, `twid` for
 three, `qwid` for four or more) when the feature changes every visible

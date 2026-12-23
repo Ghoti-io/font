@@ -685,10 +685,12 @@ GFNT_Result gfnt_shape_combine(const GFNT_Face * face,
     upem = 1000;
   }
   // "composed horizontally (ignoring letter-spacing and any forced line breaks,
-  // but using the specified font settings)": left to right, capitals and
-  // positions as asked.
+  // but using the specified font settings)": a horizontal run, from right to left where
+  // the caller says so, with capitals and positions as asked.
   o.combine_upright = false;
-  o.direction = GFNT_DIRECTION_LTR;
+  if (o.direction != GFNT_DIRECTION_RTL) {
+    o.direction = GFNT_DIRECTION_LTR;
+  }
   memset(&run, 0, sizeof run);
   result = gfnt_face_shape(face, codepoints, count, &o, allocator, &run, error);
   if (result != GFNT_OK || run_width(&run) <= upem) {

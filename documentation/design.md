@@ -403,15 +403,16 @@ rebuilt `glyf`. **Implemented** (`src/blob/woff2.c`) as a wrapper undone beside
 WOFF 1's in `gfnt_face_load()`. A collection comes out as a `ttcf` with each
 shared table stored once, and `gfnt_face_count()` reads its face count from the
 directory without decompressing. Every directory and stream rule the specification
-makes a decoder reject is rejected (reserved fields, `UIntBase128` forms, the
-transform versions, a stream that decompresses to other than the stated total, a
+makes a decoder reject is rejected (`UIntBase128` forms, the transform
+versions, bytes between or after the blocks that are not the zeros that align them,
+a font of a collection with the `loca` of another `glyf`, a stream that decompresses to other than the stated total, a
 composite without its box, an empty glyph with one, a `loca` that does not fit its
 format), and every table checksum and `checkSumAdjustment` is recomputed. Four
 departures, each because real files need them: the `loca` is **not** required to
 follow `glyf` in the directory (fontTools writes the directory in tag order, which
 puts `head` between them, and browsers load those files); `glyf`'s `origLength`
-and the header's `totalSfntSize` are reference values and are ignored, as the
-specification says; a collection's `checkSumAdjustment` is left as stored (the
+and the header's `totalSfntSize` are reference values and are ignored, and the
+header's reserved field too, as the specification says; a collection's `checkSumAdjustment` is left as stored (the
 specification does not say which of its fonts it sums); and the glyph-table
 header's first field, which a later revision may use as a version, is ignored.
 fontTools is the only oracle, because no HarfBuzz tool reads WOFF 2:

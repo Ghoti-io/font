@@ -604,7 +604,8 @@ TEST(Woff2, TheHeaderIsHeldToTheFormat) {
     bytes.replace(at, value.size(), value);
     return bytes;
   };
-  EXPECT_EQ(load_result(with(14, be(1, 2))), GFNT_ERR_CORRUPT) << "reserved";
+  EXPECT_EQ(load_result(with(14, be(1, 2))), GFNT_OK)
+      << "a decoder must not refuse a reserved field that is not zero";
   EXPECT_EQ(load_result(with(8, be(uint32_t(good.size() + 1), 4))), GFNT_ERR_CORRUPT)
       << "longer than the file";
   EXPECT_EQ(load_result(with(12, be(0, 2))), GFNT_ERR_CORRUPT) << "no tables";
@@ -837,10 +838,59 @@ TEST(Woff2, ACollectionDirectoryIsHeldToTheFormat) {
       GFNT_ERR_CORRUPT) << "more tables than the directory has";
 }
 
-TEST(Woff2, BytesAfterTheStatedEndAreTolerated) {
+TEST(Woff2, AFontOfACollectionHasTheLocaOfItsGlyf) {
+  Woff2Spec spec = valid_spec();
+  const Entry glyf = spec.tables[0], loca = spec.tables[1];
+  spec.tables.push_back(glyf);
+  spec.tables.push_back(loca);
+  spec.flavor = 0x74746366;
+  auto two = [&](uint32_t first, uint32_t second) {
+    spec.collection = be(0x00010000, 4) + u255(2);
+    for (const auto & pair : {std::pair<uint32_t, uint32_t>{0, first}, {5, second}}) {
+      spec.collection += u255(5) + be(0x00010000, 4) + u255(pair.first) + u255(pair.second)
+          + u255(2) + u255(3) + u255(4);
+    }
+    return load_result(make_woff2(spec));
+  };
+  EXPECT_EQ(two(1, 6), GFNT_OK);
+  EXPECT_EQ(two(6, 1), GFNT_ERR_CORRUPT) << "each with the other's";
+}
+
+TEST(Woff2, NothingButPaddingIsBetweenTheBlocks) {
+  // The control with blocks after its tables: `gap` bytes, the metadata, `gap2` bytes, the private data, `rest` bytes.
+  const std::string good = make_woff2(valid_spec());
+  const size_t pad = (4 - good.size() % 4) % 4;
+  auto with = [&](const std::string & gap, const std::string & meta, const std::string & gap2,
+      const std::string & priv, const std::string & rest) {
+    std::string bytes = good + gap;
+    const size_t meta_at = bytes.size();
+    bytes += meta + gap2;
+    const size_t priv_at = bytes.size();
+    bytes += priv + rest;
+    if (!meta.empty()) bytes.replace(28, 8, be(uint32_t(meta_at), 4) + be(uint32_t(meta.size()), 4));
+    if (!priv.empty()) bytes.replace(40, 8, be(uint32_t(priv_at), 4) + be(uint32_t(priv.size()), 4));
+    bytes.replace(8, 4, be(uint32_t(bytes.size()), 4));
+    return load_result(bytes);
+  };
+  const std::string to4 = zeros(pad), four = zeros(4);
+  EXPECT_EQ(with("", "", "", "", ""), GFNT_OK);
+  EXPECT_EQ(with(to4, "", "", "", ""), GFNT_OK) << "padded to four bytes";
+  EXPECT_EQ(with(to4, "meta", "", "", ""), GFNT_OK);
+  EXPECT_EQ(with(to4, "", "", "priv", ""), GFNT_OK);
+  EXPECT_EQ(with(to4, "me", zeros(2), "priv", ""), GFNT_OK);
+  EXPECT_EQ(with(to4 + four, "", "", "", ""), GFNT_ERR_CORRUPT) << "after the tables";
+  EXPECT_EQ(with(to4 + four, "meta", "", "", ""), GFNT_ERR_CORRUPT) << "before the metadata";
+  EXPECT_EQ(with(to4 + four, "", "", "priv", ""), GFNT_ERR_CORRUPT) << "before the private data";
+  EXPECT_EQ(with(to4, "meta", four, "priv", ""), GFNT_ERR_CORRUPT) << "between the two";
+  EXPECT_EQ(with(to4, "me", "xx", "priv", ""), GFNT_ERR_CORRUPT) << "padding that is not zeros";
+  EXPECT_EQ(with(to4, "meta", "", "", four), GFNT_ERR_CORRUPT) << "after the metadata";
+  EXPECT_EQ(with(to4, "", "", "priv", four), GFNT_ERR_CORRUPT) << "after the private data";
+}
+
+TEST(Woff2, BytesAfterTheStatedEndAreRefused) {
   std::string bytes = make_woff2(valid_spec());
   bytes.append("trailing");
-  EXPECT_EQ(load_result(bytes), GFNT_OK);
+  EXPECT_EQ(load_result(bytes), GFNT_ERR_CORRUPT);
 }
 
 TEST(Woff2, AnAllocationFailureAnywhereIsReported) {

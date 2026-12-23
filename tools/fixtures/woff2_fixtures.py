@@ -98,7 +98,10 @@ def container(flavor, tables, collection=None, meta=None, private=None,
             directory += b"".join(u255(i) for i in indices)
     stream = b"".join(t.stream for t in tables)
     packed = brotli.compress(stream, mode=brotli.MODE_FONT, quality=11)
-    body = pad4(packed) if (meta or private) else packed
+    body = packed
+    if meta or private:
+        # A block starts at a multiple of four in the file, not in the data.
+        body += b"\0" * (-(48 + len(directory) + len(packed)) % 4)
     cursor = 48 + len(directory) + len(body)
     meta_off = meta_len = meta_orig = priv_off = priv_len = 0
     tail = b""

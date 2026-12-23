@@ -139,6 +139,24 @@ static const uint8_t * gfnt_w2_take(GFNT_W2Cur * c, size_t count) {
   return at;
 }
 
+/**
+ * Whether a block at @p at follows one that ends at @p end: the next four-byte
+ * boundary, with nothing but zeros up to it.
+ */
+static bool gfnt_w2_follows(const GFNT_W2 * w, uint64_t end, uint64_t at) {
+  uint64_t i;
+
+  if (at < end || at > ((end + 3) & ~(uint64_t)3) || at > w->size) {
+    return false;
+  }
+  for (i = end; i < at; ++i) {
+    if (w->bytes[i] != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** UIntBase128: at most five bytes, no leading zero, no overflow of 32 bits. */
 static uint32_t gfnt_w2_base128(GFNT_W2Cur * c) {
   uint32_t accum = 0;
@@ -212,7 +230,6 @@ static GFNT_Result gfnt_w2_parse(GFNT_W2 * w) {
   GFNT_W2Cur c = {w->bytes, w->size, 0, false};
   uint32_t signature, length, total_compressed, meta_off, meta_len, priv_off,
       priv_len;
-  uint32_t reserved;
   uint32_t count;
   uint64_t stream_total = 0;
   size_t i;
@@ -221,7 +238,7 @@ static GFNT_Result gfnt_w2_parse(GFNT_W2 * w) {
   w->flavor = gfnt_w2_u32(&c);
   length = gfnt_w2_u32(&c);
   count = gfnt_w2_u16(&c);
-  reserved = gfnt_w2_u16(&c);
+  (void)gfnt_w2_u16(&c); // reserved: "a decoder MUST NOT reject" one that is not zero.
   (void)gfnt_w2_u32(&c); // totalSfntSize: a reference value, never enforced.
   total_compressed = gfnt_w2_u32(&c);
   (void)gfnt_w2_u32(&c); // major and minor version.
@@ -234,15 +251,11 @@ static GFNT_Result gfnt_w2_parse(GFNT_W2 * w) {
     return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 0,
         "too short to hold a WOFF 2 header");
   }
-  if (reserved != 0) {
-    return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 14,
-        "the WOFF 2 header's reserved field is not zero");
-  }
-  if (length > w->size) {
+  // Fewer is a file cut short; more is data past the last block.
+  if (length != w->size) {
     return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 8,
-        "the WOFF 2 header states more bytes than the file has");
+        "the WOFF 2 header states another length than the file has");
   }
-  w->size = length;
   c.n = length;
   if (count == 0) {
     return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 12,
@@ -385,7 +398,9 @@ static GFNT_Result gfnt_w2_parse(GFNT_W2 * w) {
   }
 
   // The blocks after the directory: the compressed tables, then the optional
-  // metadata and private data, each inside the file and none overlapping.
+  // metadata and private data, each inside the file, one after another: "there
+  // MUST NOT be any extraneous data" between them or past the last, but the
+  // zeros that align a block to four bytes.
   w->compressed_offset = c.pos;
   w->compressed_length = total_compressed;
   if ((uint64_t)w->compressed_offset + total_compressed > length) {
@@ -396,17 +411,24 @@ static GFNT_Result gfnt_w2_parse(GFNT_W2 * w) {
     uint64_t end = (uint64_t)w->compressed_offset + total_compressed;
 
     if (meta_len != 0 || meta_off != 0) {
-      if (meta_off < end || (uint64_t)meta_off + meta_len > length) {
+      if ((meta_off & 3) != 0 || !gfnt_w2_follows(w, end, meta_off)
+          || (uint64_t)meta_off + meta_len > length) {
         return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 28,
-            "the metadata block overlaps the tables or runs past the file");
+            "the metadata block does not follow the tables, or runs past the file");
       }
       end = (uint64_t)meta_off + meta_len;
     }
     if (priv_len != 0 || priv_off != 0) {
-      if (priv_off < end || (uint64_t)priv_off + priv_len > length) {
+      if ((priv_off & 3) != 0 || !gfnt_w2_follows(w, end, priv_off)
+          || (uint64_t)priv_off + priv_len > length) {
         return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, 40,
-            "the private block overlaps an earlier block or runs past the file");
+            "the private block does not follow the block before it, or runs past the file");
       }
+      end = (uint64_t)priv_off + priv_len;
+    }
+    if (!gfnt_w2_follows(w, end, length)) {
+      return gfnt_w2_fail(w, GFNT_ERR_CORRUPT, GFNT_TAG_WOFF2, (size_t)end,
+          "bytes that are of no block after the last one");
     }
   }
   return GFNT_OK;
@@ -988,6 +1010,24 @@ static GFNT_W2Entry * gfnt_w2_find(GFNT_W2 * w, const GFNT_W2Font * f,
   return NULL;
 }
 
+/** Whether @p l is the loca of @p g: the first after it in the directory, with no other glyf between. */
+static bool gfnt_w2_paired(const GFNT_W2 * w, const GFNT_W2Entry * g, const GFNT_W2Entry * l) {
+  size_t i, glyfs = 0;
+
+  for (i = 0; i < w->entry_count; ++i) {
+    glyfs += w->entries[i].tag == GFNT_TAG_GLYF;
+  }
+  if (glyfs < 2) {
+    return true;
+  }
+  for (i = (size_t)(g - w->entries) + 1; i < w->entry_count; ++i) {
+    if (w->entries[i].tag == GFNT_TAG_LOCA || w->entries[i].tag == GFNT_TAG_GLYF) {
+      return &w->entries[i] == l;
+    }
+  }
+  return false;
+}
+
 /** Undo the `hmtx` transform for the font @p f that holds it. */
 static GFNT_Result gfnt_w2_hmtx(GFNT_W2 * w, GFNT_W2Entry * h,
     const GFNT_W2Font * f) {
@@ -1094,6 +1134,11 @@ GFNT_Result gfnt_woff2_to_sfnt(const GFNT_Blob * in, const GFNT_Limits * limits,
     if ((g && g->transformed) != (l && l->transformed)) {
       result = gfnt_w2_fail(&w, GFNT_ERR_CORRUPT, GFNT_TAG_GLYF, 0,
           "glyf and loca are not both transformed, or one is missing");
+      goto done;
+    }
+    if (g && l && !gfnt_w2_paired(&w, g, l)) {
+      result = gfnt_w2_fail(&w, GFNT_ERR_CORRUPT, GFNT_TAG_LOCA, 0,
+          "a collection font with the glyf of one pair and the loca of another");
       goto done;
     }
     if (g && g->transformed && !g->owned) {

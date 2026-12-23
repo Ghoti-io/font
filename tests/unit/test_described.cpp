@@ -207,6 +207,13 @@ TEST(Described, AVariableFaceIsClampedToItsAxesAndToTheRuleOnlyWhenItSaysSo) {
     ASSERT_EQ(gfnt_face_load_described(blob, 0, &d, nullptr, nullptr, &face, nullptr), GFNT_OK);
     EXPECT_EQ(ask(face, 1000).weight, clamped ? axis.def + 65536 : axis.max);
     EXPECT_EQ(ask(face, 1).weight, clamped ? axis.def : axis.min);
+    // Where the rule states no weight the face draws as heavy as it can, and that is not made bolder.
+    const GFNT_FontQuery heavy = [] { GFNT_FontQuery q{}; gfnt_fontquery_init(&q); q.weight = 1000 * 65536; return q; }();
+    GFNT_FontMatch m = ask(face, 1000);
+    GFNT_FontSynthesis made{};
+    m.weight = 500 * 65536;                 // a face whose axis ends there
+    gfnt_fontmatch_synthesis(&heavy, &m, true, true, &made);
+    EXPECT_EQ(made.bold, clamped != 0);
     gfnt_face_free(face);
   }
   gfnt_blob_destroy(blob);

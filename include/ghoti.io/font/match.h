@@ -117,6 +117,12 @@ typedef struct GFNT_FontMatch {
    * value of a zeroed match, for a face with one angle or none.
    */
   bool oblique_range;
+  /**
+   * Whether the face is set at the weight asked for as far as its own `wght` axis goes, the style sheet that names it
+   * stating no weight (`auto`): @p weight is the nearest it has, and nothing is to be emboldened. False, the value of
+   * a zeroed match, for every other face.
+   */
+  bool weight_unclamped;
 } GFNT_FontMatch;
 
 /** @brief Fill @p query with the initial values and no families. */
@@ -228,7 +234,7 @@ GFNT_API GFNT_Result gfnt_fontmatch_location(const GFNT_Face * face,
 typedef struct GFNT_FontSynthesis {
   /**
    * Draw the glyphs emboldened: the requested weight is 600 or more and the weight applied is below
-   * 600. The caller strokes each outline, centered on it, with the width
+   * 600 (and not the most a face of no stated weight has: GFNT_FontMatch::weight_unclamped). The caller strokes each outline, centered on it, with the width
    * ::gfnt_fontsynthesis_embolden() gives for the size and fills it. The advances of the shaped run are
    * the face's own and do not include it (Chromium; Firefox adds one stroke width to each advance, a
    * recorded divergence).

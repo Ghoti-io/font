@@ -620,6 +620,7 @@ void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_
     m.weight = (GFNT_F16Dot16)clamp64(weight, d->weight_min, d->weight_max);
   } else if (wght.tag) {
     m.weight = (GFNT_F16Dot16)clamp64(weight, wght.min, wght.max);
+    m.weight_unclamped = d->has_style && wght.min < wght.max;
   } else {
     m.weight = (GFNT_F16Dot16)((os2 && os2->weight_class ? (int64_t)os2->weight_class : 400) * ONE);
   }
@@ -746,9 +747,10 @@ void gfnt_fontmatch_synthesis(const GFNT_FontQuery * query, const GFNT_FontMatch
   if (!query || !match) {
     return;
   }
-  // CSS Fonts 4: a bold is synthesized when 600 or more is asked and the face applied is lighter.
+  // CSS Fonts 4: a bold is synthesized when 600 or more is asked and the face applied is lighter. A style sheet that states no
+  // weight does not say that a face which varies needs it, and Chromium takes it that way.
   GFNT_F16Dot16 wanted = query->weight ? query->weight : 400 * 65536;
-  out->bold = allow_weight && wanted >= 600 * 65536 && match->weight < 600 * 65536;
+  out->bold = allow_weight && wanted >= 600 * 65536 && match->weight < 600 * 65536 && !match->weight_unclamped;
   // A slanted style is synthesized when the match has neither the italic nor an oblique angle. A face with a `slnt`
   // axis is set at the angle asked for, or the nearest it has, and is never sheared (CSS Fonts 4, "Matching font styles", 4.2).
   if (allow_style && query->slant != GFNT_SLANT_ROMAN && match->italic == 0 && match->oblique == 0 && !match->oblique_range) {

@@ -295,7 +295,7 @@ static bool down(Cand * c, size_t n, Dim dim, bool mirror, int64_t from, bool po
 }
 
 /** `font-style`, after the specification's steps for `normal`, `italic` and `oblique`. */
-static void match_style(Cand * c, size_t n, GFNT_Slant slant, int64_t angle, Style * s) {
+static void match_style(Cand * c, size_t n, GFNT_Slant slant, bool italic_not_oblique, int64_t angle, Style * s) {
   s->italic = 0;
   s->oblique = 0;
   if (slant == GFNT_SLANT_ITALIC) {
@@ -305,8 +305,14 @@ static void match_style(Cand * c, size_t n, GFNT_Slant slant, int64_t angle, Sty
     }
     // Italic values above the request ascending, then below it; then oblique angles at or above
     // 11 degrees ascending, then those below descending; then italic, then oblique, at or below 0.
-    (void)(up(c, n, DIM_ITALIC, false, ONE, true, s) || down(c, n, DIM_ITALIC, false, ONE, true, s)
-        || up(c, n, DIM_OBLIQUE, false, 11 * ONE, true, s)
+    if (up(c, n, DIM_ITALIC, false, ONE, true, s) || down(c, n, DIM_ITALIC, false, ONE, true, s)) {
+      return;
+    }
+    if (italic_not_oblique) {
+      match_style(c, n, GFNT_SLANT_ROMAN, false, 0, s);
+      return;
+    }
+    (void)(up(c, n, DIM_OBLIQUE, false, 11 * ONE, true, s)
         || down(c, n, DIM_OBLIQUE, false, 11 * ONE, true, s)
         || down(c, n, DIM_ITALIC, false, 0, false, s) || down(c, n, DIM_OBLIQUE, false, 0, false, s));
     return;
@@ -421,7 +427,7 @@ GFNT_Result gfnt_match_pick(const GFNT_FontRecord * const * recs, size_t n,
     cands[i].alive = true;
   }
   match_width(cands, n, want_width);
-  match_style(cands, n, q->slant, q->slant == GFNT_SLANT_OBLIQUE ? angle : 0, &style);
+  match_style(cands, n, q->slant, q->italic_not_oblique, q->slant == GFNT_SLANT_OBLIQUE ? angle : 0, &style);
   match_weight(cands, n, want_weight);
   while (first < n && !cands[first].alive) {
     first++;
@@ -595,7 +601,7 @@ void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_
   memset(&m, 0, sizeof m);
   weight = query->weight ? query->weight : 400 * ONE;
   width = query->width ? query->width : 100 * ONE;
-  angle = query->slant == GFNT_SLANT_ROMAN ? 0
+  angle = query->slant == GFNT_SLANT_ROMAN || (query->slant == GFNT_SLANT_ITALIC && query->italic_not_oblique) ? 0
       : query->slant == GFNT_SLANT_OBLIQUE && query->oblique_angle_set ? query->oblique_angle : GFNT_OBLIQUE_DEFAULT_ANGLE;
   if (gfnt_face_axis_count(face, &axes, NULL) != GFNT_OK) {
     axes = 0;
@@ -753,7 +759,7 @@ void gfnt_fontmatch_synthesis(const GFNT_FontQuery * query, const GFNT_FontMatch
   out->bold = allow_weight && wanted >= 600 * 65536 && match->weight < 600 * 65536 && !match->weight_unclamped;
   // A slanted style is synthesized when the match has neither the italic nor an oblique angle. A face with a `slnt`
   // axis is set at the angle asked for, or the nearest it has, and is never sheared (CSS Fonts 4, "Matching font styles", 4.2).
-  if (allow_style && query->slant != GFNT_SLANT_ROMAN && match->italic == 0 && match->oblique == 0 && !match->oblique_range) {
+  if (allow_style && query->slant != GFNT_SLANT_ROMAN && !(query->slant == GFNT_SLANT_ITALIC && query->italic_not_oblique) && match->italic == 0 && match->oblique == 0 && !match->oblique_range) {
     out->oblique = true;
     out->oblique_angle = query->slant == GFNT_SLANT_OBLIQUE && query->oblique_angle_set
         ? query->oblique_angle : GFNT_OBLIQUE_DEFAULT_ANGLE;

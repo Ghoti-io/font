@@ -301,6 +301,31 @@ TEST(MatchStyle, ItalicPrefersItalicThenAnObliqueThenRoman) {
   }
 }
 
+TEST(MatchStyle, ItalicThatNoObliqueStandsForTakesTheUprightFace) {
+  GFNT_FontQuery only = style(GFNT_SLANT_ITALIC), leaning = style(GFNT_SLANT_OBLIQUE);
+  only.italic_not_oblique = leaning.italic_not_oblique = true;
+  Fonts f;
+  f.add(oblique("o", 14));
+  f.add(roman("r"));
+  f.scan();
+  EXPECT_EQ(f.pick(only), "r");
+  EXPECT_EQ(f.pick(leaning), "o") << "an oblique asked for is not refused";
+  Fonts g;
+  g.add(oblique("o", 14));
+  g.add(roman("r"));
+  g.add(italic("i"));
+  g.scan();
+  EXPECT_EQ(g.pick(only), "i");
+  // The upright face is not skewed for an italic, and is for an oblique.
+  GFNT_FontMatch upright{};
+  GFNT_FontSynthesis made{};
+  upright.weight = 400 * 65536;
+  gfnt_fontmatch_synthesis(&only, &upright, true, true, &made);
+  EXPECT_FALSE(made.oblique);
+  gfnt_fontmatch_synthesis(&leaning, &upright, true, true, &made);
+  EXPECT_TRUE(made.oblique);
+}
+
 TEST(MatchStyle, ItalicChoosesAnObliqueAtOrAboveElevenDegreesAscendingBeforeOnesBelow) {
   Fonts f;
   f.add(oblique("o5", 5));

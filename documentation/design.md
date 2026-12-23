@@ -2428,7 +2428,9 @@ screenshot, at 9 to 100 pixels:
 
 - **When.** Both embolden when 600 or more is asked and the face applied is lighter (500 does not; 600 does),
   and both skew when `italic` or `oblique` is asked and the face is neither. `font-synthesis-weight: none` and
-  `-style: none` are the caller's two flags. A variable face counts at the weight it was clamped to.
+  `-style: none` are the caller's two flags. `font-synthesis-style: oblique-only` is a field of the query
+  (`italic_not_oblique`), because it bars an oblique of the family from standing for an italic as well as a skewed
+  face: the upright one is chosen and drawn as it is (Firefox; Chromium 156 does not apply the value). A variable face counts at the weight it was clamped to.
 - **Bold, how much.** Chromium's ink grows by `size * (1/24 at 9 px and below, 1/32 from 36 px, linear between)`
   (Skia's), half on each side of the outline, and its **advances do not change**. `gfnt_fontsynthesis_embolden()` is
   that, within 3 percent of the measured growth at every size. Firefox grows by `size/48` toward the right and

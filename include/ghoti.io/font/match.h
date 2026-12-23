@@ -94,6 +94,12 @@ typedef struct GFNT_FontQuery {
    * `font-family: "serif"`) is not that generic family, so ::gfnt_fontset_match() does not try the set's alias for it.
    */
   const bool * family_named;
+  /**
+   * With ::GFNT_SLANT_ITALIC, that an oblique is no substitute for an italic (`font-synthesis-style: oblique-only`): where no face
+   * is italic the family's upright one is chosen, a slant axis is left at 0, and nothing is skewed. False, the value of a
+   * zeroed query, takes an oblique for it. Read for no other slant.
+   */
+  bool italic_not_oblique;
 } GFNT_FontQuery;
 
 /**

@@ -353,6 +353,18 @@ static int64_t clamp64(int64_t v, int64_t lo, int64_t hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/**
+ * Whether @p r is of the family @p name. The empty string is a name like another in a record that describes a face
+ * (`@font-face` may say `font-family: ""`); in one read from a file it says that the face has no name, and nothing asks
+ * for that.
+ */
+static bool family_is(const GFNT_FontRecord * r, const char * name) {
+  if (!name[0]) {
+    return !r->family[0] && !r->path[0];
+  }
+  return name_is(r->family, name) || name_is(r->legacy_family, name);
+}
+
 /** The faces of one family name, narrowed to one; @p found is false when the family has none. */
 static GFNT_Result match_name(const GFNT_FontSet * set, const char * name,
     const GFNT_FontQuery * q, const GFNT_Allocator * allocator,
@@ -367,7 +379,7 @@ static GFNT_Result match_name(const GFNT_FontSet * set, const char * name,
   for (i = 0; i < total; i++) {
     const GFNT_FontRecord * r = gfnt_fontset_at(set, i);
 
-    if (name_is(r->family, name) || name_is(r->legacy_family, name)) {
+    if (family_is(r, name)) {
       indices[n] = i;
       recs[n++] = r;
     }

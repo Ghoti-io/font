@@ -288,7 +288,8 @@ GFNT_API GFNT_Result gfnt_fontset_scan_system(
  * set, so a caller whose later rule wins lists it first.
  *
  * @param records The records. NULL only with a zero count. Each needs a `family`; a NULL in another string is the empty string, and
- *   a NULL `legacy_family` is none.
+ *   a NULL `legacy_family` is none. A `family` of no characters is a name when the record has no `path`, and is matched by the
+ *   empty name; with a `path` it says, as after a scan, that the face has none, and no name matches it.
  * @param count How many.
  * @param allocator Allocator for the set, or NULL for the default.
  * @param out_set Receives the set. Written only on success.

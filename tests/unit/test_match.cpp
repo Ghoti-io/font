@@ -1073,6 +1073,17 @@ TEST(MatchRecords, TheFirstOfTwoEqualFacesIsChosenAndTheSetKeepsItsOwnCopies) {
   EXPECT_EQ(gfnt_fontset_at(s.set, 1)->legacy_family, nullptr);
 }
 
+TEST(MatchRecords, AnEmptyNameIsAFamilyOfDescribedFacesAndNotOfFilesWithoutOne) {
+  GFNT_FontRecord file = described("", 400, 400);  // what a scan lists for a face that states no family
+  file.path = "/fonts/nameless.ttf";
+  Set s({file, described("a", 400, 400), described("", 400, 400), described("", 700, 700)});
+  EXPECT_EQ(s.pick("", 400), Pick(2, 400));
+  EXPECT_EQ(s.pick("", 700), Pick(3, 700));
+  EXPECT_EQ(s.pick("a", 400), Pick(1, 400));
+  EXPECT_EQ(s.pick(" ", 400), Pick(-1, 0));
+  EXPECT_EQ(Set({file, described("a", 400, 400)}).pick("", 400), Pick(-1, 0));
+}
+
 TEST(MatchRecords, NoRecordsMakeAnEmptySetAndBadOnesAreRefused) {
   Set none({});
   EXPECT_EQ(gfnt_fontset_count(none.set), 0u);

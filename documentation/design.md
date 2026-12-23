@@ -2357,9 +2357,10 @@ a fuzzer cannot) and checks that what is read is a fixed point of writing.
 **fontconfig is not linked and its configuration is not read**: its
 configuration is XML, the suite has no XML parser, and `cjelly`'s stated intent
 is to avoid external libraries. The directories fontconfig would scan are
-scanned; its aliases and substitution rules are not applied. On Windows, the
-registry's font list and DirectWrite's system collection are the sources, and
-on macOS CoreText's; each is `TODO(windows)` / `TODO(macos)` until run there.
+scanned; its aliases and substitution rules are not applied. On Windows and
+macOS too, only the directories above are scanned: the Windows registry's font
+list, DirectWrite's system collection and CoreText are not read. No test covers
+either list, so each is marked `TODO(windows)` / `TODO(macos)` in the source.
 
 **Matching** (`match.h`, `src/discover/match.c`) follows CSS Fonts level 4 section 5.2 as written: a
 family list is walked in order; within the first family that has a face, width, then style, then

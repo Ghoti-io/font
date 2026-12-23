@@ -22,8 +22,8 @@
  * @file
  *
  * The directories ::gfnt_fontset_scan_system() walks. One list per platform.
- * Linux is the list exercised by the tests. The Windows and macOS lists
- * compile on those platforms and have not been run there.
+ * Linux is the list exercised by the tests. The Windows list compiles with
+ * MinGW, and no test covers it. The macOS list has not been compiled.
  */
 
 #include "discover_int.h"
@@ -196,9 +196,9 @@ static GFNT_Result discover_platform_dirs(DiscoverDirs * dirs,
   char * local = NULL;
   GFNT_Result result = GFNT_OK;
 
-  /* TODO(windows): never compiled or run on Windows. %WINDIR%\Fonts and
-   * %LOCALAPPDATA%\Microsoft\Windows\Fonts. The registry and DirectWrite are
-   * not read.
+  /* TODO(windows): compiles with MinGW; no test covers it. The directories are
+   * %WINDIR%\Fonts and %LOCALAPPDATA%\Microsoft\Windows\Fonts. The registry
+   * and DirectWrite are not read.
    */
   result = discover_env(dirs->allocator, "WINDIR", &windir);
   if (result == GFNT_OK && windir) {

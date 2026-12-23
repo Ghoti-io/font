@@ -67,8 +67,10 @@
  * each `$XDG_DATA_DIRS` entry (default `/usr/local/share:/usr/share`) plus
  * `/fonts`, and `/usr/share/fonts`. A directory that is not there is not an
  * error. fontconfig is not linked, its XML is not read, and its match rules
- * are not applied. The Windows and macOS lists are compiled on those
- * platforms and marked unverified; the registry, DirectWrite and CoreText
+ * are not applied. On Windows the directories are `%WINDIR%\Fonts` and
+ * `%LOCALAPPDATA%\Microsoft\Windows\Fonts`; on macOS, `/System/Library/Fonts`,
+ * `/Library/Fonts` and `$HOME/Library/Fonts`. No test covers either list, and
+ * the macOS one has not been compiled. The registry, DirectWrite and CoreText
  * are not consulted.
  *
  * Matching a family list is `match.h`. `GFNT_FontProvider`, serialising the set, named

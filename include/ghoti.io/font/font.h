@@ -31,7 +31,9 @@
  *
  * Shaping is in `shape.h`, and like `outline.h` and `raster.h` it is not included
  * here. Font discovery lists faces (`discover.h`) and CSS font matching chooses among them
- * (`match.h`); both are included by name. Paragraph layout is not implemented. Writing is in `write.h`.
+ * (`match.h`); both are included by name. Writing is in `write.h`.
+ * Breaking text into lines and laying out paragraphs is a library of its own, built on this one:
+ * layout-inline, https://github.com/Ghoti-io/layout-inline (documentation/design.md section 10).
  * See documentation/design.md section 18.
  */
 

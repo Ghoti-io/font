@@ -5717,6 +5717,24 @@ struct Faces {
 
 }  // namespace
 
+// A space the first face does not map, which the shaper sets with its U+0020, and the no-break hyphen with its U+2010.
+TEST(ShapeFallback, AFaceKeepsWhatTheShaperSetsInPlaceOfACharacterItLacks) {
+  Faces f;
+  f.add(small_font({}, 8, {{'A', 1}, {0x20, 2}, {0x2010, 3}}));
+  f.add(small_font({}, 8, {{'A', 4}, {0xA0, 5}, {0x2003, 6}, {0x2011, 7}}));
+  for (const uint32_t c : {0xA0u, 0x2003u, 0x2011u}) {
+    SCOPED_TRACE(c);
+    const std::vector<uint32_t> text = {'A', c, 'A'};
+    GFNT_FaceRuns out{};
+    ASSERT_EQ(gfnt_faces_shape(f.faces.data(), 2, text.data(), text.size(), nullptr, nullptr, &out, nullptr), GFNT_OK);
+    ASSERT_EQ(out.count, 1u);
+    EXPECT_EQ(out.runs[0].face, 0u);
+    ASSERT_EQ(out.runs[0].run.count, 3u);
+    EXPECT_EQ(out.runs[0].run.glyphs[1].glyph, c == 0x2011 ? 3u : 2u);
+    gfnt_face_runs_free(&out);
+  }
+}
+
 TEST(ShapeFallback, EachCharacterGoesToTheFirstFaceThatHasIt) {
   Faces f;
   f.add(small_font({}, 4));  // A B C

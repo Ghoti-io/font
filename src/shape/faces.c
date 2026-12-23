@@ -34,15 +34,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../layout_tables/layout.h"
+#include "../sfnt/sfnt.h"
 #include "fallback.h"
 #include "plan.h"
 #include "uprops.h"
 
 /** Whether the face maps the code point to a glyph other than `.notdef`. */
-static bool covers(const GFNT_Face * face, uint32_t u) {
+static bool maps(const GFNT_Face * face, uint32_t u) {
   uint32_t glyph = 0;
   return gfnt_face_glyph_for_codepoint(face, u, &glyph, NULL) == GFNT_OK
       && glyph != 0;
+}
+
+/**
+ * Whether the face draws the code point: it maps it, or what the shaper sets in its place where it does not (a space it
+ * sizes itself, and U+2010 for the no-break hyphen), so that a no-break space is of the face the text beside it is of.
+ */
+static bool covers(const GFNT_Face * face, uint32_t u) {
+  return maps(face, u)
+      || (gfnt_face_is_for(face, u)
+          && ((u == 0x2011 && maps(face, 0x2010)) || (gfnt_u_space_type(u) != GFNT_SPACE_NONE && maps(face, 0x20))));
 }
 
 static bool is_mark(uint32_t u) {

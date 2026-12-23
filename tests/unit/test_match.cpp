@@ -701,6 +701,31 @@ TEST(MatchVariable, ASlantAxisIsAnObliqueRangeThatContainsWhatItsNegationCovers)
   EXPECT_EQ(m.oblique, 0);
 }
 
+TEST(MatchVariable, AFaceWithASlantAxisIsSetAtItsNearestAngleAndNotSkewed) {
+  Fonts f;
+  Spec var = roman("variable");
+  var.axes = {{"slnt", -12, 0, 0}};
+  f.add(var);
+  f.scan();
+  GFNT_FontMatch m{};
+  GFNT_FontSynthesis s;
+  // Ten degrees to the left is outside of what the axis has, and 0 is the nearest.
+  const GFNT_FontQuery left = style(GFNT_SLANT_OBLIQUE, -10, true);
+  EXPECT_EQ(f.pick(left, &m), "variable");
+  EXPECT_EQ(m.oblique, 0);
+  EXPECT_TRUE(m.oblique_range);
+  gfnt_fontmatch_synthesis(&left, &m, true, true, &s);
+  EXPECT_FALSE(s.oblique);
+  // A face with no angle but its own is skewed.
+  Fonts g;
+  g.add(roman("plain"));
+  g.scan();
+  EXPECT_EQ(g.pick(left, &m), "plain");
+  EXPECT_FALSE(m.oblique_range);
+  gfnt_fontmatch_synthesis(&left, &m, true, true, &s);
+  EXPECT_TRUE(s.oblique);
+}
+
 TEST(MatchVariable, ASlantAxisThatLeansLeftDoesNotSatisfyARightLeaningRequest) {
   Fonts f;
   Spec var = roman("leftward");

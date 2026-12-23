@@ -111,6 +111,12 @@ typedef struct GFNT_FontMatch {
   GFNT_F16Dot16 width;    ///< The width to apply, in percent.
   GFNT_F16Dot16 italic;   ///< The `ital` axis value to apply.
   GFNT_F16Dot16 oblique;  ///< The oblique angle to apply, in degrees.
+  /**
+   * Whether the face has oblique angles of its own to choose among (a `slnt` axis, or the range a style sheet states),
+   * so that @p oblique is the nearest it has to the one asked for, 0 included, and nothing is to be skewed. False, the
+   * value of a zeroed match, for a face with one angle or none.
+   */
+  bool oblique_range;
 } GFNT_FontMatch;
 
 /** @brief Fill @p query with the initial values and no families. */
@@ -229,7 +235,8 @@ typedef struct GFNT_FontSynthesis {
    */
   bool bold;
   /**
-   * Draw the glyphs skewed: a slanted style was asked for and the match is neither italic nor oblique.
+   * Draw the glyphs skewed: a slanted style was asked for and the match is neither italic nor oblique, nor of a face
+   * with a range of angles that the one asked for is outside of (GFNT_FontMatch::oblique_range).
    * Each point moves right by `tan(oblique_angle)` times its height above the baseline.
    */
   bool oblique;

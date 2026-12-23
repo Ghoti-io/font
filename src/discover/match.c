@@ -438,6 +438,7 @@ GFNT_Result gfnt_match_pick(const GFNT_FontRecord * const * recs, size_t n,
     out_values->width = (GFNT_F16Dot16)clamp64(want_width, lo, hi);
     out_values->italic = (GFNT_F16Dot16)style.italic;
     out_values->oblique = (GFNT_F16Dot16)style.oblique;
+    out_values->oblique_range = cands[first].rec->slnt_axis.present && cands[first].rec->slnt_axis.min < cands[first].rec->slnt_axis.max;
   }
   allocator->free_fn(allocator->ctx, cands);
   return GFNT_OK;
@@ -634,12 +635,14 @@ void gfnt_face_match(const GFNT_Face * face, const GFNT_FontQuery * query, GFNT_
     m.italic = (GFNT_F16Dot16)ONE;
   } else if (d->has_style && d->slope == GFNT_FACE_SLOPE_OBLIQUE) {
     m.oblique = (GFNT_F16Dot16)clamp64(angle, d->oblique_min, d->oblique_max);
+    m.oblique_range = d->oblique_min < d->oblique_max;
   } else if (d->has_style && d->slope == GFNT_FACE_SLOPE_UPRIGHT) {
     // Neither.
   } else if (ital.tag && (query->slant == GFNT_SLANT_ITALIC || !slnt.tag)) {
     m.italic = (GFNT_F16Dot16)clamp64(query->slant == GFNT_SLANT_ROMAN ? 0 : ONE, ital.min, ital.max);
   } else if (slnt.tag) {
     m.oblique = (GFNT_F16Dot16)clamp64(angle, -(int64_t)slnt.max, -(int64_t)slnt.min);
+    m.oblique_range = slnt.min < slnt.max;
   } else if (!d->has_style) {
     bool italic = os2 && (os2->fs_selection & GFNT_OS2_FS_ITALIC) != 0;
 
@@ -746,8 +749,9 @@ void gfnt_fontmatch_synthesis(const GFNT_FontQuery * query, const GFNT_FontMatch
   // CSS Fonts 4: a bold is synthesized when 600 or more is asked and the face applied is lighter.
   GFNT_F16Dot16 wanted = query->weight ? query->weight : 400 * 65536;
   out->bold = allow_weight && wanted >= 600 * 65536 && match->weight < 600 * 65536;
-  // A slanted style is synthesized when the match has neither the italic nor an oblique angle.
-  if (allow_style && query->slant != GFNT_SLANT_ROMAN && match->italic == 0 && match->oblique == 0) {
+  // A slanted style is synthesized when the match has neither the italic nor an oblique angle. A face with a `slnt`
+  // axis is set at the angle asked for, or the nearest it has, and is never sheared (CSS Fonts 4, "Matching font styles", 4.2).
+  if (allow_style && query->slant != GFNT_SLANT_ROMAN && match->italic == 0 && match->oblique == 0 && !match->oblique_range) {
     out->oblique = true;
     out->oblique_angle = query->slant == GFNT_SLANT_OBLIQUE && query->oblique_angle_set
         ? query->oblique_angle : GFNT_OBLIQUE_DEFAULT_ANGLE;

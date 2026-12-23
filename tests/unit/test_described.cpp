@@ -176,10 +176,13 @@ TEST(Described, TheStyleOfTheRuleStandsInForTheFiles) {
   EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_ITALIC).oblique, 10 * 65536);
   EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_OBLIQUE, -20).oblique, -5 * 65536);
   EXPECT_EQ(ask(ranged, 400, GFNT_SLANT_OBLIQUE, 7).oblique, 7 * 65536);
+  EXPECT_TRUE(ask(ranged, 400, GFNT_SLANT_OBLIQUE, 7).oblique_range);
+  EXPECT_FALSE(ask(plain, 400).oblique_range);
   d.slope = GFNT_FACE_SLOPE_ITALIC;
   EXPECT_EQ(ask(bold.load(&d), 400).italic, 65536);
   d.slope = GFNT_FACE_SLOPE_UPRIGHT;
   EXPECT_EQ(ask(bold.load(&d), 400, GFNT_SLANT_ITALIC).italic, 0);
+  EXPECT_FALSE(ask(bold.load(&d), 400, GFNT_SLANT_ITALIC).oblique_range);
 }
 
 TEST(Described, AVariableFaceIsClampedToItsAxesAndToTheRuleOnlyWhenItSaysSo) {

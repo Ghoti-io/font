@@ -581,7 +581,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   // Features with a range of their own: set their value on the code points in it.
   for (i = 0; i < options->feature_count; i++) {
     const GFNT_ShapeFeature * f = &options->features[i];
-    const GFNT_PlanFeature * pf = gfnt_plan_find(&plan, f->tag);
+    const GFNT_PlanFeature * pf = gfnt_plan_find(&plan, gfnt_plan_asked_tag(&plan, f->tag));
     size_t k;
 
     // A range of the whole text is a global request, in the plan. Any other range

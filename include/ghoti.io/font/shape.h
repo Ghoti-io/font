@@ -98,6 +98,14 @@ typedef enum GFNT_Direction {
 } GFNT_Direction;
 
 /**
+ * @brief The tag of a run's kerning, whichever way it is set: `kern`, or `vkrn` in a vertical run.
+ *
+ * For a caller that asks for kerning without choosing the feature, as `font-kerning` does (CSS Fonts 4, 6.3). It is not a tag a
+ * font can have, and it is read by the functions that shape.
+ */
+#define GFNT_FEATURE_KERNING GFNT_TAG(0, 'k', 'r', 'n')
+
+/**
  * @brief One feature the caller turns on or off, for the whole run or a stretch of it.
  *
  * Without any of these the default features apply. A feature with @p value 0 is
@@ -105,7 +113,7 @@ typedef enum GFNT_Direction {
  * `aalt`-style lookup picks.
  */
 typedef struct GFNT_ShapeFeature {
-  GFNT_Tag tag;    ///< The feature, as GFNT_TAG('l','i','g','a').
+  GFNT_Tag tag;    ///< The feature, as GFNT_TAG('l','i','g','a'), or ::GFNT_FEATURE_KERNING.
   uint32_t value;  ///< 0 off, 1 on, or the alternate number.
   size_t start;    ///< The first code point it applies to.
   size_t end;      ///< One past the last, or ::GFNT_SHAPE_END.

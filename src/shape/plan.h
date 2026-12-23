@@ -208,6 +208,8 @@ void gfnt_plan_pause(GFNT_Plan * plan, GFNT_PauseFunc pause);
 const GFNT_PlanFeature * gfnt_plan_find(const GFNT_Plan * plan, GFNT_Tag tag);
 /** The mask of a feature that has bits, or 0. */
 uint32_t gfnt_plan_mask(const GFNT_Plan * plan, GFNT_Tag tag);
+/** The feature of the font a caller's tag is: a tag is itself, but ::GFNT_FEATURE_KERNING, which goes by the direction. */
+GFNT_Tag gfnt_plan_asked_tag(const GFNT_Plan * plan, GFNT_Tag tag);
 /**
  * Whether the lookups of the stage a feature runs in would substitute this run of
  * glyphs, with nothing around it: HarfBuzz's hb_indic_would_substitute_feature_t.

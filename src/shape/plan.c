@@ -520,6 +520,13 @@ static uint32_t gfnt_plan_first_bit(const GFNT_PlanFeature * f) {
   return (1u << f->shift) & f->mask;
 }
 
+GFNT_Tag gfnt_plan_asked_tag(const GFNT_Plan * plan, GFNT_Tag tag) {
+  if (tag != GFNT_FEATURE_KERNING) {
+    return tag;
+  }
+  return plan->vertical ? GFNT_TAG('v', 'k', 'r', 'n') : GFNT_TAG('k', 'e', 'r', 'n');
+}
+
 uint32_t gfnt_plan_mask(const GFNT_Plan * plan, GFNT_Tag tag) {
   const GFNT_PlanFeature * f = gfnt_plan_find(plan, tag);
 
@@ -734,7 +741,7 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
       return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
           "a feature's range ends before it starts");
     }
-    gfnt_plan_add_feature(plan, f->tag, whole ? GFNT_PF_GLOBAL : 0, f->value);
+    gfnt_plan_add_feature(plan, gfnt_plan_asked_tag(plan, f->tag), whole ? GFNT_PF_GLOBAL : 0, f->value);
   }
   // After the caller's features, as HarfBuzz does it: a shaper that turns a
   // feature off (Khmer and Indic `liga`, Hangul `calt`) is not overruled by a
@@ -777,8 +784,7 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
   }
   gfnt_plan_compile_features(plan);
   {
-    const GFNT_PlanFeature * kern = gfnt_plan_find(plan, plan->vertical
-        ? GFNT_TAG('v', 'k', 'r', 'n') : GFNT_TAG('k', 'e', 'r', 'n'));
+    const GFNT_PlanFeature * kern = gfnt_plan_find(plan, gfnt_plan_asked_tag(plan, GFNT_FEATURE_KERNING));
 
     plan->kern_mask = kern ? kern->mask : 0;
   }

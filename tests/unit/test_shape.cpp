@@ -2980,6 +2980,38 @@ TEST(ShapeVertical, TheVertFeatureReplacesTheHorizontalOnes) {
   EXPECT_EQ(vertical[0].x_advance, 0);
 }
 
+TEST(ShapeVertical, KerningAskedForIsTheFeatureOfTheRunsDirection) {
+  // `kern` makes glyph 1 (A) glyph 3 and `vkrn` makes it glyph 4; each feature has a lookup of its own.
+  const std::vector<HandLookup> lookups = {{1, 0, single_delta({1}, 2)}, {1, 0, single_delta({1}, 3)}};
+  Font f(small_font({{tag4("GSUB"), layout_table("DFLT", -1, {{"kern", {0}}, {"vkrn", {1}}}, lookups)}}));
+  auto first = [&](GFNT_Direction direction, std::vector<GFNT_ShapeFeature> features) {
+    GFNT_ShapeOptions options{};
+    options.direction = direction;
+    options.features = features.data();
+    options.feature_count = features.size();
+    const uint32_t text[] = {'A', 'B'};
+    GFNT_ShapedRun run{};
+    EXPECT_EQ(gfnt_face_shape(f.face, text, 2, &options, nullptr, &run, nullptr), GFNT_OK);
+    const uint32_t glyph = run.count ? run.glyphs[0].glyph : 0;
+    gfnt_shaped_run_free(&run);
+    return glyph;
+  };
+  const GFNT_ShapeFeature on{GFNT_FEATURE_KERNING, 1, 0, GFNT_SHAPE_END}, off{GFNT_FEATURE_KERNING, 0, 0, GFNT_SHAPE_END};
+  const GFNT_ShapeFeature part{GFNT_FEATURE_KERNING, 1, 0, 1}, later{GFNT_FEATURE_KERNING, 1, 1, GFNT_SHAPE_END};
+  const GFNT_ShapeFeature vkrn_off{tag4("vkrn"), 0, 0, GFNT_SHAPE_END};
+  EXPECT_EQ(first(GFNT_DIRECTION_LTR, {}), 3u);
+  EXPECT_EQ(first(GFNT_DIRECTION_LTR, {on}), 3u);
+  EXPECT_EQ(first(GFNT_DIRECTION_LTR, {off}), 1u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {}), 1u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {on}), 4u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {off}), 1u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {part}), 4u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {later}), 1u);
+  // A tag of the font is one feature with it, and the later of the two holds.
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {on, vkrn_off}), 1u);
+  EXPECT_EQ(first(GFNT_DIRECTION_TTB, {vkrn_off, on}), 4u);
+}
+
 TEST(ShapeVertical, AVerticalFormStandsInWhereTheFontHasNoVertFeature) {
   Glyphs g = shape_vertical(small_font(vertical_tables(8, false), 8,
                                 {{0xFF08, 6}, {0xFE35, 7}}),

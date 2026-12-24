@@ -101,9 +101,18 @@ typedef enum GFNT_Direction {
  * @brief The tag of a run's kerning, whichever way it is set: `kern`, or `vkrn` in a vertical run.
  *
  * For a caller that asks for kerning without choosing the feature, as `font-kerning` does (CSS Fonts 4, 6.3). It is not a tag a
- * font can have, and it is read by the functions that shape.
+ * font can have, and it is read by the functions that shape. Its values are its own:
+ *
+ * - 0, `none`: no kerning.
+ * - 1, `normal`: kerning, by the section's "horizontally kern" and "vertically kern". Where the font has proportional widths for
+ *   its full-width glyphs (`palt`, or `vpal` in a vertical run) those are on, and the kerning made for them (`apkn` or `vapk`)
+ *   with them. A later entry for one of these tags holds over it.
+ * - ::GFNT_KERNING_AUTO, `auto`: the run's own default, but no kerning of Han, kana, Hangul and Bopomofo, whose glyphs have
+ *   fixed widths.
  */
 #define GFNT_FEATURE_KERNING GFNT_TAG(0, 'k', 'r', 'n')
+/** @brief The value of ::GFNT_FEATURE_KERNING that is `font-kerning: auto`. */
+#define GFNT_KERNING_AUTO 2u
 
 /**
  * @brief One feature the caller turns on or off, for the whole run or a stretch of it.
@@ -114,7 +123,7 @@ typedef enum GFNT_Direction {
  */
 typedef struct GFNT_ShapeFeature {
   GFNT_Tag tag;    ///< The feature, as GFNT_TAG('l','i','g','a'), or ::GFNT_FEATURE_KERNING.
-  uint32_t value;  ///< 0 off, 1 on, or the alternate number.
+  uint32_t value;  ///< 0 off, 1 on, or the alternate number; what ::GFNT_FEATURE_KERNING says for that one.
   size_t start;    ///< The first code point it applies to.
   size_t end;      ///< One past the last, or ::GFNT_SHAPE_END.
 } GFNT_ShapeFeature;

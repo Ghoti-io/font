@@ -191,6 +191,7 @@ struct GFNT_Plan {
   bool native_rtl;
   bool no_zero_marks; ///< `morx` stood in for a script's own shaper: marks are classed but not zeroed.
   bool vertical;              ///< The run is top to bottom or bottom to top.
+  bool proportional;          ///< The font has proportional widths for full-width glyphs in the run's direction (`palt`, `vpal`).
 };
 
 /** Grow a vector, as in shape.c: the new storage, or NULL (the old stays valid). */
@@ -208,8 +209,13 @@ void gfnt_plan_pause(GFNT_Plan * plan, GFNT_PauseFunc pause);
 const GFNT_PlanFeature * gfnt_plan_find(const GFNT_Plan * plan, GFNT_Tag tag);
 /** The mask of a feature that has bits, or 0. */
 uint32_t gfnt_plan_mask(const GFNT_Plan * plan, GFNT_Tag tag);
-/** The feature of the font a caller's tag is: a tag is itself, but ::GFNT_FEATURE_KERNING, which goes by the direction. */
-GFNT_Tag gfnt_plan_asked_tag(const GFNT_Plan * plan, GFNT_Tag tag);
+/** The most features one request of a caller's is. */
+#define GFNT_PLAN_ASKED_MAX 3
+/**
+ * The features of the font one request of a caller's is, in `out`, with the range of the request; returns how many. A tag is
+ * itself, but ::GFNT_FEATURE_KERNING, which goes by the direction, the value and the script.
+ */
+size_t gfnt_plan_asked(const GFNT_Plan * plan, const GFNT_ShapeFeature * asked, GFNT_ShapeFeature out[GFNT_PLAN_ASKED_MAX]);
 /**
  * Whether the lookups of the stage a feature runs in would substitute this run of
  * glyphs, with nothing around it: HarfBuzz's hb_indic_would_substitute_feature_t.

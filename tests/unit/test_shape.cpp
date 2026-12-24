@@ -3012,6 +3012,54 @@ TEST(ShapeVertical, KerningAskedForIsTheFeatureOfTheRunsDirection) {
   EXPECT_EQ(first(GFNT_DIRECTION_TTB, {vkrn_off, on}), 4u);
 }
 
+TEST(ShapeKerning, NormalTakesTheProportionalWidthsAndAutoLeavesFixedOnesAlone) {
+  // The glyph A becomes says which features ran: glyph 1, and 1 more for `palt`, 2 for `apkn`, 4 for `kern`; 8 more for the vertical ones.
+  const std::vector<HandLookup> lookups = {{1, 0, single_delta({1}, 1)}, {1, 0, single_delta({1, 2}, 2)}, {1, 0, single_delta({1, 2, 3, 4}, 4)},
+      {1, 0, single_delta({1}, 9)}, {1, 0, single_delta({1}, 10)}, {1, 0, single_delta({10}, 2)}, {1, 0, single_delta({1}, 12)},
+      {1, 0, single_delta({10, 11, 12}, 4)}};
+  const Font whole(small_font({{tag4("GSUB"), layout_table("DFLT", -1, {{"apkn", {1}}, {"kern", {2}}, {"palt", {0}}, {"vapk", {5}},
+      {"vkrn", {7}}, {"vpal", {3}}}, lookups)}}, 20));
+  const Font older(small_font({{tag4("GSUB"), layout_table("DFLT", -1, {{"kern", {2}}, {"palt", {0}}}, lookups)}}, 20));
+  const Font fixed(small_font({{tag4("GSUB"), layout_table("DFLT", -1, {{"apkn", {1}}, {"kern", {2}}, {"vapk", {4}}, {"vkrn", {6}}}, lookups)}}, 20));
+  auto ran = [](const Font & f, const char * script, std::vector<GFNT_ShapeFeature> features, GFNT_Direction direction = GFNT_DIRECTION_LTR,
+                 size_t at = 0) {
+    GFNT_ShapeOptions options{};
+    options.script = tag4(script);
+    options.direction = direction;
+    options.features = features.data();
+    options.feature_count = features.size();
+    const uint32_t text[] = {'A', 'A'};
+    GFNT_ShapedRun run{};
+    EXPECT_EQ(gfnt_face_shape(f.face, text, 2, &options, nullptr, &run, nullptr), GFNT_OK);
+    const int glyph = run.count == 2 ? static_cast<int>(run.glyphs[at].glyph) - 1 : -1;
+    gfnt_shaped_run_free(&run);
+    return glyph;
+  };
+  auto kerning = [](uint32_t value, size_t end = GFNT_SHAPE_END) { return GFNT_ShapeFeature{GFNT_FEATURE_KERNING, value, 0, end}; };
+  const GFNT_ShapeFeature palt_off{tag4("palt"), 0, 0, GFNT_SHAPE_END}, palt{tag4("palt"), 1, 0, GFNT_SHAPE_END};
+  const auto down = GFNT_DIRECTION_TTB;
+  EXPECT_EQ(ran(whole, "kana", {}), 4);
+  EXPECT_EQ(ran(whole, "kana", {kerning(1)}), 7);
+  EXPECT_EQ(ran(older, "kana", {kerning(1)}), 5);
+  EXPECT_EQ(ran(fixed, "kana", {kerning(1)}), 4);
+  EXPECT_EQ(ran(whole, "latn", {kerning(1)}), 7);
+  EXPECT_EQ(ran(older, "kana", {kerning(1), palt_off}), 4);
+  EXPECT_EQ(ran(older, "kana", {palt_off, kerning(1)}), 5);
+  EXPECT_EQ(ran(older, "kana", {kerning(0), palt}), 1);
+  EXPECT_EQ(ran(older, "kana", {kerning(1, 1)}), 5);
+  EXPECT_EQ(ran(older, "kana", {kerning(1, 1)}, GFNT_DIRECTION_LTR, 1), 4);
+  EXPECT_EQ(ran(whole, "kana", {kerning(1)}, down), 15);
+  EXPECT_EQ(ran(fixed, "kana", {kerning(1)}, down), 12);
+  EXPECT_EQ(ran(whole, "kana", {}, down), 0);
+  EXPECT_EQ(ran(whole, "kana", {kerning(GFNT_KERNING_AUTO)}, down), 0);
+  for (const char * script : {"hani", "kana", "hang", "jamo", "bopo"}) {
+    EXPECT_EQ(ran(whole, script, {kerning(GFNT_KERNING_AUTO)}), 0) << script;
+  }
+  EXPECT_EQ(ran(whole, "latn", {kerning(GFNT_KERNING_AUTO)}), 4);
+  EXPECT_EQ(ran(whole, "yi  ", {kerning(GFNT_KERNING_AUTO)}), 4);
+  EXPECT_EQ(ran(whole, "kana", {kerning(GFNT_KERNING_AUTO), {tag4("kern"), 1, 0, GFNT_SHAPE_END}}), 4);
+}
+
 TEST(ShapeVertical, AVerticalFormStandsInWhereTheFontHasNoVertFeature) {
   Glyphs g = shape_vertical(small_font(vertical_tables(8, false), 8,
                                 {{0xFF08, 6}, {0xFE35, 7}}),

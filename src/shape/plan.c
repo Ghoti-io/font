@@ -520,11 +520,47 @@ static uint32_t gfnt_plan_first_bit(const GFNT_PlanFeature * f) {
   return (1u << f->shift) & f->mask;
 }
 
-GFNT_Tag gfnt_plan_asked_tag(const GFNT_Plan * plan, GFNT_Tag tag) {
-  if (tag != GFNT_FEATURE_KERNING) {
-    return tag;
-  }
+/** The feature that kerns the run. */
+static GFNT_Tag gfnt_plan_kerning_tag(const GFNT_Plan * plan) {
   return plan->vertical ? GFNT_TAG('v', 'k', 'r', 'n') : GFNT_TAG('k', 'e', 'r', 'n');
+}
+
+/** Whether the glyphs of the run's script have fixed widths by design. */
+static bool gfnt_plan_fixed_width_script(const GFNT_Plan * plan) {
+  switch (plan->script) {
+    case GFNT_TAG('h', 'a', 'n', 'i'):
+    case GFNT_TAG('k', 'a', 'n', 'a'):
+    case GFNT_TAG('h', 'a', 'n', 'g'):
+    case GFNT_TAG('j', 'a', 'm', 'o'):
+    case GFNT_TAG('b', 'o', 'p', 'o'):
+      return true;
+    default:
+      return false;
+  }
+}
+
+size_t gfnt_plan_asked(const GFNT_Plan * plan, const GFNT_ShapeFeature * asked, GFNT_ShapeFeature out[GFNT_PLAN_ASKED_MAX]) {
+  size_t count = 0;
+
+  out[0] = out[1] = out[2] = *asked;
+  if (asked->tag != GFNT_FEATURE_KERNING) {
+    return 1;
+  }
+  if (asked->value == GFNT_KERNING_AUTO) {
+    // What the run has by default: vertical text has no kerning to turn off.
+    if (plan->vertical || !gfnt_plan_fixed_width_script(plan)) {
+      return 0;
+    }
+    out[0].value = 0;
+  }
+  else if (asked->value) {
+    out[count++].tag = plan->vertical ? GFNT_TAG('v', 'p', 'a', 'l') : GFNT_TAG('p', 'a', 'l', 't');
+    if (plan->proportional) {
+      out[count++].tag = plan->vertical ? GFNT_TAG('v', 'a', 'p', 'k') : GFNT_TAG('a', 'p', 'k', 'n');
+    }
+  }
+  out[count++].tag = gfnt_plan_kerning_tag(plan);
+  return count;
 }
 
 uint32_t gfnt_plan_mask(const GFNT_Plan * plan, GFNT_Tag tag) {
@@ -731,17 +767,28 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
     plan->shaper = &gfnt_shaper_default;
   }
 
+  // Kerning for proportional widths is of no use to a font that has none.
+  for (t = 0; t < 2; t++) {
+    plan->proportional = plan->proportional || (state[t].langsys && gfnt_find_feature(&state[t].c, state[t].langsys,
+        plan->vertical ? GFNT_TAG('v', 'p', 'a', 'l') : GFNT_TAG('p', 'a', 'l', 't')) != GFNT_NO_FEATURE);
+  }
   gfnt_plan_collect_default(plan);
   for (i = 0; i < options->feature_count; i++) {
     const GFNT_ShapeFeature * f = &options->features[i];
     bool whole = f->start == 0 && f->end == GFNT_SHAPE_END;
+    GFNT_ShapeFeature asked[GFNT_PLAN_ASKED_MAX];
+    size_t asked_count;
+    size_t k;
 
     if (f->end != GFNT_SHAPE_END && f->end < f->start) {
       gfnt_plan_free(plan);
       return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
           "a feature's range ends before it starts");
     }
-    gfnt_plan_add_feature(plan, gfnt_plan_asked_tag(plan, f->tag), whole ? GFNT_PF_GLOBAL : 0, f->value);
+    asked_count = gfnt_plan_asked(plan, f, asked);
+    for (k = 0; k < asked_count; k++) {
+      gfnt_plan_add_feature(plan, asked[k].tag, whole ? GFNT_PF_GLOBAL : 0, asked[k].value);
+    }
   }
   // After the caller's features, as HarfBuzz does it: a shaper that turns a
   // feature off (Khmer and Indic `liga`, Hangul `calt`) is not overruled by a
@@ -784,7 +831,7 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
   }
   gfnt_plan_compile_features(plan);
   {
-    const GFNT_PlanFeature * kern = gfnt_plan_find(plan, gfnt_plan_asked_tag(plan, GFNT_FEATURE_KERNING));
+    const GFNT_PlanFeature * kern = gfnt_plan_find(plan, gfnt_plan_kerning_tag(plan));
 
     plan->kern_mask = kern ? kern->mask : 0;
   }

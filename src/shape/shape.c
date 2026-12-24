@@ -580,21 +580,26 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
 
   // Features with a range of their own: set their value on the code points in it.
   for (i = 0; i < options->feature_count; i++) {
-    const GFNT_ShapeFeature * f = &options->features[i];
-    const GFNT_PlanFeature * pf = gfnt_plan_find(&plan, gfnt_plan_asked_tag(&plan, f->tag));
+    GFNT_ShapeFeature asked[GFNT_PLAN_ASKED_MAX];
+    size_t j = gfnt_plan_asked(&plan, &options->features[i], asked);
     size_t k;
 
     // A range of the whole text is a global request, in the plan. Any other range
     // sets the feature's bits, which for a feature every global request shares
     // are the shared bit: a value 0 over a range turns all of those off there.
-    if (!pf || !pf->mask || (f->start == 0 && f->end == GFNT_SHAPE_END)) {
-      continue;
-    }
-    for (k = 0; k < count; k++) {
-      if (buf.info[k].cluster >= f->start
-          && (f->end == GFNT_SHAPE_END || buf.info[k].cluster < f->end)) {
-        buf.info[k].mask = (buf.info[k].mask & ~pf->mask)
-            | ((f->value << pf->shift) & pf->mask);
+    while (j-- > 0) {
+      const GFNT_ShapeFeature * f = &asked[j];
+      const GFNT_PlanFeature * pf = gfnt_plan_find(&plan, f->tag);
+
+      if (!pf || !pf->mask || (f->start == 0 && f->end == GFNT_SHAPE_END)) {
+        continue;
+      }
+      for (k = 0; k < count; k++) {
+        if (buf.info[k].cluster >= f->start
+            && (f->end == GFNT_SHAPE_END || buf.info[k].cluster < f->end)) {
+          buf.info[k].mask = (buf.info[k].mask & ~pf->mask)
+              | ((f->value << pf->shift) & pf->mask);
+        }
       }
     }
   }

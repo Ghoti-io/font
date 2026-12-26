@@ -201,6 +201,40 @@ GFNT_API GFNT_Result gfnt_write_woff2(GFNT_Tag flavour,
     const GFNT_Allocator * allocator, GFNT_Blob ** out_blob, GFNT_Error * error);
 
 /**
+ * @brief A static instance of a variable font: one location of it, as a font with
+ * no variation tables.
+ *
+ * A TrueType face stays TrueType: every point and component offset is moved and
+ * rounded to the integers `glyf` stores, and the bounding boxes and side
+ * bearings are those of the glyphs written. A `CFF2` face becomes an OpenType
+ * font with a CID-keyed `CFF `, in which the CID is the glyph id: outlines to the
+ * precision of 26.6, stem hints and Private DICT values at the location. Glyph
+ * ids are unchanged, so ::gfnt_subset() can cut the result (load it first).
+ *
+ * Advances, vertical metrics, `VORG`, the control values and the metrics `MVAR`
+ * lists are those at the location. `OS/2`'s weight and width classes and the
+ * `name` table are the default instance's. **`GDEF`, `GSUB`, `GPOS`, `BASE`,
+ * `MATH` and the variation tables are not written**, because they refer to
+ * variation data: the instance is for drawing and embedding glyphs a caller has
+ * already chosen, not for shaping text. A `COLR` with a variation store is
+ * refused.
+ *
+ * @param face A face with `fvar` and either `glyf` or `CFF2`.
+ * @param variation The location, or NULL for the default instance.
+ * @param limits Caps, or NULL for the defaults.
+ * @param allocator Where the blob comes from, or NULL for the default.
+ * @param out_blob Receives the font. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK; ::GFNT_ERR_INVALID (a NULL argument, or more coordinates
+ *   than axes); ::GFNT_ERR_UNSUPPORTED (not a variable font of those outlines, or
+ *   a value the static format cannot state); ::GFNT_ERR_CORRUPT;
+ *   ::GFNT_ERR_LIMIT; ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_write_instance(const GFNT_Face * face,
+    const GFNT_Variation * variation, const GFNT_Limits * limits,
+    const GFNT_Allocator * allocator, GFNT_Blob ** out_blob, GFNT_Error * error);
+
+/**
  * @brief The bare CFF an OpenType font carries, as a file of its own.
  *
  * The `CFF ` table's bytes, which is what a `.cff` file is. A face without one

@@ -143,6 +143,17 @@ GFNT_Result gfnt_glyf_load(const GFNT_Face * face, uint32_t glyph,
     GFNT_Error * error);
 
 /**
+ * Where a glyph's **own** first phantom point is: the stored x in font units,
+ * and how far `gvar` moves it at @p variation (with ::GFNT_GVAR_FRACTION_BITS
+ * fractional bits, unrounded; zero where `HVAR` owns the metrics).
+ * ::gfnt_glyf_load() moves an outline by their sum, except where a component
+ * lends a composite its own.
+ */
+GFNT_Result gfnt_glyf_placement(const GFNT_Face * face, uint32_t glyph,
+    const GFNT_Variation * variation, int32_t * out_stored, int64_t * out_delta,
+    GFNT_Error * error);
+
+/**
  * ::gfnt_glyf_load() with the points where the file and `gvar` put them.
  *
  * ::gfnt_glyf_load() moves the assembled outline so that the glyph's origin, the

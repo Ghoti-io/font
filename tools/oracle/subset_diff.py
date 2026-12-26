@@ -10,7 +10,7 @@
 # published by the Free Software Foundation.
 """Subset every corpus font, and hold the subset to the original.
 
-documentation/design.md section 12.5. A subsetter is right when text shapes the
+documentation/design.md section 12.6. A subsetter is right when text shapes the
 same in the subset as in the font it came from, and when every glyph that shaping
 used still draws. This writes each corpus font's subset for the characters of a
 sample text with the glyph ids retained (the mode that keeps the layout tables,

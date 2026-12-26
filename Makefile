@@ -1564,6 +1564,10 @@ check-oracle-codes: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools -- \
 		python3 $(ORACLE)/code_diff.py
 
+check-oracle-instance: ## Diff written static instances against fontTools' instancer
+check-oracle-instance: $(EXAMPLES)
+	@python3 $(ORACLE)/instance_diff.py
+
 check-oracle-bitmap: ## Diff every PCF and BDF glyph's pixels against Pillow
 check-oracle-bitmap: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools -- \
@@ -1850,7 +1854,9 @@ TIER5_FORBIDDEN := font/write\.h
 TIERW_FILES := include/ghoti.io/font/write.h src/write/*.c src/write/*.h
 TIERW_FORBIDDEN := font/(outline|raster|shape|discover)\.h
 
-LAYERING_EXEMPT :=
+# The instance writer draws: a CFF2's charstrings are written from its outlines at
+# the location, so it needs tier 1 (design.md section 12.5).
+LAYERING_EXEMPT := src/write/instance.c
 
 # One rule, applied to each tier in turn. Spelled as a macro rather than a
 # loop over a packed string: the forbidden pattern is an alternation and so

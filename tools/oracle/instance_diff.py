@@ -8,22 +8,15 @@
 # Ghoti.io Font is free software: you can redistribute it and/or modify it
 # under the terms of the GNU Lesser General Public License version 3 as
 # published by the Free Software Foundation.
-"""The named instances of every variable corpus font against fontconfig's.
+"""Static instances of variable fonts, this library against fontTools.
 
-fontconfig (the pinned `pango` image carries it) lists a variable font once for the font and
-once for each named instance that is not the default, at index (n + 1) << 16. This library's font-set
-record lists the same instances (`font-instances`); here the two lists are compared on style, full name and
-PostScript name.
-
-One difference is understood and counted rather than hidden: where `fvar` gives an instance its own
-PostScript name, fontconfig ignores it and spells `Prefix_900wght`, and this library reports the font's
-own name. A mismatch passes only when fontconfig's spelling is that synthesised one.
-
-Usage: instance_diff.py [-v]
+Every variable fixture and corpus font, each at several locations: the minimum,
+the maximum and a point between on every axis. Both sides read the same 2.14 coordinates. A
+font this library refuses is listed with its reason; a difference fails.
 """
 
+import json
 import os
-import re
 import subprocess
 import sys
 
@@ -32,62 +25,84 @@ import corpus
 import oracle_env
 
 ROOT = oracle_env.ROOT
-DRIVER = os.path.join(ROOT, "build", "linux", "release", "apps", "examples", "font-instances")
-SYNTH = re.compile(r"^.+_-?[0-9.]+[A-Za-z ]{4}(_.*)?$")
+DRIVER = os.path.join(ROOT, "build", "linux", "release", "apps", "examples",
+                      "font-instance")
+REFERENCE = os.path.join(ROOT, "tools", "oracle", "fonttools_instance.py")
+FIXTURES = os.path.join(ROOT, "tests", "data", "fonts")
+OUT = os.path.join(ROOT, "build", "oracle-instance")
+
+# User-space values for the common axes; an axis a font lacks is ignored, and
+# one it has is clamped by both sides to its range.
+LOCATIONS = [
+    {},
+    {"wght": 1000, "wdth": 1000, "opsz": 1000, "slnt": 1000},
+    {"wght": 1, "wdth": 1, "opsz": 1, "slnt": -1000},
+    {"wght": 575, "wdth": 83.5, "opsz": 19, "slnt": -5},
+]
 
 
-def fc(path):
-    argv = oracle_env.command("pango", ["fc-scan", "--format",
-            "%{index}\t%{style}\t%{fullname}\t%{postscriptname}\n", path])
-    out = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
-    rows = []
-    for line in out.splitlines():
-        index, style, full, ps = line.split("\t")
-        if int(index) >= 65536:
-            rows.append((style, full, ps))
-    return rows
+def variable(path):
+    with open(path, "rb") as handle:
+        head = handle.read(12)
+        if len(head) < 12 or head[:4] not in (b"\0\1\0\0", b"OTTO", b"true"):
+            return False
+        count = int.from_bytes(head[4:6], "big")
+        tags = {handle.read(16)[:4] for _ in range(count)}
+    return b"fvar" in tags
 
 
-def main():
-    verbose = "-v" in sys.argv
-    fonts = [f for f in corpus.fonts("variable") if f.endswith((".ttf", ".otf"))]
-    directories = sorted({os.path.dirname(f) for f in fonts})
-    ours = {}
-    out = subprocess.run([DRIVER] + directories, capture_output=True, text=True, check=True).stdout
-    for line in out.splitlines():
-        path, style, full, ps = line.split("\t")
-        ours.setdefault(path, []).append((style, full, ps))
-    total = differ = fvar_named = 0
-    fonts_seen = 0
-    for f in fonts:
-        theirs = sorted(fc(f))
-        mine = sorted(ours.get(f, []))
-        fonts_seen += 1
-        total += len(theirs)
-        if len(theirs) != len(mine):
-            differ += 1
-            print("%s: %d instances here, %d in fontconfig" % (f, len(mine), len(theirs)))
-            continue
-        for a, b in zip(mine, theirs):
-            if a[:2] != b[:2]:
-                differ += 1
-                print("%s: %r vs %r" % (f, a, b))
-            elif a[2] != b[2]:
-                if SYNTH.match(b[2]) and not SYNTH.match(a[2]):
-                    fvar_named += 1
-                else:
-                    differ += 1
-                    print("%s: PostScript %r vs %r" % (f, a[2], b[2]))
-        if verbose:
-            print("ok", f, len(theirs))
-    print("%s: %d variable fonts, %d instances, %d differ (%d with an fvar PostScript name)"
-          % (oracle_env.provenance(["pango"]),
-             fonts_seen, total, differ, fvar_named))
-    if total == 0:
-        print("no instances seen: the gate has nothing to compare")
-        return 1
-    return 1 if differ else 0
+def main(argv):
+    quiet = "--quiet" in argv
+    paths = [os.path.join(FIXTURES, n) for n in sorted(os.listdir(FIXTURES))
+             if n.endswith((".ttf", ".otf"))]
+    paths += corpus.fonts("sfnt")
+    paths = [p for p in paths if variable(p)]
+    os.makedirs(OUT, exist_ok=True)
+    listing = os.path.join(OUT, "jobs.json")
+
+    def reference(mode, jobs):
+        with open(listing, "w") as handle:
+            json.dump(jobs, handle)
+        command = oracle_env.command("fonttools", ["python3", REFERENCE, mode, listing])
+        out = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+        return [json.loads(line) for line in out.splitlines() if line.startswith("{")]
+
+    wanted = [{"font": path, "location": location, "ours": os.path.join(
+        OUT, "%d-%d.bin" % (index, which))}
+        for index, path in enumerate(paths) for which, location in enumerate(LOCATIONS)]
+    jobs, refused = [], {}
+    for job, located in zip(wanted, reference("locate", wanted)):
+        if "error" in located:
+            print("LOCATE %s: %s" % (job["font"], located["error"]))
+            return 1
+        job.update(located)
+        run = subprocess.run([DRIVER, job["ours"], job["font"], "--coords"]
+                             + [str(c) for c in job["coords"]],
+                             capture_output=True, text=True)
+        if run.returncode == 0:
+            jobs.append(job)
+        elif run.returncode == 1:
+            refused[job["font"]] = run.stderr.strip().partition(": ")[2]
+        else:
+            print("crash %d: %s %s" % (run.returncode, job["font"], job["location"]))
+            return 1
+    answers = reference("compare", jobs)
+    by_output = {j["ours"]: j for j in jobs}
+    failed = 0
+    for answer in answers:
+        if answer.get("count") or "error" in answer:
+            failed += 1
+            job = by_output[answer["ours"]]
+            print("DIFF %s %s: %s" % (job["font"], job["location"],
+                                      answer.get("error") or
+                                      "%d, %s" % (answer["count"], answer["wrong"])))
+    for path, why in sorted(refused.items()):
+        if not quiet:
+            print("refused %s: %s" % (os.path.basename(path), why))
+    print("instance: %d fonts, %d instances compared, %d differ, %d fonts refused"
+          % (len(paths), len(answers), failed, len(refused)))
+    return 1 if failed or len(answers) != len(jobs) or not jobs else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -98,7 +98,7 @@ field's, and font engineering has a long list.
 | M17 | Advance widths from `hmtx` on a variable font at a non-default instance | Text that reflows when the weight changes | Every metric accessor takes a `GFNT_Variation *`; `HVAR`/`MVAR` are consulted, and the phantom points `gvar` carries when a font has no `HVAR` (§7.7); there is no `VVAR` because no vertical metric is read |
 | M18 | Sign conventions mixed between tables | `hhea` descender negative, `usWinDescent` positive, CFF `FontBBox` y-up | One convention in the API: y-up, ascent positive, descent negative, in every function (§5.5) |
 | M19 | The same Han codepoint rendered with the wrong regional form | `locl` ignored; no language tag | Shaping takes a language; the OpenType language-system registry is vendored (§9.5) |
-| M20 | A writer whose checksums, padding or table order are wrong | Passes every reader that ignores them (most) and fails the ones that do not, which is how it ships | Every written font is read back by this library and by fontTools and FreeType before the writer is trusted (§12.5) |
+| M20 | A writer whose checksums, padding or table order are wrong | Passes every reader that ignores them (most) and fails the ones that do not, which is how it ships | Every written font is read back by this library and by fontTools and FreeType before the writer is trusted (§12.6) |
 | M21 | Subsetting that drops glyphs only reachable through `GSUB` | Ligatures missing from PDFs for a decade | Glyph closure walks composites and, by option, the layout tables (§12.3) |
 | M22 | Rasterising at a size the caller passed straight from untrusted input | A 65,535-ppem glyph is a gigabyte | `GFNT_Limits::max_ppem` and `max_raster_bytes` (§15.2) |
 | M23 | Memory-mapping a font file that is then truncated | `SIGBUS` on the next read; no C-level recovery | `GFNT_Blob` copies by default; mapping is an explicit choice with the hazard in its documentation (§5.1) |
@@ -2489,7 +2489,7 @@ and the set of active lookups (those a chosen feature names, and those a
 contextual rule that can match calls): single, multiple, alternate, ligature,
 reverse chaining and extension lookups are exact; context and chaining rules are
 tested against the set, except class-based ones, which are taken to match when
-their first glyph is covered. It over-approximates, never under (§12.5 measures
+their first glyph is covered. It over-approximates, never under (§12.6 measures
 how far).
 
 The set is not closed over what a **shaper** would add to a run: a composed
@@ -2759,7 +2759,32 @@ image (the URW base 35, as PFB and as raw-binary `.t1`) both ways and has fontTo
 private dictionaries and every decrypted charstring and subroutine match the
 original's.
 
-### 12.5 The gate
+### 12.5 Static instances
+
+`gfnt_write_instance()` writes one location of a variable font as a font with no
+variation tables, which is what a PDF writer embeds (§13.3); `gfnt_subset()` cuts
+the result, glyph ids unchanged. A `glyf` face stays `glyf`: points and component
+offsets moved by `gvar` and rounded once, boxes and side bearings from what was
+written, `cvt ` by `cvar`, metrics by `HVAR`/`VVAR` (or the phantom points) and
+`MVAR`. A `CFF2` face becomes a CID-keyed `CFF ` (CID equal to glyph id) whose
+charstrings are written from the outline and the stem hints at the location, not
+by rewriting the source's `blend`s, so no operator can exceed Type 2's stack.
+
+This is the one writer that needs tier 1: it draws what it writes.
+
+It does **not** write `GDEF`, `GSUB`, `GPOS`, `BASE` or `MATH`, which refer to
+variation data and would need their device tables and feature variations
+resolved: the instance is for drawing glyphs already chosen, not for shaping. A
+`COLR` with a variation store is refused. `OS/2`'s weight and width classes and
+`name` are the default instance's.
+
+`make check-oracle-instance` (`tools/oracle/instance_diff.py`) writes every
+variable font of the fixtures and the corpus at four locations and compares with
+fontTools: `glyf` points, component records, metrics and `cvt ` with its
+instancer's, `CFF2` outlines with its drawing of the source. Both sides are given
+the same 2.14 coordinates.
+
+### 12.6 The gate
 
 Every writer is proven by reading its output back. **Built:** `tests/unit/test_write.cpp`
 (each table found where the directory says, with its bytes, its checksum and the
@@ -2793,7 +2818,7 @@ value counts from the subtable's start, not the array's; a glyph outside the rig
 table is never kerned), and `kern.c` was corrected to match. `fuzz_subset`
 checks that every subset that is made loads again.
 
-**Not built:** the FreeType read-back and the `ttx` round trip of §12.5's first
+**Not built:** the FreeType read-back and the `ttx` round trip of §12.6's first
 draft, and the parse-write-parse gate over the corpus (there is no face-to-builder
 path to score).
 
@@ -2860,7 +2885,7 @@ memory.** Fonts have three excellent oracles and one of them can also
 | coverage is **byte-identical across platforms** | this library on x86-64 versus this library in the cross container (big-endian, 32-bit) | golden hashes in `tests/data/golden/`, `make check-golden` | the `ghoti-xarch` cross image |
 | shaping is identical | **HarfBuzz** `hb-shape --output-format=json`: glyph ids, advances, offsets and clusters for every string in a per-script corpus, per font | `tools/oracle/hb_diff.py`, `make check-oracle-hb` | `harfbuzz`, built here: `hb-shape` from the pinned apt package, driven by `--text-file` and `--output-format=json` (a batch protocol already) |
 | subsetting keeps what it should | fontTools `pyftsubset` with matching options; the closure sets compared | `tools/oracle/subset_diff.py` | `fonttools` |
-| written fonts are valid | read back by this library, fontTools and FreeType (§12.5) | `make check-writer` | `fonttools`, `freetype` |
+| written fonts are valid | read back by this library, fontTools and FreeType (§12.6) | `make check-writer` | `fonttools`, `freetype` |
 | bitmap formats | **Pillow**'s `PcfFontFile` and `BdfFontFile`, every pixel of every glyph; a *second* reading of PCF and the only reading of PSF and `.hex` would need `bdftopcf` and `psftools` | `tools/oracle/bitmap_diff.py`, `make check-oracle-bitmap` | `fonttools` (Pillow is pinned in it); the `xfonts` image is not built |
 | **embedded** bitmap strikes are read identically | **fontTools**' `EBLC`/`EBDT`: every strike's ppem both ways, depth and baseline, each strike's present/absent/corrupt glyph counts over *every* glyph, and every sampled glyph's box, bearings, advance and pixels | `tools/oracle/eblc_diff.py`, `make check-oracle-eblc` | `fonttools`; the image carries the **whole** Debian population of the table - 33 fonts, from a scan of all 589 font packages |
 | an **`EBSC`** record says the same thing | **fontTools**' `bitmapScaleTables`: each record's ppem, its substitute's ppem, which strike that resolves to, and its baseline. The **only** reference for this table - FreeType does not read it - so this row is one reader deep, which is why nothing here scales a pixel | `tools/oracle/eblc_diff.py`, `make check-oracle-eblc` | `fonttools`; 11 of the 33 corpus fonts carry one |
@@ -2878,7 +2903,7 @@ fails on a diff.
 1. **Chunk and truncation invariance** (§14.3): a font truncated at any byte
    either loads with the same answers for every glyph whose data survived, or
    refuses with `ERR_CORRUPT` naming the table - never a third thing.
-2. Parse → write → parse is the identity on every parsed field (§12.5).
+2. Parse → write → parse is the identity on every parsed field (§12.6).
 3. Shaping is deterministic and independent of buffer boundaries: shaping a
    run is identical to shaping it as two runs split at a
    `safe_to_break` position and concatenating.

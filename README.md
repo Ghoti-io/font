@@ -110,6 +110,7 @@ A font compressed with gzip opens like any other.
 | Open a font file | [`blob.h`](include/ghoti.io/font/blob.h), then [`face.h`](include/ghoti.io/font/face.h) |
 | Find the glyph for a character | [`cmap.h`](include/ghoti.io/font/cmap.h) |
 | Turn text into positioned glyphs | [`shape.h`](include/ghoti.io/font/shape.h) |
+| Freeze a variable font at one setting | [`write.h`](include/ghoti.io/font/write.h): `gfnt_write_instance()` |
 | Draw a glyph as pixels | [`raster.h`](include/ghoti.io/font/raster.h) |
 | Get a glyph's outline | [`outline.h`](include/ghoti.io/font/outline.h) |
 | Get widths, line heights and other measurements | [`metrics.h`](include/ghoti.io/font/metrics.h) |
@@ -231,7 +232,8 @@ Open the path it prints with `gfnt_blob_create_file()`. The record's `index`
 says which font to load when the file holds several.
 
 There are many more programs in [`examples/`](examples), including
-[`font-subset.c`](examples/font-subset.c) and
+[`font-subset.c`](examples/font-subset.c),
+[`font-instance.c`](examples/font-instance.c) and
 [`font-instances.c`](examples/font-instances.c).
 
 ## Good to know

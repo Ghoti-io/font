@@ -1123,6 +1123,22 @@ static GFNT_Result gfnt_glyf_load_placed(const GFNT_Face * face, uint32_t glyph,
   return GFNT_OK;
 }
 
+GFNT_Result gfnt_glyf_placement(const GFNT_Face * face, uint32_t glyph,
+    const GFNT_Variation * variation, int32_t * out_stored, int64_t * out_delta,
+    GFNT_Error * error) {
+  int64_t stored = 0;
+  int64_t right = 0;
+  GFNT_Result result = gfnt_glyf_stored_pp1(face, glyph, &stored, error);
+
+  *out_stored = (int32_t)(stored / GFNT_F26DOT6_ONE);
+  *out_delta = 0;
+  if (result != GFNT_OK || !variation
+      || gfnt_glyf_hvar_owns_metrics(face, glyph, variation)) {
+    return result;
+  }
+  return gfnt_glyf_phantom_deltas(face, glyph, variation, out_delta, &right, error);
+}
+
 GFNT_Result gfnt_glyf_load(const GFNT_Face * face, uint32_t glyph,
     const GFNT_Variation * variation, GFNT_Outline * outline,
     GFNT_Error * error) {

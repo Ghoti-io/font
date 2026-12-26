@@ -314,6 +314,7 @@
 #define gfnt_write_collection GHOTIIO_FONT(gfnt_write_collection)
 #define gfnt_write_bitmap_font GHOTIIO_FONT(gfnt_write_bitmap_font)
 #define gfnt_write_cff GHOTIIO_FONT(gfnt_write_cff)
+#define gfnt_write_instance GHOTIIO_FONT(gfnt_write_instance)
 #define gfnt_write_type1 GHOTIIO_FONT(gfnt_write_type1)
 #define gfnt_write_gzip GHOTIIO_FONT(gfnt_write_gzip)
 #define GFNT_SubsetOptions GHOTIIO_FONT(GFNT_SubsetOptions)

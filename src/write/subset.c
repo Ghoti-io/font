@@ -455,11 +455,13 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, GFNT_GLYPH_NONE,
         "only fonts with TrueType outlines, or CFF or CFF2 outlines, can be subset");
   }
+  // No cmap is asked for: a font embedded in a PDF to be addressed by glyph id
+  // need not have one, and then the subset has none either. Characters requested
+  // of such a font are refused where they are looked up.
   if (!gfnt_face_has_table(face, T_HEAD) || !gfnt_face_has_table(face, T_HHEA)
-      || !gfnt_face_has_table(face, T_MAXP) || !gfnt_face_has_table(face, T_HMTX)
-      || !gfnt_face_has_table(face, T_CMAP)) {
+      || !gfnt_face_has_table(face, T_MAXP) || !gfnt_face_has_table(face, T_HMTX)) {
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, GFNT_GLYPH_NONE,
-        "a font without head, hhea, maxp, hmtx and cmap cannot be subset");
+        "a font without head, hhea, maxp and hmtx cannot be subset");
   }
   retain = options->retain_gids;
   memset(&w, 0, sizeof w);
@@ -952,7 +954,9 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
   ADD_BUF(T_HHEA, w.bufs[B_HHEA]);
   ADD_BUF(T_MAXP, w.bufs[B_MAXP]);
   ADD_BUF(T_HMTX, w.bufs[B_HMTX]);
-  ADD_BUF(T_CMAP, w.bufs[B_CMAP]);
+  if (gfnt_face_has_table(face, T_CMAP)) {
+    ADD_BUF(T_CMAP, w.bufs[B_CMAP]);
+  }
   if (outlines) {
     ADD_BUF(T_LOCA, w.bufs[B_LOCA]);
     ADD_BUF(T_GLYF, w.bufs[B_GLYF]);

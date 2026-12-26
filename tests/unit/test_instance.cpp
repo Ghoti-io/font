@@ -32,6 +32,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -297,6 +298,53 @@ TEST(Instance, ASubsetOfAnInstanceKeepsIdsAndOutlines) {
     gfnt_face_free(cut);
     gfnt_blob_destroy(out);
   }
+}
+
+// An embedded PDF font is addressed by glyph id and may carry no cmap.
+TEST(Subset, AFontWithoutACmapIsSubsetByGlyphId) {
+  Font source("variable-gvar.ttf");
+  std::vector<GFNT_WriteTable> tables;
+  const std::vector<uint8_t> & b = source.bytes;
+  auto be32 = [&b](size_t at) {
+    return (static_cast<uint32_t>(b[at]) << 24) | (static_cast<uint32_t>(b[at + 1]) << 16)
+        | (static_cast<uint32_t>(b[at + 2]) << 8) | b[at + 3];
+  };
+  for (size_t i = 0; i < ((static_cast<size_t>(b[4]) << 8) | b[5]); ++i) {
+    const size_t record = 12 + 16 * i;
+    for (const char * keep : {"head", "hhea", "maxp", "hmtx", "loca", "glyf"}) {
+      if (!std::memcmp(b.data() + record, keep, 4)) {
+        tables.push_back({be32(record), b.data() + be32(record + 8), be32(record + 12)});
+      }
+    }
+  }
+  ASSERT_EQ(tables.size(), 6u);
+  GFNT_Blob * bare = nullptr;
+  GFNT_Face * face = nullptr;
+  ASSERT_EQ(gfnt_write_sfnt(0x00010000u, tables.data(), tables.size(), nullptr, nullptr,
+                &bare, nullptr), GFNT_OK);
+  ASSERT_EQ(gfnt_face_load(bare, 0, nullptr, nullptr, &face, nullptr), GFNT_OK);
+  GFNT_SubsetOptions o;
+  gfnt_subset_options_init(&o);
+  const uint32_t wanted[] = {2};
+  o.glyphs = wanted;
+  o.glyph_count = 1;
+  o.retain_gids = true;
+  GFNT_Blob * out = nullptr;
+  GFNT_Face * cut = nullptr;
+  GFNT_Error error;
+  ASSERT_EQ(gfnt_subset(face, &o, nullptr, nullptr, &out, &error), GFNT_OK) << error.message;
+  ASSERT_EQ(gfnt_face_load(out, 0, nullptr, nullptr, &cut, nullptr), GFNT_OK);
+  EXPECT_FALSE(gfnt_face_has_table(cut, GFNT_TAG('c', 'm', 'a', 'p')));
+  EXPECT_EQ(points(cut, 2, nullptr).size(), points(source.face, 2, nullptr).size());
+  gfnt_face_free(cut);
+  gfnt_blob_destroy(out);
+  const uint32_t letter[] = {0x41};
+  o.codepoints = letter;
+  o.codepoint_count = 1;
+  out = nullptr;
+  EXPECT_EQ(gfnt_subset(face, &o, nullptr, nullptr, &out, nullptr), GFNT_ERR_UNSUPPORTED);
+  gfnt_face_free(face);
+  gfnt_blob_destroy(bare);
 }
 
 TEST(Instance, WhatIsRefused) {

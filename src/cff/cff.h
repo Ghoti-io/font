@@ -184,6 +184,22 @@ typedef struct GFNT_Cff {
   bool font_matrix_stated;  ///< Whether the Top DICT carried one.
 } GFNT_Cff;
 
+/** A CID-keyed font's charset turned round, memoised in the face. */
+typedef struct GFNT_CffCidMap {
+  uint16_t * glyphs; ///< The glyph of each CID below @p count; 0 where none.
+  uint32_t count;    ///< One past the largest CID the charset names.
+} GFNT_CffCidMap;
+
+/**
+ * The glyph a CID-keyed font draws for a CID, 0 when it has none. The caller
+ * has established that the face is CID-keyed.
+ */
+GFNT_Result gfnt_cff_glyph_for_cid(const GFNT_Face * face, uint32_t cid,
+    uint32_t * out_glyph, GFNT_Error * error);
+
+/** Release a ::GFNT_CffCidMap. */
+void gfnt_cff_cid_map_release(const GFNT_Allocator * allocator, void * table);
+
 /**
  * Whether a blob could be a bare CFF font program.
  *
@@ -466,8 +482,8 @@ GFNT_Result gfnt_cff_font_name(const GFNT_Face * face, const GFNT_Cff * cff,
  * @param out_glyph Receives the glyph index.
  * @param error Receives a diagnostic on failure, or NULL.
  * @return ::GFNT_OK; ::GFNT_ERR_INVALID when the code maps to nothing;
- *   ::GFNT_ERR_UNSUPPORTED for the Expert encoding, which is predefined and
- *   whose table this library does not carry; or ::GFNT_ERR_CORRUPT.
+ *   ::GFNT_ERR_UNSUPPORTED for an encoding format the specification does not
+ *   define, ::GFNT_ERR_CORRUPT or ::GFNT_ERR_BOUNDS.
  */
 GFNT_Result gfnt_cff_glyph_for_code(const GFNT_Face * face,
     const GFNT_Cff * cff, uint8_t code, uint32_t * out_glyph,

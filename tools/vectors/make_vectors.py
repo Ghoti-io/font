@@ -611,6 +611,179 @@ def emit_text(out_dir, names, tables, rules, agreed, differ):
     return directory
 
 
+# Predefined encoding 1, the Expert encoding, which fontTools does not carry:
+# transcribed from Adobe Technical Note #5176, Appendix B (PDF SHA-256
+# 60e0696c4fac326de597722af37bcdbbd688e0337a548709a287405ff3b3996a). A code not
+# here is .notdef. The names are checked against the standard strings below.
+EXPERT_ENCODING = {
+    32: "space",
+    33: "exclamsmall",
+    34: "Hungarumlautsmall",
+    36: "dollaroldstyle",
+    37: "dollarsuperior",
+    38: "ampersandsmall",
+    39: "Acutesmall",
+    40: "parenleftsuperior",
+    41: "parenrightsuperior",
+    42: "twodotenleader",
+    43: "onedotenleader",
+    44: "comma",
+    45: "hyphen",
+    46: "period",
+    47: "fraction",
+    48: "zerooldstyle",
+    49: "oneoldstyle",
+    50: "twooldstyle",
+    51: "threeoldstyle",
+    52: "fouroldstyle",
+    53: "fiveoldstyle",
+    54: "sixoldstyle",
+    55: "sevenoldstyle",
+    56: "eightoldstyle",
+    57: "nineoldstyle",
+    58: "colon",
+    59: "semicolon",
+    60: "commasuperior",
+    61: "threequartersemdash",
+    62: "periodsuperior",
+    63: "questionsmall",
+    65: "asuperior",
+    66: "bsuperior",
+    67: "centsuperior",
+    68: "dsuperior",
+    69: "esuperior",
+    73: "isuperior",
+    76: "lsuperior",
+    77: "msuperior",
+    78: "nsuperior",
+    79: "osuperior",
+    82: "rsuperior",
+    83: "ssuperior",
+    84: "tsuperior",
+    86: "ff",
+    87: "fi",
+    88: "fl",
+    89: "ffi",
+    90: "ffl",
+    91: "parenleftinferior",
+    93: "parenrightinferior",
+    94: "Circumflexsmall",
+    95: "hyphensuperior",
+    96: "Gravesmall",
+    97: "Asmall",
+    98: "Bsmall",
+    99: "Csmall",
+    100: "Dsmall",
+    101: "Esmall",
+    102: "Fsmall",
+    103: "Gsmall",
+    104: "Hsmall",
+    105: "Ismall",
+    106: "Jsmall",
+    107: "Ksmall",
+    108: "Lsmall",
+    109: "Msmall",
+    110: "Nsmall",
+    111: "Osmall",
+    112: "Psmall",
+    113: "Qsmall",
+    114: "Rsmall",
+    115: "Ssmall",
+    116: "Tsmall",
+    117: "Usmall",
+    118: "Vsmall",
+    119: "Wsmall",
+    120: "Xsmall",
+    121: "Ysmall",
+    122: "Zsmall",
+    123: "colonmonetary",
+    124: "onefitted",
+    125: "rupiah",
+    126: "Tildesmall",
+    161: "exclamdownsmall",
+    162: "centoldstyle",
+    163: "Lslashsmall",
+    166: "Scaronsmall",
+    167: "Zcaronsmall",
+    168: "Dieresissmall",
+    169: "Brevesmall",
+    170: "Caronsmall",
+    172: "Dotaccentsmall",
+    175: "Macronsmall",
+    178: "figuredash",
+    179: "hypheninferior",
+    182: "Ogoneksmall",
+    183: "Ringsmall",
+    184: "Cedillasmall",
+    188: "onequarter",
+    189: "onehalf",
+    190: "threequarters",
+    191: "questiondownsmall",
+    192: "oneeighth",
+    193: "threeeighths",
+    194: "fiveeighths",
+    195: "seveneighths",
+    196: "onethird",
+    197: "twothirds",
+    200: "zerosuperior",
+    201: "onesuperior",
+    202: "twosuperior",
+    203: "threesuperior",
+    204: "foursuperior",
+    205: "fivesuperior",
+    206: "sixsuperior",
+    207: "sevensuperior",
+    208: "eightsuperior",
+    209: "ninesuperior",
+    210: "zeroinferior",
+    211: "oneinferior",
+    212: "twoinferior",
+    213: "threeinferior",
+    214: "fourinferior",
+    215: "fiveinferior",
+    216: "sixinferior",
+    217: "seveninferior",
+    218: "eightinferior",
+    219: "nineinferior",
+    220: "centinferior",
+    221: "dollarinferior",
+    222: "periodinferior",
+    223: "commainferior",
+    224: "Agravesmall",
+    225: "Aacutesmall",
+    226: "Acircumflexsmall",
+    227: "Atildesmall",
+    228: "Adieresissmall",
+    229: "Aringsmall",
+    230: "AEsmall",
+    231: "Ccedillasmall",
+    232: "Egravesmall",
+    233: "Eacutesmall",
+    234: "Ecircumflexsmall",
+    235: "Edieresissmall",
+    236: "Igravesmall",
+    237: "Iacutesmall",
+    238: "Icircumflexsmall",
+    239: "Idieresissmall",
+    240: "Ethsmall",
+    241: "Ntildesmall",
+    242: "Ogravesmall",
+    243: "Oacutesmall",
+    244: "Ocircumflexsmall",
+    245: "Otildesmall",
+    246: "Odieresissmall",
+    247: "OEsmall",
+    248: "Oslashsmall",
+    249: "Ugravesmall",
+    250: "Uacutesmall",
+    251: "Ucircumflexsmall",
+    252: "Udieresissmall",
+    253: "Yacutesmall",
+    254: "Thornsmall",
+    255: "Ydieresissmall",
+}
+
+
 def cff_tables():
     """The CFF tables phase 2 owes, with the checks that prove they were read.
 
@@ -683,6 +856,13 @@ def cff_tables():
                                  "not a standard string" % (label, gid, name))
             sids.append(sid_of[name])
         charsets[label] = sids
+    expert = [0] * 256
+    for code, name in EXPERT_ENCODING.items():
+        if name not in sid_of:
+            raise SystemExit("ExpertEncoding gives code %d the name %r, which "
+                             "is not a standard string" % (code, name))
+        expert[code] = sid_of[name]
+    charsets["expertencoding"] = expert
     return standard, encoding, charsets, len(cffISOAdobeStrings)
 
 
@@ -746,6 +926,19 @@ static const uint16_t gfnt_cff_standard_encoding[256] = {
             handle.write("  %s, // %d-%d\n" % (row, code, code + 7))
         handle.write("};\n")
 
+        handle.write("""
+/**
+ * @brief The Expert encoding (predefined encoding 1), as a SID per code, 0
+ * where nothing is encoded.
+ */
+static const uint16_t gfnt_cff_expert_encoding[256] = {
+""")
+        for code in range(0, 256, 8):
+            row = ", ".join("%3d" % sid
+                            for sid in charsets["expertencoding"][code:code + 8])
+            handle.write("  %s, // %d-%d\n" % (row, code, code + 7))
+        handle.write("};\n")
+
         for label, macro, what in (
             ("expert", "EXPERT",
              "Predefined charset 1: the Expert charset, as a SID per glyph."),
@@ -789,6 +982,7 @@ def emit_cff_text(out_dir, standard, encoding, charsets, iso_adobe):
                      "#   count <standard|isoadobe> <n>\n"
                      "#   sid <sid> <name>\n"
                      "#   encoding <code> <sid> <name or -> \n"
+                     "#   expertencoding <code> <sid> <name or ->\n"
                      "#   charset <expert|expertsubset> <gid> <sid> <name>\n")
         handle.write("count\tstandard\t%d\n" % len(standard))
         handle.write("count\tisoadobe\t%d\n" % iso_adobe)
@@ -796,6 +990,9 @@ def emit_cff_text(out_dir, standard, encoding, charsets, iso_adobe):
             handle.write("sid\t%d\t%s\n" % (sid, name))
         for code, sid in enumerate(encoding):
             handle.write("encoding\t%d\t%d\t%s\n"
+                % (code, sid, standard[sid] if sid else "-"))
+        for code, sid in enumerate(charsets["expertencoding"]):
+            handle.write("expertencoding\t%d\t%d\t%s\n"
                 % (code, sid, standard[sid] if sid else "-"))
         for label in ("expert", "expertsubset"):
             for gid, sid in enumerate(charsets[label]):

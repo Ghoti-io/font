@@ -1283,6 +1283,69 @@ static GFNT_Result gfnt_cff_charset_lookup(const GFNT_Face * face,
       GFNT_GLYPH_NONE, "no glyph of this font has that name");
 }
 
+/**
+ * Every glyph's SID (its CID, in a CID-keyed font), in one walk. Glyphs the
+ * charset stops short of are left 0.
+ */
+static GFNT_Result gfnt_cff_charset_all(const GFNT_Face * face,
+    const GFNT_Cff * cff, uint16_t * out, uint32_t count, GFNT_Error * error) {
+  GFNT_Reader table;
+  GFNT_Reader charset;
+  uint8_t format = 0;
+  uint32_t glyph = 1;
+  GFNT_Result result;
+
+  memset(out, 0, (size_t)count * sizeof *out);
+  // A predefined charset names SIDs, and a CID-keyed font cannot mean them.
+  if (cff->charset_predefined || cff->charset == 0) {
+    return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_CFF, 0,
+        GFNT_GLYPH_NONE, "a CID-keyed font with a predefined charset");
+  }
+  result = gfnt_face_table_reader(face, GFNT_TAG_CFF, &table, error);
+  if (result == GFNT_OK) {
+    result = gfnt_reader_sub(&table, cff->charset, GFNT_READER_REST, &charset);
+  }
+  if (result == GFNT_OK) {
+    result = gfnt_read_u8(&charset, &format);
+  }
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (format > 2) {
+    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF,
+        cff->charset, GFNT_GLYPH_NONE,
+        "a charset format the Compact Font Format does not define");
+  }
+  while (glyph < count) {
+    uint16_t first = 0;
+    uint32_t left = 0;
+    uint32_t step;
+
+    result = gfnt_read_u16(&charset, &first);
+    if (result == GFNT_OK && format == 1) {
+      uint8_t narrow = 0;
+
+      result = gfnt_read_u8(&charset, &narrow);
+      left = narrow;
+    }
+    else if (result == GFNT_OK && format == 2) {
+      uint16_t wide = 0;
+
+      result = gfnt_read_u16(&charset, &wide);
+      left = wide;
+    }
+    if (result != GFNT_OK) {
+      return result;
+    }
+    for (step = 0; step <= left && glyph < count; step++, glyph++) {
+      uint32_t value = (uint32_t)first + step;
+
+      out[glyph] = value <= 0xFFFFu ? (uint16_t)value : 0;
+    }
+  }
+  return GFNT_OK;
+}
+
 GFNT_Result gfnt_cff_glyph_sid(const GFNT_Face * face, const GFNT_Cff * cff,
     uint32_t glyph, uint32_t * out_sid, GFNT_Error * error) {
   if (!face || !cff || !out_sid) {
@@ -1297,6 +1360,87 @@ GFNT_Result gfnt_cff_glyph_for_sid(const GFNT_Face * face, const GFNT_Cff * cff,
     return GFNT_ERR_INVALID;
   }
   return gfnt_cff_charset_lookup(face, cff, false, sid, out_glyph, error);
+}
+
+/**
+ * The charset of a CID-keyed font, turned round: the glyph of each CID.
+ *
+ * One pass over the charset, where asking the charset for a CID at a time would
+ * walk it once per character drawn.
+ */
+static GFNT_Result gfnt_cff_cid_map_parse(const GFNT_Face * face, void * out,
+    void * context, GFNT_Error * error) {
+  GFNT_CffCidMap * map = out;
+  const GFNT_Cff * cff = NULL;
+  uint16_t * sids;
+  uint32_t glyph;
+  uint32_t count;
+  uint32_t top = 0;
+  GFNT_Result result;
+
+  (void)context;
+  map->glyphs = NULL;
+  map->count = 0;
+  result = gfnt_face_cff(face, &cff, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  count = (uint32_t)cff->charstrings.count;
+  sids = face->allocator->malloc_fn(face->allocator->ctx,
+      (size_t)count * sizeof *sids + 1);
+  if (!sids) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_CFF, 0,
+        GFNT_GLYPH_NONE, "allocating a CID map");
+  }
+  result = gfnt_cff_charset_all(face, cff, sids, count, error);
+  if (result == GFNT_OK) {
+    for (glyph = 0; glyph < count; glyph++) {
+      if (sids[glyph] > top) {
+        top = sids[glyph];
+      }
+    }
+    map->glyphs = face->allocator->malloc_fn(face->allocator->ctx,
+        ((size_t)top + 1) * sizeof *map->glyphs);
+    if (!map->glyphs) {
+      result = gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_CFF, 0,
+          GFNT_GLYPH_NONE, "allocating a CID map");
+    }
+    else {
+      memset(map->glyphs, 0, ((size_t)top + 1) * sizeof *map->glyphs);
+      map->count = top + 1;
+      // Backwards, so that a CID two glyphs claim goes to the first of them.
+      for (glyph = count; glyph-- > 1;) {
+        map->glyphs[sids[glyph]] = (uint16_t)glyph;
+      }
+    }
+  }
+  face->allocator->free_fn(face->allocator->ctx, sids);
+  return result;
+}
+
+void gfnt_cff_cid_map_release(const GFNT_Allocator * allocator, void * table) {
+  GFNT_CffCidMap * map = table;
+
+  if (allocator && map && map->glyphs) {
+    allocator->free_fn(allocator->ctx, map->glyphs);
+    map->glyphs = NULL;
+    map->count = 0;
+  }
+}
+
+GFNT_Result gfnt_cff_glyph_for_cid(const GFNT_Face * face, uint32_t cid,
+    uint32_t * out_glyph, GFNT_Error * error) {
+  GFNT_Face * owner = (GFNT_Face *)face;
+  GFNT_CffCidMap scratch;
+  GFNT_Result result;
+
+  result = gfnt_table_cached(face, &owner->cid_map_state, &owner->cid_map,
+      &scratch, sizeof scratch, gfnt_cff_cid_map_parse, NULL,
+      gfnt_cff_cid_map_release, error);
+  if (result == GFNT_OK) {
+    *out_glyph = cid < owner->cid_map.count ? owner->cid_map.glyphs[cid] : 0;
+  }
+  return result;
 }
 
 GFNT_Result gfnt_cff_font_name(const GFNT_Face * face, const GFNT_Cff * cff,
@@ -1452,21 +1596,15 @@ GFNT_Result gfnt_cff_glyph_for_code(const GFNT_Face * face,
   if (cff->encoding_predefined || cff->encoding == 0) {
     uint32_t id = cff->encoding_predefined ? cff->encoding_id : 0;
 
-    if (id == 1) {
-      return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF, 0,
-          GFNT_GLYPH_NONE,
-          "the predefined Expert encoding, whose table this library does not "
-          "carry; its charset is read, so the font's glyphs are reachable by "
-          "name");
-    }
     // A font with no encoding is Standard-encoded by default, so the absent
     // case and the explicit 0 case are one branch.
-    if (gfnt_cff_standard_encoding[code] == 0) {
+    uint16_t sid = id == 1 ? gfnt_cff_expert_encoding[code]
+                           : gfnt_cff_standard_encoding[code];
+    if (sid == 0) {
       return gfnt_error_set(error, GFNT_ERR_INVALID, GFNT_TAG_CFF, 0,
-          GFNT_GLYPH_NONE, "the Standard Encoding leaves this code unassigned");
+          GFNT_GLYPH_NONE, "the predefined encoding leaves this code unassigned");
     }
-    return gfnt_cff_glyph_for_sid(face, cff, gfnt_cff_standard_encoding[code],
-        out_glyph, error);
+    return gfnt_cff_glyph_for_sid(face, cff, sid, out_glyph, error);
   }
 
   result = gfnt_face_table_reader(face, GFNT_TAG_CFF, &table, error);

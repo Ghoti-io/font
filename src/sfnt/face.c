@@ -573,6 +573,7 @@ void gfnt_face_free(GFNT_Face * face) {
   // The Type 1 parse is the one that allocates: its glyph and subroutine arrays
   // are sized from the font rather than being offsets into it.
   gfnt_type1_release(allocator, &face->type1);
+  gfnt_cff_cid_map_release(allocator, &face->cid_map);
   // The characters a face's glyph names give, for a face with no cmap of its own.
   gfnt_namecmap_release(allocator, &face->name_cmap);
   // A bitmap container's arenas are the same kind of thing: sized from the file

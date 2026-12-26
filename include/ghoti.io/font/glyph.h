@@ -338,6 +338,57 @@ GFNT_API GFNT_Result gfnt_face_glyph_for_name(const GFNT_Face * face,
     const char * name, uint32_t * out_glyph, GFNT_Error * error);
 
 /**
+ * @brief The glyph a font program's own encoding puts at a one-byte code.
+ *
+ * The built-in encoding of a CFF (bare, or in an OpenType wrapper) or the
+ * `/Encoding` of a Type 1 program: what a PDF simple font with no `/Encoding`,
+ * or with only `/Differences`, is read by. A code is not a codepoint and this
+ * does not consult a `cmap`.
+ *
+ * @param face The face.
+ * @param code The code.
+ * @param out_glyph Receives the glyph, or 0 (`.notdef`) when the encoding leaves
+ *   the code unassigned or names a glyph the font lacks. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK (mapped or not); ::GFNT_ERR_INVALID for a NULL argument;
+ *   ::GFNT_ERR_UNSUPPORTED for a face with no encoding of its own (TrueType,
+ *   `CFF2`, bitmap, CID-keyed); ::GFNT_ERR_CORRUPT, ::GFNT_ERR_BOUNDS or
+ *   ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_face_glyph_for_code(const GFNT_Face * face,
+    uint8_t code, uint32_t * out_glyph, GFNT_Error * error);
+
+/**
+ * @brief Whether a face is a CID-keyed CFF, whose glyphs are reached by CID.
+ *
+ * @param face The face.
+ * @param out_cid_keyed Receives the answer; false for any face with no `CFF `
+ *   table. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK, ::GFNT_ERR_INVALID, or why the `CFF ` table did not parse.
+ */
+GFNT_API GFNT_Result gfnt_face_is_cid_keyed(const GFNT_Face * face,
+    bool * out_cid_keyed, GFNT_Error * error);
+
+/**
+ * @brief The glyph of a CID in a CID-keyed font, through its charset.
+ *
+ * The first call builds the face's table of them, so later ones are a lookup.
+ *
+ * @param face A CID-keyed face (::gfnt_face_is_cid_keyed()).
+ * @param cid The character identifier.
+ * @param out_glyph Receives the glyph, or 0 (`.notdef`) when no glyph has the
+ *   CID; a CID past 65535 is one of those. Written only on success.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return ::GFNT_OK (mapped or not); ::GFNT_ERR_INVALID for a NULL argument;
+ *   ::GFNT_ERR_UNSUPPORTED for a face that is not CID-keyed or a charset format
+ *   the specification does not define; ::GFNT_ERR_CORRUPT, ::GFNT_ERR_BOUNDS
+ *   or ::GFNT_ERR_OOM.
+ */
+GFNT_API GFNT_Result gfnt_face_glyph_for_cid(const GFNT_Face * face,
+    uint32_t cid, uint32_t * out_glyph, GFNT_Error * error);
+
+/**
  * @brief The text a glyph name stands for, by the Adobe Glyph List specification.
  *
  * What a PDF reader extracting text, or a Type 1 font with no `cmap`, has to go on.

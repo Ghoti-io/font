@@ -1669,7 +1669,7 @@ TEST(Cff, AFontWithNoEncodingIsStandardEncoded) {
   // And the control range is unassigned in the table itself.
   EXPECT_EQ(gfnt_cff_glyph_for_code(font, cff, 7, &glyph, &error),
       GFNT_ERR_INVALID);
-  names(error, "Standard Encoding leaves this code unassigned");
+  names(error, "leaves this code unassigned");
 }
 
 TEST(Cff, TheThreePredefinedCharsetsAreTablesRatherThanOffsets) {
@@ -2242,21 +2242,29 @@ TEST(Cff, AnEncodingFormatNobodyDefinesIsRefusedAndTheExpertOneNamed) {
       GFNT_ERR_UNSUPPORTED);
   names(error, "encoding format");
 
-  // And the predefined Expert encoding, whose table this library does not carry:
-  // refused by name, with the charset still readable so the glyphs are reachable
-  // another way.
-  CffSpec expert;
-  expert.charstrings = {square(), square()};
-  expert.charset = {0, 0, 1};
-  dict_entry(expert.extra_top, {dict_int(1)}, {16});
-  Font second(build_cff(expert));
-  ASSERT_EQ(second.result, GFNT_OK) << second.error.message;
-  const GFNT_Cff * other = cff_of(second.face);
-  ASSERT_NE(other, nullptr);
-  EXPECT_EQ(gfnt_cff_glyph_for_code(second.face, other, 0x41, &glyph, &error),
-      GFNT_ERR_UNSUPPORTED);
-  names(error, "Expert encoding");
-  EXPECT_EQ(name_of(second.face, 1), "space");
+}
+
+TEST(Cff, TheExpertEncodingIsATable) {
+  // Predefined encoding 1 (Technical Note #5176, Appendix B): 32 is `space` (SID 1),
+  // 33 `exclamsmall` (SID 229), 65 `asuperior` (SID 253), and 0 to 31 are unassigned.
+  CffSpec spec;
+  spec.charstrings = {square(), square(), square()};
+  dict_entry(spec.extra_top, {dict_int(1)}, {15});  // the Expert charset
+  dict_entry(spec.extra_top, {dict_int(1)}, {16});  // the Expert encoding
+  Font font(build_cff(spec), 3);
+  ASSERT_EQ(font.result, GFNT_OK) << font.error.message;
+  GFNT_Error error{};
+  uint32_t glyph = GFNT_GLYPH_NONE;
+  ASSERT_EQ(gfnt_face_glyph_for_code(font.face, 32, &glyph, &error), GFNT_OK) << error.message;
+  EXPECT_EQ(glyph, 1u);
+  ASSERT_EQ(gfnt_face_glyph_for_code(font.face, 33, &glyph, &error), GFNT_OK);
+  EXPECT_EQ(glyph, 2u);
+  EXPECT_EQ(name_of(font.face, glyph), "exclamsmall");
+  for (int code : {0, 7, 65}) {  // unassigned, unassigned, a glyph the font lacks
+    glyph = 99;
+    ASSERT_EQ(gfnt_face_glyph_for_code(font.face, (uint8_t)code, &glyph, &error), GFNT_OK);
+    EXPECT_EQ(glyph, 0u) << code;
+  }
 }
 
 TEST(Cff, ACodeResolvesThroughAPredefinedCharsetsReverseLookup) {
@@ -2916,4 +2924,129 @@ TEST(CffHintEngine, AContextIsRefusedForNoSize) {
                 nullptr),
       GFNT_ERR_INVALID);
   EXPECT_EQ(context, nullptr);
+}
+
+// The public lookups a PDF reader draws by.
+
+TEST(CffLookup, ACodeGoesThroughTheFontsOwnEncodingAndItsSupplement) {
+  CffSpec spec;
+  spec.charstrings = {square(), square(), square(), square()};
+  spec.charset = {0, 0, 34, 0, 35, 0, 36};  // A, B, C
+  // Format 1, one range of 0x41 to 0x43, and a supplement putting 0x60 on `A`
+  // and 0x61 on a name (SID 100) the font lacks.
+  spec.encoding = {0x81, 1, 0x41, 2, 2, 0x60, 0, 34, 0x61, 0, 100};
+  Font font(build_cff(spec), 4);
+  ASSERT_EQ(font.result, GFNT_OK) << font.error.message;
+  const std::pair<int, uint32_t> expect[] = {
+      {0x41, 1}, {0x42, 2}, {0x43, 3}, {0x60, 1}, {0x61, 0}, {0x44, 0}, {0, 0}};
+  for (const auto & pair : expect) {
+    uint32_t glyph = 99;
+    GFNT_Error error{};
+    ASSERT_EQ(gfnt_face_glyph_for_code(font.face, (uint8_t)pair.first, &glyph, &error), GFNT_OK)
+        << error.message;
+    EXPECT_EQ(glyph, pair.second) << pair.first;
+  }
+  bool keyed = true;
+  ASSERT_EQ(gfnt_face_is_cid_keyed(font.face, &keyed, nullptr), GFNT_OK);
+  EXPECT_FALSE(keyed);
+  uint32_t glyph = 99;
+  EXPECT_EQ(gfnt_face_glyph_for_cid(font.face, 1, &glyph, nullptr), GFNT_ERR_UNSUPPORTED);
+  EXPECT_EQ(glyph, 99u);
+}
+
+TEST(CffLookup, ACidGoesThroughTheCharsetInEveryFormat) {
+  // Glyphs 1 to 4 are CIDs 100, 101, 102 and 65535.
+  const std::vector<std::vector<uint8_t>> charsets = {
+      {0, 0, 100, 0, 101, 0, 102, 0xFF, 0xFF},
+      {1, 0, 100, 2, 0xFF, 0xFF, 0},
+      {2, 0, 100, 0, 2, 0xFF, 0xFF, 0, 0}};
+  for (const auto & charset : charsets) {
+    SCOPED_TRACE((int)charset[0]);
+    CffSpec spec;
+    spec.charstrings = {square(), square(), square(), square(), square()};
+    spec.cid = true;
+    spec.charset = charset;
+    Font font(build_cff(spec), 5);
+    ASSERT_EQ(font.result, GFNT_OK) << font.error.message;
+    bool keyed = false;
+    ASSERT_EQ(gfnt_face_is_cid_keyed(font.face, &keyed, nullptr), GFNT_OK);
+    EXPECT_TRUE(keyed);
+    const std::pair<uint32_t, uint32_t> expect[] = {{0, 0}, {100, 1}, {101, 2}, {102, 3},
+        {65535, 4}, {1, 0}, {99, 0}, {103, 0}, {65536, 0}, {0xFFFFFFFFu, 0}};
+    for (const auto & pair : expect) {
+      uint32_t glyph = 99;
+      GFNT_Error error{};
+      ASSERT_EQ(gfnt_face_glyph_for_cid(font.face, pair.first, &glyph, &error), GFNT_OK)
+          << error.message;
+      EXPECT_EQ(glyph, pair.second) << pair.first;
+    }
+    // A CID-keyed font has no encoding.
+    uint32_t glyph = 99;
+    EXPECT_EQ(gfnt_face_glyph_for_code(font.face, 0x41, &glyph, nullptr), GFNT_ERR_UNSUPPORTED);
+  }
+}
+
+TEST(CffLookup, ACharsetThatIsShortOrUnreadableIsRefusedNotGuessed) {
+  CffSpec spec;
+  spec.charstrings = {square(), square(), square()};
+  spec.cid = true;
+  spec.charset = {7, 0};
+  Font format(build_cff(spec), 3);
+  ASSERT_EQ(format.result, GFNT_OK) << format.error.message;
+  uint32_t glyph = 99;
+  EXPECT_EQ(gfnt_face_glyph_for_cid(format.face, 1, &glyph, nullptr), GFNT_ERR_UNSUPPORTED);
+  // Asked again, the same answer from the memo.
+  EXPECT_EQ(gfnt_face_glyph_for_cid(format.face, 1, &glyph, nullptr), GFNT_ERR_UNSUPPORTED);
+  EXPECT_EQ(glyph, 99u);
+}
+
+TEST(CffLookup, TheFixturesAnswerAsFontToolsReadsThem) {
+  // fontTools names these charsets `.notdef cid00011 cid00022 cid00033`.
+  for (const char * name : {"cff-cid.otf", "cff-cid3.otf"}) {
+    Fixture font(name);
+    ASSERT_EQ(font.result, GFNT_OK);
+    uint32_t glyph = 99;
+    const std::pair<uint32_t, uint32_t> expect[] = {{11, 1}, {22, 2}, {33, 3}, {44, 0}};
+    for (const auto & pair : expect) {
+      ASSERT_EQ(gfnt_face_glyph_for_cid(font, pair.first, &glyph, nullptr), GFNT_OK);
+      EXPECT_EQ(glyph, pair.second) << name << " " << pair.first;
+    }
+  }
+  // The Standard Encoding, by default: 32 is `space`, 65 `A`.
+  Fixture plain("cff.otf");
+  ASSERT_EQ(plain.result, GFNT_OK);
+  uint32_t glyph = 99;
+  ASSERT_EQ(gfnt_face_glyph_for_code(plain, 32, &glyph, nullptr), GFNT_OK);
+  EXPECT_EQ(glyph, 1u);
+  ASSERT_EQ(gfnt_face_glyph_for_code(plain, 65, &glyph, nullptr), GFNT_OK);
+  EXPECT_EQ(glyph, 2u);
+  // A Type 1 program, and a face with neither.
+  Fixture type1("type1.pfb");
+  ASSERT_EQ(type1.result, GFNT_OK);
+  uint32_t a = 0;
+  ASSERT_EQ(gfnt_face_glyph_for_code(type1, 65, &a, nullptr), GFNT_OK);
+  EXPECT_EQ(name_of(type1, a), "A");
+  ASSERT_EQ(gfnt_face_glyph_for_code(type1, 1, &a, nullptr), GFNT_OK);
+  EXPECT_EQ(a, 0u);
+  // `StandardEncoding` named rather than written out (type1-seac-hints.pfb).
+  Fixture standard("type1-seac-hints.pfb");
+  ASSERT_EQ(standard.result, GFNT_OK);
+  ASSERT_EQ(gfnt_face_glyph_for_code(standard, 65, &a, nullptr), GFNT_OK);
+  EXPECT_EQ(name_of(standard, a), "A");
+  bool keyed = true;
+  ASSERT_EQ(gfnt_face_is_cid_keyed(type1, &keyed, nullptr), GFNT_OK);
+  EXPECT_FALSE(keyed);
+}
+
+TEST(CffLookup, ABadCallIsRefused) {
+  Fixture font("cff.otf");
+  ASSERT_EQ(font.result, GFNT_OK);
+  uint32_t glyph = 0;
+  bool keyed = false;
+  EXPECT_EQ(gfnt_face_glyph_for_code(nullptr, 0, &glyph, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_face_glyph_for_code(font, 0, nullptr, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_face_is_cid_keyed(nullptr, &keyed, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_face_is_cid_keyed(font, nullptr, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_face_glyph_for_cid(nullptr, 0, &glyph, nullptr), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_face_glyph_for_cid(font, 0, nullptr, nullptr), GFNT_ERR_INVALID);
 }

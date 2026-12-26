@@ -216,3 +216,91 @@ GFNT_Result gfnt_face_glyph_names_dump(const GFNT_Face * face, FILE * out) {
   }
   return GFNT_OK;
 }
+
+GFNT_Result gfnt_face_glyph_for_code(const GFNT_Face * face, uint8_t code,
+    uint32_t * out_glyph, GFNT_Error * error) {
+  const GFNT_Cff * cff = NULL;
+  const GFNT_Type1 * type1 = NULL;
+  uint32_t glyph = 0;
+  GFNT_Result result;
+
+  if (!face || !out_glyph) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no face, or nowhere to put the glyph");
+  }
+  if (gfnt_sfnt_producer(face) == GFNT_PRODUCER_TYPE1) {
+    result = gfnt_face_type1(face, &type1, error);
+    if (result != GFNT_OK) {
+      return result;
+    }
+    glyph = gfnt_type1_glyph_for_code(type1, code);
+    *out_glyph = glyph == GFNT_GLYPH_NONE ? 0 : glyph;
+    return GFNT_OK;
+  }
+  if (gfnt_sfnt_producer(face) != GFNT_PRODUCER_CFF
+      || !gfnt_sfnt_find(face, GFNT_TAG_CFF)) {
+    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, GFNT_GLYPH_NONE,
+        "a font with no encoding of its own; a TrueType face is read through "
+        "its cmap");
+  }
+  result = gfnt_face_cff(face, &cff, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (cff->is_cid) {
+    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF, 0,
+        GFNT_GLYPH_NONE, "a CID-keyed font has no encoding");
+  }
+  result = gfnt_cff_glyph_for_code(face, cff, code, &glyph, error);
+  // "Invalid" is the lookup saying there is no such glyph: an unassigned code,
+  // or a name the font does not carry. Both draw `.notdef`.
+  if (result == GFNT_ERR_INVALID) {
+    glyph = 0;
+  }
+  else if (result != GFNT_OK) {
+    return result;
+  }
+  *out_glyph = glyph < cff->charstrings.count ? glyph : 0;
+  return GFNT_OK;
+}
+
+GFNT_Result gfnt_face_is_cid_keyed(const GFNT_Face * face, bool * out_cid_keyed,
+    GFNT_Error * error) {
+  const GFNT_Cff * cff = NULL;
+  GFNT_Result result;
+
+  if (!face || !out_cid_keyed) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "no face, or nowhere to put the answer");
+  }
+  if (!gfnt_sfnt_find(face, GFNT_TAG_CFF)) {
+    *out_cid_keyed = false;
+    return GFNT_OK;
+  }
+  result = gfnt_face_cff(face, &cff, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  *out_cid_keyed = cff->is_cid;
+  return GFNT_OK;
+}
+
+GFNT_Result gfnt_face_glyph_for_cid(const GFNT_Face * face, uint32_t cid,
+    uint32_t * out_glyph, GFNT_Error * error) {
+  bool keyed = false;
+  GFNT_Result result;
+
+  if (!out_glyph) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "nowhere to put the glyph");
+  }
+  result = gfnt_face_is_cid_keyed(face, &keyed, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (!keyed) {
+    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, GFNT_GLYPH_NONE,
+        "a font that is not CID-keyed has no CIDs");
+  }
+  return gfnt_cff_glyph_for_cid(face, cid, out_glyph, error);
+}

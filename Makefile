@@ -1559,6 +1559,11 @@ check-oracle-cff: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools -- \
 		python3 $(ORACLE)/cff_diff.py --quiet
 
+check-oracle-codes: ## Diff code to glyph and CID to glyph against fontTools
+check-oracle-codes: $(EXAMPLES)
+	@python3 $(ORACLE)/oracle_run.py fonttools -- \
+		python3 $(ORACLE)/code_diff.py
+
 check-oracle-bitmap: ## Diff every PCF and BDF glyph's pixels against Pillow
 check-oracle-bitmap: $(EXAMPLES)
 	@python3 $(ORACLE)/oracle_run.py fonttools -- \

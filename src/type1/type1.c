@@ -1353,6 +1353,16 @@ GFNT_Result gfnt_type1_parse(const GFNT_Face * face, void * out,
   // /Encoding always comes before the /CharStrings it refers to, because one is
   // in the cleartext and the other is behind eexec.
   for (at = 0; at < 256; ++at) {
+    // `/Encoding StandardEncoding def` states the table by naming it.
+    if (type1->encoding_is_standard) {
+      const char * name = gfnt_cff_standard_encoding_name((uint8_t)at);
+
+      if (name) {
+        type1->encoding[at] = gfnt_type1_glyph_for_name(type1, base, name,
+            strlen(name));
+      }
+      continue;
+    }
     if (state.pending[at].length == 0) {
       continue;
     }

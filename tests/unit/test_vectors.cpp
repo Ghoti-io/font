@@ -411,6 +411,7 @@ TEST(Vectors, TheCffStringsAreWhatTheGeneratorWrote) {
   size_t sids = 0;
   size_t codes = 0;
   size_t expert = 0;
+  size_t expert_codes = 0;
   size_t expert_subset = 0;
   size_t counts = 0;
 
@@ -456,6 +457,17 @@ TEST(Vectors, TheCffStringsAreWhatTheGeneratorWrote) {
       ++codes;
       continue;
     }
+    if (row[0] == "expertencoding") {
+      ASSERT_EQ(row.size(), 4u);
+      const size_t code = std::stoul(row[1]);
+      const uint16_t stated = (uint16_t)std::stoul(row[2]);
+      ASSERT_LT(code, kEncodingCodes);
+      EXPECT_EQ(gfnt_cff_expert_encoding[code], stated) << "code " << code;
+      EXPECT_EQ(stated ? std::string(gfnt_cff_standard_strings[stated]) : std::string("-"), row[3])
+          << "code " << code;
+      ++expert_codes;
+      continue;
+    }
     ASSERT_EQ(row[0], "charset");
     ASSERT_EQ(row.size(), 5u);
     const size_t gid = std::stoul(row[2]);
@@ -476,6 +488,7 @@ TEST(Vectors, TheCffStringsAreWhatTheGeneratorWrote) {
         << row[1] << " " << gid;
   }
 
+  EXPECT_EQ(expert_codes, kEncodingCodes);
   // The denominators. Every one of these is a count the generator computes, so
   // a file that lost a section - or a table that grew without its text - fails
   // here rather than passing with less to compare.

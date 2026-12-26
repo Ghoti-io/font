@@ -165,6 +165,8 @@ struct GFNT_Face {
   GFNT_CmapSubtable cmap_best;
   GFNT_Cached cff_state;            ///< The `CFF ` container, parsed on first use.
   GFNT_Cff cff;
+  GFNT_Cached cid_map_state;        ///< CID to glyph, built on first use.
+  GFNT_CffCidMap cid_map;
   GFNT_Cached cff2_state;           ///< The `CFF2` container, parsed on first use.
   GFNT_Cff2 cff2;
   GFNT_Cached type1_state;          ///< The Type 1 program, parsed on first use.

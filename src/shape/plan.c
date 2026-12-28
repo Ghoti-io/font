@@ -217,6 +217,63 @@ static uint32_t gfnt_find_feature(GFNT_LApply * c, size_t langsys,
   return GFNT_NO_FEATURE;
 }
 
+/** A LangSys's features and their tags, read once: a plan asks about some forty
+ * tags, and each was a walk of the LangSys through the table. A LangSys with more
+ * than this, or one that reads past the table, is walked each time. */
+#define GFNT_LANGSYS_KEPT 128
+
+typedef struct GFNT_LangFeatures {
+  uint32_t tag[GFNT_LANGSYS_KEPT];
+  uint16_t index[GFNT_LANGSYS_KEPT];
+  uint32_t count;
+  bool kept;
+} GFNT_LangFeatures;
+
+static void gfnt_keep_features(GFNT_LApply * c, size_t langsys,
+    GFNT_LangFeatures * f) {
+  const GFNT_LayoutTable * lt = c->lt;
+  const GFNT_LFault before = c->fault;
+  uint32_t count;
+  uint32_t i;
+
+  f->count = 0;
+  f->kept = false;
+  if (!langsys || c->fault.bad) {
+    return;
+  }
+  count = gfnt_lu16(c, langsys + 4);
+  if (count <= GFNT_LANGSYS_KEPT) {
+    for (i = 0; i < count && !c->fault.bad; i++) {
+      uint32_t index = gfnt_lu16(c, langsys + 6 + 2 * (size_t)i);
+
+      if (index < lt->feature_count) {
+        f->tag[f->count] = gfnt_lu32(c, lt->feature_list + 2 + 6 * (size_t)index);
+        f->index[f->count++] = (uint16_t)index;
+      }
+    }
+    f->kept = !c->fault.bad;
+  }
+  // A table that cannot be read this far is read, and refused, by the walk that
+  // needs it: nothing said here is kept.
+  c->fault = before;
+}
+
+/** gfnt_find_feature() from what gfnt_keep_features() read, where it did. */
+static uint32_t gfnt_find_kept(GFNT_LApply * c, size_t langsys,
+    const GFNT_LangFeatures * f, GFNT_Tag tag) {
+  uint32_t i;
+
+  if (!f->kept) {
+    return gfnt_find_feature(c, langsys, tag);
+  }
+  for (i = 0; i < f->count; i++) {
+    if (f->tag[i] == tag) {
+      return f->index[i];
+    }
+  }
+  return GFNT_NO_FEATURE;
+}
+
 /** The first feature in the table's list with this tag, or GFNT_NO_FEATURE. */
 static uint32_t gfnt_find_feature_anywhere(GFNT_LApply * c, GFNT_Tag tag) {
   const GFNT_LayoutTable * lt = c->lt;
@@ -668,6 +725,7 @@ typedef struct GFNT_TableState {
   size_t langsys;
   size_t record;
   bool have_record;
+  GFNT_LangFeatures features;
 } GFNT_TableState;
 
 /**
@@ -693,6 +751,7 @@ static GFNT_Result gfnt_plan_open_table(const GFNT_Face * face, GFNT_Tag table,
                                &pt->language) : 0;
   pt->script_offset = s->script;
   pt->langsys_offset = s->langsys;
+  gfnt_keep_features(&s->c, s->langsys, &s->features);
   if (s->lt.variations) {
     // Even with no location: a variable font's default instance is the
     // location where every axis is zero, and a record may hold there.
@@ -769,8 +828,8 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
 
   // Kerning for proportional widths is of no use to a font that has none.
   for (t = 0; t < 2; t++) {
-    plan->proportional = plan->proportional || (state[t].langsys && gfnt_find_feature(&state[t].c, state[t].langsys,
-        plan->vertical ? GFNT_TAG('v', 'p', 'a', 'l') : GFNT_TAG('p', 'a', 'l', 't')) != GFNT_NO_FEATURE);
+    plan->proportional = plan->proportional || (state[t].langsys && gfnt_find_kept(&state[t].c, state[t].langsys,
+        &state[t].features, plan->vertical ? GFNT_TAG('v', 'p', 'a', 'l') : GFNT_TAG('p', 'a', 'l', 't')) != GFNT_NO_FEATURE);
   }
   gfnt_plan_collect_default(plan);
   for (i = 0; i < options->feature_count; i++) {
@@ -819,8 +878,9 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
       if (!plan->tables[t].present) {
         continue;
       }
-      index = s->langsys ? gfnt_find_feature(&s->c, s->langsys, f->tag)
-                         : GFNT_NO_FEATURE;
+      index = s->langsys
+          ? gfnt_find_kept(&s->c, s->langsys, &s->features, f->tag)
+          : GFNT_NO_FEATURE;
       if (index == GFNT_NO_FEATURE && (f->flags & GFNT_PF_GLOBAL_SEARCH)) {
         index = gfnt_find_feature_anywhere(&s->c, f->tag);
       }
@@ -885,8 +945,9 @@ GFNT_Result gfnt_plan_build(const GFNT_Face * face,
       if (!f->mask) {
         continue;
       }
-      index = s->langsys ? gfnt_find_feature(&s->c, s->langsys, f->tag)
-                         : GFNT_NO_FEATURE;
+      index = s->langsys
+          ? gfnt_find_kept(&s->c, s->langsys, &s->features, f->tag)
+          : GFNT_NO_FEATURE;
       if (index == GFNT_NO_FEATURE && (f->flags & GFNT_PF_GLOBAL_SEARCH)) {
         index = gfnt_find_feature_anywhere(&s->c, f->tag);
       }

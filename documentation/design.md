@@ -1903,6 +1903,9 @@ this library (AD-2: `shape-scene` and `shape-cpu` do not depend on `font`).
   `GFNT_SCENE_HINT_CONTEXTS` (8) of them in a least-recently-used cache keyed by `(ppem, mode,
   version)`, under a cutil mutex. A context in use is never dropped; when all are in use a call
   makes its own and frees it. Contexts are made outside the lock.
+- **Kept outlines.** A binding keeps up to 1024 hinted outlines, direct-mapped by
+  `(glyph, ppem, mode, version)`: a page draws one glyph many times, and hinting was the larger
+  part of drawing it. The table is made with the first; without memory for it nothing is kept.
 - **AD-1.** `gfnt_face_render_glyph` uses the same rounding for every unhinted case and the
   hinter's points for a hinted one, so its coverage is a one-glyph scene's alpha: `testScene`
   checks it pixel for pixel in every mode, beside AD-5's gate over every committed outline

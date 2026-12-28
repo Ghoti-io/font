@@ -742,8 +742,8 @@ TEST(Scene, TheHintContextCacheIsBoundedAndLeastRecentlyUsed) {
   Font font(hinted_font());
   Store s;
   const GSHSCENE_Resource * face = s.face(font);
-  auto draw = [&](uint32_t ppem) {
-    const GSHSCENE_Resource * run = s.run(face, ppem, GSHSCENE_HINT_FONT, {{1, 2.0, 2.0 * ppem, nullptr}});
+  auto draw = [&](uint32_t ppem, uint32_t glyph = 1) {
+    const GSHSCENE_Resource * run = s.run(face, ppem, GSHSCENE_HINT_FONT, {{glyph, 2.0, 2.0 * ppem, nullptr}});
     render(s.fill(run, nullptr), 3 * ppem, 3 * ppem);
   };
   const uint32_t extra = 4;
@@ -756,14 +756,71 @@ TEST(Scene, TheHintContextCacheIsBoundedAndLeastRecentlyUsed) {
   EXPECT_EQ(st.contexts_live, GFNT_SCENE_HINT_CONTEXTS);
   EXPECT_EQ(st.contexts_dropped, extra);
   // The most recent is kept; the least recent was dropped and is made again.
-  draw(10 + GFNT_SCENE_HINT_CONTEXTS + extra - 1);
+  // (Another glyph each time: an outline the binding has kept needs no context.)
+  draw(10 + GFNT_SCENE_HINT_CONTEXTS + extra - 1, 2);
   EXPECT_EQ(font.stats().contexts_made, st.contexts_made);
   draw(10);
+  EXPECT_EQ(font.stats().contexts_made, st.contexts_made) << "glyph 1 at 10 is kept";
+  draw(10, 3);
   EXPECT_EQ(font.stats().contexts_made, st.contexts_made + 1);
   // Mode and version are in the key.
   const GSHSCENE_Resource * strict = s.run(face, 10.0, GSHSCENE_HINT_FONT_STRICT, {{1, 2.0, 20.0, nullptr}});
   render(s.fill(strict, nullptr), 30, 30);
   EXPECT_EQ(font.stats().contexts_made, st.contexts_made + 2);
+}
+
+// A binding keeps the outlines it has hinted. What it answers from them is what a
+// binding that has hinted nothing answers: at another fraction of a pixel, and
+// after more glyphs and sizes than it keeps have been drawn in between.
+TEST(Scene, AKeptOutlineAnswersAsAFreshOne) {
+  Font font(hinted_font());
+  Store kept;
+  const GSHSCENE_Resource * face = kept.face(font);
+  auto path_of = [&](const GSHSCENE_Resource * f, uint32_t glyph, uint32_t ppem, uint32_t fx) {
+    const GSHSCENE_Glyph_Provider * ops = nullptr;
+    void * ctx = nullptr;
+    GSHSCENE_Face content{};
+    EXPECT_EQ(gshscene_face_binding(f, &ops, &ctx), GSHSCENE_OK);
+    EXPECT_EQ(gshscene_resource_face(f, &content), GSHSCENE_OK);
+    GSHSCENE_Glyph_Request rq{};
+    rq.glyph = glyph;
+    rq.ppem = ppem;
+    gshscene_glyph_scale(rq.ppem, font.upem, &rq.scale);
+    rq.frac_x = fx;
+    rq.hint_mode = GSHSCENE_HINT_FONT;
+    GSHGEOM_Device_Path * path = nullptr;
+    EXPECT_EQ(gshgeom_device_path_create(nullptr, nullptr, &path), GSHGEOM_OK);
+    GSHSCENE_Glyph_Answer answer{};
+    EXPECT_EQ(ops->glyph_device_path(ctx, &content, &rq, path, &answer), GSHSCENE_OK);
+    std::vector<int64_t> out = {static_cast<int64_t>(answer.status), answer.advance};
+    for (size_t i = 0; i < gshgeom_device_path_element_count(path); i++) {
+      GSHGEOM_Device_Element e{};
+      EXPECT_EQ(gshgeom_device_path_element(path, i, &e), GSHGEOM_OK);
+      out.push_back(static_cast<int64_t>(e.verb));
+      for (unsigned k = 0; k < e.count; k++) {
+        out.push_back(e.p[k].x);
+        out.push_back(e.p[k].y);
+      }
+    }
+    gshgeom_device_path_destroy(path);
+    return out;
+  };
+  for (uint32_t ppem = 9; ppem < 420; ppem++) {
+    for (uint32_t glyph = 1; glyph <= 3; glyph++) {
+      path_of(face, glyph, ppem, 0);
+    }
+  }
+  for (uint32_t ppem : {9u, 13u, 200u, 419u}) {
+    Store fresh;
+    const GSHSCENE_Resource * other = fresh.face(font);
+    for (uint32_t glyph = 1; glyph <= 3; glyph++) {
+      for (uint32_t fx : kFractions) {
+        const std::vector<int64_t> want = path_of(other, glyph, ppem, fx);
+        EXPECT_GT(want.size(), 2u);
+        EXPECT_EQ(path_of(face, glyph, ppem, fx), want) << glyph << ' ' << ppem << ' ' << fx;
+      }
+    }
+  }
 }
 
 // Any op may be called from any thread at once.

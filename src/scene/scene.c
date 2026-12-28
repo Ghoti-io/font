@@ -94,6 +94,21 @@ typedef struct GFNT_SceneSlot {
   size_t refs;    ///< Calls using it now; an entry in use is never dropped.
 } GFNT_SceneSlot;
 
+/** How many hinted outlines a binding keeps, a power of two. */
+#define GFNT_SCENE_OUTLINES 1024u
+
+/** A hinted outline kept: a page draws one glyph of one size many times over,
+ * and the hinter's answer is the same each time. */
+typedef struct GFNT_SceneKept {
+  GFNT_Outline * outline;  ///< In pixels; NULL where the entry is empty.
+  uint32_t glyph;
+  uint32_t ppem;
+  uint32_t mode;
+  uint32_t version;
+  GFNT_HintStatus status;
+  GFNT_F26Dot6 advance;
+} GFNT_SceneKept;
+
 /** A face resource's binding: the provider's context. */
 typedef struct GFNT_SceneBinding {
   GFNT_SceneFont * font;
@@ -103,6 +118,7 @@ typedef struct GFNT_SceneBinding {
   GCU_MUTEX_T lock;
   uint64_t clock;
   GFNT_SceneSlot slots[GFNT_SCENE_HINT_CONTEXTS];
+  GFNT_SceneKept * kept;  ///< GFNT_SCENE_OUTLINES of them, under `lock`; NULL until the first.
 } GFNT_SceneBinding;
 
 // --- results ----------------------------------------------------------------
@@ -334,6 +350,10 @@ static void gfnt_scene_binding_release(void * ctx) {
       gcu_atomic_size_fetch_sub(&font->contexts_live, 1);
     }
   }
+  for (size_t i = 0; b->kept && i < GFNT_SCENE_OUTLINES; ++i) {
+    gfnt_outline_destroy(b->kept[i].outline);
+  }
+  font->allocator->free_fn(font->allocator->ctx, b->kept);
   GCU_MUTEX_DESTROY(b->lock);
   gcu_atomic_size_fetch_sub(&font->bindings_live, 1);
   font->allocator->free_fn(font->allocator->ctx, b);
@@ -664,16 +684,48 @@ static GFNT_Result gfnt_scene_unhinted(const GFNT_SceneBinding * b,
   return GFNT_OK;
 }
 
-static GSHSCENE_Result gfnt_scene_glyph_device_path(void * ctx,
-    const GSHSCENE_Face * face, const GSHSCENE_Glyph_Request * rq,
-    GSHGEOM_Device_Path * out, GSHSCENE_Glyph_Answer * answer) {
-  static const GFNT_OutlineSink hinted_sink = {
+/** The entry a request's outline is kept in. */
+static size_t gfnt_scene_kept_slot(const GSHSCENE_Glyph_Request * rq) {
+  uint64_t h = GFNT_SCENE_FNV_BASIS;
+
+  h = (h ^ rq->glyph) * GFNT_SCENE_FNV_PRIME;
+  h = (h ^ rq->ppem) * GFNT_SCENE_FNV_PRIME;
+  h = (h ^ (uint32_t)rq->hint_mode) * GFNT_SCENE_FNV_PRIME;
+  h = (h ^ rq->hint_version) * GFNT_SCENE_FNV_PRIME;
+  return (size_t)(h & (GFNT_SCENE_OUTLINES - 1u));
+}
+
+/** Writes a hinted outline at the request's fraction of a pixel, and answers. */
+static GSHSCENE_Result gfnt_scene_hinted_answer(const GFNT_Outline * pixels,
+    GFNT_HintStatus hinted, GFNT_F26Dot6 advance,
+    const GSHSCENE_Glyph_Request * rq, GSHGEOM_Device_Path * out,
+    GSHSCENE_Glyph_Answer * answer) {
+  static const GFNT_OutlineSink sink = {
     gfnt_scene_hinted_move,
     gfnt_scene_hinted_line,
     gfnt_scene_hinted_quad,
     gfnt_scene_hinted_cubic,
     gfnt_scene_hinted_close,
   };
+  GFNT_SceneHinted h;
+  GFNT_Result r;
+
+  h.path = out;
+  h.fx = (int32_t)rq->frac_x;
+  h.fy = (int32_t)rq->frac_y;
+  r = gfnt_outline_decompose(pixels, &sink, &h, NULL);
+  if (r != GFNT_OK) {
+    return gfnt_scene_result(r);
+  }
+  answer->status = hinted == GFNT_HINT_STATUS_HINTED
+      ? GSHSCENE_HINT_STATUS_HINTED : GSHSCENE_HINT_STATUS_WITH_ERRORS;
+  answer->advance = advance;
+  return GSHSCENE_OK;
+}
+
+static GSHSCENE_Result gfnt_scene_glyph_device_path(void * ctx,
+    const GSHSCENE_Face * face, const GSHSCENE_Glyph_Request * rq,
+    GSHGEOM_Device_Path * out, GSHSCENE_Glyph_Answer * answer) {
   GFNT_SceneBinding * b = ctx;
   GFNT_SceneFont * font = b->font;
   uint32_t status = GSHSCENE_HINT_STATUS_NO_PROGRAM;
@@ -704,6 +756,27 @@ static GSHSCENE_Result gfnt_scene_glyph_device_path(void * ctx,
     bool cached = false;
     GFNT_HintStatus hinted = GFNT_HINT_STATUS_UNHINTED_NO_PROGRAM;
 
+    const size_t slot = gfnt_scene_kept_slot(rq);
+
+    const bool held = GCU_MUTEX_LOCK(b->lock) == 0;
+
+    if (held && b->kept) {
+      const GFNT_SceneKept * k = &b->kept[slot];
+
+      if (k->outline && k->glyph == rq->glyph && k->ppem == rq->ppem
+          && k->mode == (uint32_t)rq->hint_mode
+          && k->version == rq->hint_version) {
+        const GSHSCENE_Result answered = gfnt_scene_hinted_answer(k->outline,
+            k->status, k->advance, rq, out, answer);
+
+        GCU_MUTEX_UNLOCK(b->lock);
+        return answered;
+      }
+    }
+    if (held) {
+      GCU_MUTEX_UNLOCK(b->lock);
+    }
+
     r = gfnt_scene_context_acquire(b, rq->ppem, rq->hint_mode, rq->hint_version,
         &context, &cached, NULL);
     if (r == GFNT_OK) {
@@ -714,20 +787,32 @@ static GSHSCENE_Result gfnt_scene_glyph_device_path(void * ctx,
           font->allocator, &pixels, &hinted, &hinted_advance, NULL);
       if (r == GFNT_OK && (hinted == GFNT_HINT_STATUS_HINTED
           || hinted == GFNT_HINT_STATUS_HINTED_WITH_ERRORS)) {
-        GFNT_SceneHinted h;
+        const GSHSCENE_Result answered = gfnt_scene_hinted_answer(pixels,
+            hinted, hinted_advance, rq, out, answer);
 
-        h.path = out;
-        h.fx = (int32_t)rq->frac_x;
-        h.fy = (int32_t)rq->frac_y;
-        r = gfnt_outline_decompose(pixels, &hinted_sink, &h, NULL);
-        gfnt_outline_destroy(pixels);
         gfnt_scene_context_release(b, context, cached);
-        if (r != GFNT_OK) {
-          return gfnt_scene_result(r);
+        if (answered != GSHSCENE_OK) {
+          gfnt_outline_destroy(pixels);
+          return answered;
         }
-        answer->status = hinted == GFNT_HINT_STATUS_HINTED
-            ? GSHSCENE_HINT_STATUS_HINTED : GSHSCENE_HINT_STATUS_WITH_ERRORS;
-        answer->advance = hinted_advance;
+        if (GCU_MUTEX_LOCK(b->lock) == 0) {
+          if (!b->kept) {
+            // Without memory for the table, nothing is kept.
+            b->kept = font->allocator->calloc_fn(font->allocator->ctx,
+                GFNT_SCENE_OUTLINES, sizeof *b->kept);
+          }
+          if (b->kept) {
+            GFNT_SceneKept * k = &b->kept[slot];
+
+            gfnt_outline_destroy(k->outline);
+            *k = (GFNT_SceneKept){pixels, rq->glyph, rq->ppem,
+                (uint32_t)rq->hint_mode, rq->hint_version, hinted,
+                hinted_advance};
+            pixels = NULL;
+          }
+          GCU_MUTEX_UNLOCK(b->lock);
+        }
+        gfnt_outline_destroy(pixels);
         return GSHSCENE_OK;
       }
       gfnt_outline_destroy(pixels);

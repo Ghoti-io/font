@@ -78,6 +78,11 @@
  * itself and frees it after. The cache has a cutil mutex, and the face
  * resource's last release frees it.
  *
+ * **The hinted outlines.** A face resource also keeps the outlines it has hinted
+ * (up to 1024, a later one taking the place of an earlier that hashes with it),
+ * so a glyph drawn again at the same `(ppem, mode, version)` runs no program and
+ * takes no context. The answer is the same either way.
+ *
  * **`gfnt_face_render_glyph()` draws through the same code**, so that its pixels
  * are a one-glyph scene's (AD-1): its unhinted cases are the walk above, and its
  * hinted ones the hinter's points.

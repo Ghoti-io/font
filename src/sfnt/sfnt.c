@@ -200,6 +200,8 @@ GFNT_Result gfnt_sfnt_parse_directory(GFNT_Face * face, GFNT_Error * error) {
         "allocating the table directory");
   }
 
+  size_t kept = 0;
+
   for (size_t i = 0; i < table_count; ++i) {
     GFNT_Tag tag = 0;
     uint32_t checksum = 0;
@@ -221,12 +223,20 @@ GFNT_Result gfnt_sfnt_parse_directory(GFNT_Face * face, GFNT_Error * error) {
     // Against the blob, not against this face's own extent: a collection's
     // faces point at tables all over the file, and often at each other's.
     if (!gcu_safe_add_size(offset, length, &end) || end > blob_size) {
+      if (face->damaged) {
+        if (offset >= blob_size) {
+          continue;
+        }
+        length = (uint32_t)(blob_size - offset);
+      }
+      else {
       face->allocator->free_fn(face->allocator->ctx, tables);
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, offset,
           GFNT_GLYPH_NONE, "a table lies partly or wholly outside the font");
+      }
     }
 
-    tables[i] = (GFNT_SfntTable) {
+    tables[kept++] = (GFNT_SfntTable) {
       .tag = tag,
       .checksum = checksum,
       .offset = offset,
@@ -236,7 +246,7 @@ GFNT_Result gfnt_sfnt_parse_directory(GFNT_Face * face, GFNT_Error * error) {
 
   face->flavour = flavour;
   face->tables = tables;
-  face->table_count = table_count;
+  face->table_count = kept;
   return GFNT_OK;
 }
 

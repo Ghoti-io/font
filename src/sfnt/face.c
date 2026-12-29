@@ -323,8 +323,8 @@ static GFNT_Result gfnt_face_build_directory(GFNT_Face * face,
   return gfnt_face_cff(face, &cff, error);
 }
 
-GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
-    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+static GFNT_Result gfnt_face_load_as(const GFNT_Blob * blob, size_t index,
+    const GFNT_Limits * limits, const GFNT_Allocator * allocator, bool damaged,
     GFNT_Face ** out_face, GFNT_Error * error) {
   GFNT_Reader reader;
   GFNT_Tag tag = 0;
@@ -450,6 +450,7 @@ GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
         "allocating the face");
   }
   face->blob = blob;
+  face->damaged = damaged;
   // The bytes the directory describes: the caller's own, or the ones this library
   // inflated. `owned` is what gets freed, and it is NULL for an uncompressed file.
   face->bytes = source;
@@ -474,6 +475,20 @@ GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
 
   *out_face = face;
   return GFNT_OK;
+}
+
+GFNT_Result gfnt_face_load(const GFNT_Blob * blob, size_t index,
+    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    GFNT_Face ** out_face, GFNT_Error * error) {
+  return gfnt_face_load_as(blob, index, limits, allocator, false, out_face,
+      error);
+}
+
+GFNT_Result gfnt_face_load_damaged(const GFNT_Blob * blob, size_t index,
+    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    GFNT_Face ** out_face, GFNT_Error * error) {
+  return gfnt_face_load_as(blob, index, limits, allocator, true, out_face,
+      error);
 }
 
 /** Whether @p d is what gfnt_face_load_described() takes. */

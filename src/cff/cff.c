@@ -426,9 +426,21 @@ GFNT_Result gfnt_cff_dict_walk(GFNT_Reader * dict, GFNT_Tag table,
   return gfnt_cff_dict_walk_blended(dict, table, max_operands, visit, user, NULL, error);
 }
 
+/** ::gfnt_cff_dict_walk_blended(), reading a reserved byte as an unknown operator if told to. */
+static GFNT_Result gfnt_cff_dict_walk_as(GFNT_Reader * dict, GFNT_Tag table,
+    size_t max_operands, GFNT_CffDictVisit visit, void * user,
+    const GFNT_CharstringBlend * blend, bool skip_reserved, GFNT_Error * error);
+
 GFNT_Result gfnt_cff_dict_walk_blended(GFNT_Reader * dict, GFNT_Tag table,
     size_t max_operands, GFNT_CffDictVisit visit, void * user,
     const GFNT_CharstringBlend * blend, GFNT_Error * error) {
+  return gfnt_cff_dict_walk_as(dict, table, max_operands, visit, user, blend,
+      false, error);
+}
+
+static GFNT_Result gfnt_cff_dict_walk_as(GFNT_Reader * dict, GFNT_Tag table,
+    size_t max_operands, GFNT_CffDictVisit visit, void * user,
+    const GFNT_CharstringBlend * blend, bool skip_reserved, GFNT_Error * error) {
   GFNT_CffDictOp entry;
   uint32_t vsindex = 0;
   GFNT_Result result;
@@ -490,7 +502,7 @@ GFNT_Result gfnt_cff_dict_walk_blended(GFNT_Reader * dict, GFNT_Tag table,
       }
       value = (-((int64_t)b0 - 251) * 256 - b1 - 108) * GFNT_FIXED_ONE;
     }
-    else if (b0 == 31 || b0 == 255) {
+    else if ((b0 == 31 || b0 == 255) && !skip_reserved) {
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, table,
           gfnt_reader_tell(dict) - 1, GFNT_GLYPH_NONE,
           "a DICT byte the format reserves");
@@ -868,7 +880,7 @@ static GFNT_Result gfnt_cff_private_visit(void * user,
 /** Parse one Private DICT, given where the Top DICT said it is. */
 static GFNT_Result gfnt_cff_private_parse(const GFNT_Reader * table,
     size_t offset, size_t size, GFNT_CffPrivate * out_private,
-    GFNT_Error * error) {
+    bool skip_reserved, GFNT_Error * error) {
   GFNT_CffPrivateState state;
   GFNT_Reader dict;
   GFNT_Result result;
@@ -883,8 +895,8 @@ static GFNT_Result gfnt_cff_private_parse(const GFNT_Reader * table,
   if (result != GFNT_OK) {
     return result;
   }
-  result = gfnt_cff_dict_walk(&dict, GFNT_TAG_CFF, GFNT_CFF_DICT_MAX_OPERANDS,
-      gfnt_cff_private_visit, &state, error);
+  result = gfnt_cff_dict_walk_as(&dict, GFNT_TAG_CFF, GFNT_CFF_DICT_MAX_OPERANDS,
+      gfnt_cff_private_visit, &state, NULL, skip_reserved, error);
   if (result != GFNT_OK) {
     return result;
   }
@@ -1022,8 +1034,9 @@ static GFNT_Result gfnt_cff_font_dict_matrix(const GFNT_Reader * table,
         gfnt_cff_index_at(table, &cff->fdarray, fd, &dict, error);
 
     if (result == GFNT_OK) {
-      result = gfnt_cff_dict_walk(&dict, GFNT_TAG_CFF,
-          GFNT_CFF_DICT_MAX_OPERANDS, gfnt_cff_matrix_visit, &one, error);
+      result = gfnt_cff_dict_walk_as(&dict, GFNT_TAG_CFF,
+          GFNT_CFF_DICT_MAX_OPERANDS, gfnt_cff_matrix_visit, &one, NULL,
+          cff->damaged, error);
     }
     if (result != GFNT_OK) {
       return result;
@@ -1077,6 +1090,7 @@ GFNT_Result gfnt_cff_parse(const GFNT_Face * face, void * out,
   cff->sid_family_name = GFNT_CFF_SID_NONE;
   cff->sid_weight = GFNT_CFF_SID_NONE;
   cff->sid_copyright = GFNT_CFF_SID_NONE;
+  cff->damaged = face->damaged;
   result = gfnt_face_table_reader(face, GFNT_TAG_CFF, &table, error);
   if (result != GFNT_OK) {
     return result;
@@ -1148,8 +1162,8 @@ GFNT_Result gfnt_cff_parse(const GFNT_Face * face, void * out,
   if (result != GFNT_OK) {
     return result;
   }
-  result = gfnt_cff_dict_walk(&top, GFNT_TAG_CFF, GFNT_CFF_DICT_MAX_OPERANDS,
-      gfnt_cff_top_visit, &state, error);
+  result = gfnt_cff_dict_walk_as(&top, GFNT_TAG_CFF, GFNT_CFF_DICT_MAX_OPERANDS,
+      gfnt_cff_top_visit, &state, NULL, face->damaged, error);
   if (result != GFNT_OK) {
     return result;
   }
@@ -1211,7 +1225,7 @@ GFNT_Result gfnt_cff_parse(const GFNT_Face * face, void * out,
   }
   if (state.private_stated) {
     result = gfnt_cff_private_parse(&table, state.private_offset,
-        state.private_size, &cff->priv, error);
+        state.private_size, &cff->priv, face->damaged, error);
     if (result != GFNT_OK) {
       return result;
     }
@@ -1982,8 +1996,9 @@ GFNT_Result gfnt_cff_private_for_glyph(const GFNT_Face * face,
   }
   memset(&state, 0, sizeof state);
   state.limit = table.length;
-  result = gfnt_cff_dict_walk(&font_dict, GFNT_TAG_CFF, GFNT_CFF_DICT_MAX_OPERANDS,
-      gfnt_cff_fd_visit, &state, error);
+  result = gfnt_cff_dict_walk_as(&font_dict, GFNT_TAG_CFF,
+      GFNT_CFF_DICT_MAX_OPERANDS, gfnt_cff_fd_visit, &state, NULL,
+      face->damaged, error);
   if (result != GFNT_OK) {
     return result;
   }
@@ -1994,7 +2009,7 @@ GFNT_Result gfnt_cff_private_for_glyph(const GFNT_Face * face,
     return GFNT_OK;
   }
   return gfnt_cff_private_parse(&table, state.offset, state.size, out_private,
-      error);
+      face->damaged, error);
 }
 
 GFNT_Result gfnt_cff_name_at(const GFNT_Face * face, uint32_t glyph,

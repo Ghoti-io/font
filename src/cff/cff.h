@@ -184,6 +184,7 @@ typedef struct GFNT_Cff {
   GFNT_F16Dot16 font_matrix[6];
   int64_t font_matrix_fine[6]; ///< The same, of a thousand times each number.
   bool font_matrix_stated;  ///< Whether the Top DICT carried one.
+  bool damaged;             ///< The face was loaded by gfnt_face_load_damaged().
 } GFNT_Cff;
 
 /** A CID-keyed font's charset turned round, memoised in the face. */

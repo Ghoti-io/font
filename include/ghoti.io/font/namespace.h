@@ -172,6 +172,7 @@
 #define gfnt_face_units_per_em GHOTIIO_FONT(gfnt_face_units_per_em)
 #define gfnt_face_index GHOTIIO_FONT(gfnt_face_index)
 #define gfnt_face_load GHOTIIO_FONT(gfnt_face_load)
+#define gfnt_face_load_damaged GHOTIIO_FONT(gfnt_face_load_damaged)
 #define gfnt_face_match GHOTIIO_FONT(gfnt_face_match)
 #define gfnt_face_load_described GHOTIIO_FONT(gfnt_face_load_described)
 #define gfnt_face_size_adjust GHOTIIO_FONT(gfnt_face_size_adjust)

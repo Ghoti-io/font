@@ -798,6 +798,58 @@ TEST(Glyf, ALocaEntryRunningBackwardsCondemnsOneGlyphAndNotTheFont) {
   EXPECT_EQ(readable, glyphs - 1u);
 }
 
+// Cut down and rewritten fonts, as documents carry them: a wrong head magic, a
+// loca format that names none, and a directory entry that points past the end.
+TEST(Glyf, ADamagedFontLoadsAsOtherReadersTakeIt) {
+  Font good("outline-broken-loca.ttf");
+  ASSERT_NE(good.face, nullptr);
+  std::vector<uint8_t> bytes;
+  {
+    FILE * handle = fopen(gfnttest::data("fonts/basic.ttf").c_str(), "rb");
+    ASSERT_NE(handle, nullptr);
+    uint8_t buffer[4096];
+    size_t got;
+    while ((got = fread(buffer, 1, sizeof buffer, handle)) > 0) {
+      bytes.insert(bytes.end(), buffer, buffer + got);
+    }
+    fclose(handle);
+  }
+  const size_t tables = (size_t)(bytes[4] << 8 | bytes[5]);
+  for (size_t i = 0; i < tables; ++i) {
+    uint8_t * entry = bytes.data() + 12 + 16 * i;
+    const std::string tag(reinterpret_cast<char *>(entry), 4);
+    const size_t offset = (size_t)entry[8] << 24 | (size_t)entry[9] << 16
+        | (size_t)entry[10] << 8 | entry[11];
+    if (tag == "head") {
+      bytes[offset + 12] ^= 0xFF;   // magicNumber
+      bytes[offset + 50] = 1;       // indexToLocFormat 0x01xx
+    }
+    else if (tag == "name") {
+      entry[8] = 0x7F;              // past the end
+    }
+  }
+  GFNT_Blob * blob = nullptr;
+  GFNT_Face * face = nullptr;
+  GFNT_Error error{};
+  ASSERT_EQ(gfnt_blob_create_memory(bytes.data(), bytes.size(),
+      GFNT_BLOB_BORROWED, nullptr, nullptr, &blob, nullptr), GFNT_OK);
+  EXPECT_NE(gfnt_face_load(blob, 0, nullptr, nullptr, &face, &error), GFNT_OK);
+  ASSERT_EQ(gfnt_face_load_damaged(blob, 0, nullptr, nullptr, &face, &error),
+      GFNT_OK) << (error.message ? error.message : "");
+  EXPECT_FALSE(gfnt_face_has_table(face, GFNT_TAG('n', 'a', 'm', 'e')));
+
+  size_t glyphs = 0;
+  ASSERT_EQ(gfnt_face_num_glyphs(face, &glyphs, nullptr), GFNT_OK);
+  Font whole("basic.ttf");
+  for (uint32_t glyph = 0; glyph < glyphs; ++glyph) {
+    Loaded damaged_glyph(face, glyph);
+    Loaded whole_glyph(whole, glyph);
+    ASSERT_EQ(damaged_glyph.result, whole_glyph.result) << glyph;
+  }
+  gfnt_face_free(face);
+  gfnt_blob_destroy(blob);
+}
+
 // Asked for, the same entry is read: the description says where it ends.
 TEST(Glyf, AnUnorderedLocaIsReadWhereAsked) {
   Font font("outline-broken-loca.ttf");

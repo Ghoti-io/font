@@ -40,6 +40,7 @@
 #include <ghoti.io/font/hint.h>
 #include <ghoti.io/font/metrics.h>
 #include <ghoti.io/font/outline.h>
+#include <ghoti.io/font/face.h>
 
 #include <gtest/gtest.h>
 
@@ -1955,6 +1956,37 @@ TEST(Cff, ASlantedFontMatrixMovesXByHeight) {
   }
   gfnt_outline_destroy(before);
   gfnt_outline_destroy(after);
+}
+
+// A byte the format reserves is refused, unless the font is loaded as damaged,
+// where it is an operator that says nothing.
+TEST(Cff, AReservedDictByteIsReadPastInADamagedFont) {
+  CffSpec spec;
+  spec.charstrings = {square()};
+  spec.top_tail = {31};
+  const std::vector<uint8_t> bytes = build_cff(spec);
+  Font strict(bytes, 1);
+  ASSERT_EQ(strict.result, GFNT_OK);
+  GFNT_Outline * refused = nullptr;
+  GFNT_Error reserved{};
+  EXPECT_EQ(gfnt_face_glyph_outline(strict.face, 0, nullptr, nullptr, &refused,
+      &reserved), GFNT_ERR_CORRUPT);
+  names(reserved, "reserves");
+
+  GFNT_Blob * blob = nullptr;
+  GFNT_Face * face = nullptr;
+  GFNT_Error error{};
+  const std::vector<uint8_t> font = strict.bytes;
+  ASSERT_EQ(gfnt_blob_create_memory(font.data(), font.size(),
+      GFNT_BLOB_BORROWED, nullptr, nullptr, &blob, nullptr), GFNT_OK);
+  ASSERT_EQ(gfnt_face_load_damaged(blob, 0, nullptr, nullptr, &face, &error),
+      GFNT_OK) << (error.message ? error.message : "");
+  GFNT_Outline * outline = nullptr;
+  EXPECT_EQ(gfnt_face_glyph_outline(face, 0, nullptr, nullptr, &outline,
+      &error), GFNT_OK) << (error.message ? error.message : "");
+  gfnt_outline_destroy(outline);
+  gfnt_face_free(face);
+  gfnt_blob_destroy(blob);
 }
 
 TEST(Cff, AFaceWithHalfOfGlyfAndLocaHasNeither) {

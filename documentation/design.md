@@ -801,6 +801,13 @@ way and each of which is refused rather than guessed:
   font anybody ships that space is the em. One where they disagree would need the
   em rescaled, and ignoring the difference draws at the wrong size and reports
   success.
+- **A damaged font is refused unless the caller asks otherwise.**
+  `gfnt_face_load_damaged()` is for fonts cut down or rewritten by whatever
+  embedded them: it drops a directory entry that starts past the end and ends one
+  that runs past it, ignores `head.magicNumber`, takes a nonsense
+  `indexToLocFormat` from the length of `loca`, and reads a reserved CFF DICT byte
+  as an operator that says nothing. A PFB whose tail is wrong after its binary
+  portion loads either way, because nothing that is drawn from is missing.
 - **A CFF glyph states no bounding box**, so
   `gfnt_face_glyph_stated_box()` refuses and names `FontBBox`: that box is the
   whole font's, and answering with it would answer a question nobody asked with a

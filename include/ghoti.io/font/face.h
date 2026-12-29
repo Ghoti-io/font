@@ -283,6 +283,29 @@ GFNT_API GFNT_F16Dot16 gfnt_face_size_adjust(const GFNT_Face * face);
 GFNT_API size_t gfnt_first_available_face(const GFNT_Face * const * faces, size_t count);
 
 /**
+ * @brief ::gfnt_face_load() of a font that may be damaged, as other readers of embedded fonts take it.
+ *
+ * Fonts inside documents are often cut down or rewritten badly, and are still
+ * drawn. This load accepts what ::gfnt_face_load() refuses in these ways, and in
+ * no other: a table directory entry that starts past the end of the font is
+ * dropped, and one that runs past it ends there; `head.magicNumber` is not
+ * checked; a `head.indexToLocFormat` that is neither 0 nor 1 is taken from the
+ * length of `loca`; and a byte that a CFF DICT reserves (31 or 255) is read as
+ * an operator that says nothing. Everything read is still bounds-checked.
+ *
+ * @param blob As ::gfnt_face_load().
+ * @param index As ::gfnt_face_load().
+ * @param limits As ::gfnt_face_load().
+ * @param allocator As ::gfnt_face_load().
+ * @param out_face As ::gfnt_face_load().
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return As ::gfnt_face_load().
+ */
+GFNT_API GFNT_Result gfnt_face_load_damaged(const GFNT_Blob * blob, size_t index,
+    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    GFNT_Face ** out_face, GFNT_Error * error);
+
+/**
  * @brief Read glyphs whose `loca` entry runs backwards.
  *
  * `loca`'s offsets must ascend, and by default a glyph whose two do not is

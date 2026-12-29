@@ -32,9 +32,34 @@
 
 #include <ghoti.io/font/macros.h>
 #include "tables.h"
+#include "../sfnt/sfnt.h"
+#include <ghoti.io/font/face.h>
 
 /** What every `head` table's magicNumber is, and has been since 1991. */
 #define GFNT_HEAD_MAGIC 0x5F0F3CF5u
+
+/**
+ * The `loca` format its length says it is: one entry more than `maxp` counts
+ * glyphs, two bytes or four each. Left alone when the length says neither.
+ */
+static void gfnt_head_guess_loca(const GFNT_Face * face, GFNT_Head * head) {
+  const GFNT_SfntTable * loca = gfnt_sfnt_find(face, GFNT_TAG('l', 'o', 'c', 'a'));
+  const uint8_t * maxp = NULL;
+  size_t length = 0;
+
+  if (!loca || gfnt_face_table_data(face, GFNT_TAG('m', 'a', 'x', 'p'), &maxp,
+          &length) != GFNT_OK || length < 6u) {
+    return;
+  }
+  const size_t entries = ((size_t)maxp[4] << 8 | maxp[5]) + 1u;
+
+  if (loca->length >= entries * 4u) {
+    head->index_to_loc_format = 1;
+  }
+  else if (loca->length >= entries * 2u) {
+    head->index_to_loc_format = 0;
+  }
+}
 
 GFNT_Result gfnt_head_parse(const GFNT_Face * face, void * out,
     void * context,
@@ -76,7 +101,7 @@ GFNT_Result gfnt_head_parse(const GFNT_Face * face, void * out,
     return GFNT_ERR_CORRUPT;
   }
 
-  if (magic != GFNT_HEAD_MAGIC) {
+  if (magic != GFNT_HEAD_MAGIC && !face->damaged) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, 12, GFNT_GLYPH_NONE,
         "head magicNumber is not 0x5F0F3CF5");
   }
@@ -87,6 +112,10 @@ GFNT_Result gfnt_head_parse(const GFNT_Face * face, void * out,
     // there is no behaviour to be permissive about.
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, 18, GFNT_GLYPH_NONE,
         "head unitsPerEm is zero, so nothing can be scaled");
+  }
+  if (head->index_to_loc_format != 0 && head->index_to_loc_format != 1
+      && face->damaged) {
+    gfnt_head_guess_loca(face, head);
   }
   if (head->index_to_loc_format != 0 && head->index_to_loc_format != 1) {
     // This field selects a format rather than describing one, so a third value

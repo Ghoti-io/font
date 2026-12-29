@@ -622,6 +622,16 @@ TEST(CffBare, TheEmComesFromTheFontProgramWhenThereIsNoHead) {
   EXPECT_EQ(upem, 1000);
 }
 
+TEST(CffBare, ACidFontsMatrixInItsFontDictGivesItsEm) {
+  Fixture font("cff-cid-matrix.cff");
+  ASSERT_EQ(font.result, GFNT_OK);
+  uint16_t upem = 0;
+  GFNT_Error error{};
+  ASSERT_EQ(gfnt_face_units_per_em(font.face, &upem, &error), GFNT_OK)
+      << error.message;
+  EXPECT_EQ(upem, 2048);
+}
+
 TEST(CffBare, WhichFontMatricesReduceToAnEmAndWhichAreRefused) {
   // The decision table, tested directly, because most of its cases cannot be
   // reached from a fixture without writing a font per row.

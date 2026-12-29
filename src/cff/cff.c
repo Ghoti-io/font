@@ -927,6 +927,97 @@ bool gfnt_cff_header_plausible(const GFNT_Reader * blob) {
   return major == 1 && header_size >= 4 && header_size <= blob->length;
 }
 
+/** One Font DICT's `FontMatrix`. */
+typedef struct GFNT_CffMatrixState {
+  GFNT_F16Dot16 matrix[6];
+  bool stated;
+} GFNT_CffMatrixState;
+
+static GFNT_Result gfnt_cff_matrix_visit(void * user,
+    const GFNT_CffDictOp * entry, GFNT_Error * error) {
+  GFNT_CffMatrixState * state = (GFNT_CffMatrixState *)user;
+  size_t index;
+
+  if (entry->op != GFNT_CFF_OP_FONT_MATRIX) {
+    return GFNT_OK;
+  }
+  if (entry->count < 6) {
+    return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_CFF, 0,
+        GFNT_GLYPH_NONE, "a FontMatrix with fewer than six numbers");
+  }
+  for (index = 0; index < 6; index++) {
+    state->matrix[index] = gfnt_saturate32(entry->values[index]);
+  }
+  state->stated = true;
+  return GFNT_OK;
+}
+
+/** `first` then `then`, as six-number matrices in 16.16. */
+static void gfnt_cff_matrix_product(const GFNT_F16Dot16 * first,
+    const GFNT_F16Dot16 * then, GFNT_F16Dot16 * out) {
+  int row;
+  int column;
+
+  for (row = 0; row < 3; row++) {
+    for (column = 0; column < 2; column++) {
+      int64_t sum = (int64_t)first[2 * row] * then[column] +
+          (int64_t)first[2 * row + 1] * then[2 + column];
+      if (row == 2) {
+        sum += (int64_t)then[4 + column] * 65536;
+      }
+      out[2 * row + column] = gfnt_saturate32((sum + 32768) / 65536);
+    }
+  }
+}
+
+/**
+ * A CID-keyed font may state its matrix in its Font DICTs, on its own or
+ * beside the Top DICT's, and a glyph is drawn by the two together.  Where
+ * every Font DICT that states one states the same, that is the font's; where
+ * they differ there is no one em, and the Top DICT's stands.
+ */
+static GFNT_Result gfnt_cff_font_dict_matrix(const GFNT_Reader * table,
+    GFNT_Cff * cff, GFNT_Error * error) {
+  GFNT_CffMatrixState shared = {{0}, false};
+  uint32_t fd;
+
+  for (fd = 0; fd < cff->fdarray.count; fd++) {
+    GFNT_CffMatrixState one = {{0}, false};
+    GFNT_Reader dict;
+    GFNT_Result result =
+        gfnt_cff_index_at(table, &cff->fdarray, fd, &dict, error);
+
+    if (result == GFNT_OK) {
+      result = gfnt_cff_dict_walk(&dict, GFNT_TAG_CFF,
+          GFNT_CFF_DICT_MAX_OPERANDS, gfnt_cff_matrix_visit, &one, error);
+    }
+    if (result != GFNT_OK) {
+      return result;
+    }
+    if (!one.stated) {
+      continue;
+    }
+    if (shared.stated &&
+        memcmp(shared.matrix, one.matrix, sizeof one.matrix) != 0) {
+      return GFNT_OK;
+    }
+    shared = one;
+  }
+  if (!shared.stated) {
+    return GFNT_OK;
+  }
+  if (cff->font_matrix_stated) {
+    GFNT_F16Dot16 both[6];
+    gfnt_cff_matrix_product(shared.matrix, cff->font_matrix, both);
+    memcpy(cff->font_matrix, both, sizeof both);
+  }
+  else {
+    memcpy(cff->font_matrix, shared.matrix, sizeof shared.matrix);
+    cff->font_matrix_stated = true;
+  }
+  return GFNT_OK;
+}
+
 GFNT_Result gfnt_cff_parse(const GFNT_Face * face, void * out,
     void * context,
     GFNT_Error * error) {
@@ -1073,6 +1164,12 @@ GFNT_Result gfnt_cff_parse(const GFNT_Face * face, void * out,
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_CFF, 0,
         GFNT_GLYPH_NONE,
         "a CID-keyed CFF with no FDArray, so no glyph has a Private DICT");
+  }
+  if (cff->is_cid) {
+    result = gfnt_cff_font_dict_matrix(&table, cff, error);
+    if (result != GFNT_OK) {
+      return result;
+    }
   }
   if (state.private_stated) {
     result = gfnt_cff_private_parse(&table, state.private_offset,

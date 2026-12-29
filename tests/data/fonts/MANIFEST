@@ -25,6 +25,7 @@ bitmap.hex	GNU Unifont .hex: eight glyphs of 8x16 in hexadecimal, one per line, 
 bitmap.pcf	PCF: the shared design, most-significant bit and byte first, rows padded to one byte, uncompressed metrics, with properties, BDF accelerators, encodings, scalable widths and glyph names
 bitmap.psf	PSF 2: the shared design with a Unicode table in UTF-8, where one cell answers two codepoints and one carries a two-codepoint sequence that a reader must walk past rather than map
 cff-arith.otf	CFF: the arithmetic operators computing the coordinates they draw with - div, the 255 fixed-point operand, dup, exch, drop, index, put, get, eq, not, mul, add and ifelse; no random, which is refused
+cff-cid-matrix.cff	bare CFF: CID-keyed with its FontMatrix, 2048 to the em, in the Font DICT and none in the Top DICT
 cff-cid-names.otf	CFF: CID-keyed, two Font DICTs each named by a string of its own (FontName), for the subsetter's rename
 cff-cid.otf	CFF: CID-keyed - ROS, an FDArray of two Font DICTs with different Private DICTs and different local subroutines, FDSelect format 3, and a charset holding CIDs rather than SIDs
 cff-cid3.otf	CFF: CID-keyed with three Font DICTs of different defaultWidthX, the glyphs split one to a DICT after .notdef, for a subset that drops the middle DICT

@@ -2942,7 +2942,7 @@ CFF_FONT_BBOX = (0, -200, 1000, 900)
 def assemble_cff(font_name, charstrings, *, strings=(), gsubrs=(),
                  charset=None, encoding=None, privates=None, fdselect=None,
                  is_cid=False, charstring_type=None, font_matrix=None,
-                 extra_top=(), fd_names=None):
+                 extra_top=(), fd_names=None, fd_matrix=None):
     """One CFF table's bytes.
 
     `privates` is a list of `(entries, local subrs)`: one for an ordinary font,
@@ -2972,7 +2972,10 @@ def assemble_cff(font_name, charstrings, *, strings=(), gsubrs=(),
     # The Font DICTs of a CID-keyed font, each naming one Private DICT. Built
     # with placeholder offsets first, only to learn their size.
     def font_dicts(offsets):
+        stated = [] if fd_matrix is None else [
+            ((12, 7), [cff_dict_real(v) for v in fd_matrix])]
         return [cff_dict([((12, 38), [(fd_names[index] if fd_names else 391 + index)]),
+                          *stated,
                           (18, [cff_dict_offset(size),
                                 cff_dict_offset(offset)])])
                 for index, (size, offset) in enumerate(offsets)]
@@ -4166,6 +4169,24 @@ def build_cff_cid(out):
                   ({20: 480, 21: 500}, second_subrs)])
     fb = cff_otf("CFF cid", order, table, advances, {})
     fb.save(out)
+
+
+def build_cff_cid_matrix(out):
+    """A bare CID-keyed CFF whose matrix is in its Font DICTs: 2048 to the em.
+
+    The Top DICT states none, as subsets embedded in documents do not.  A
+    reader that stops at the Top DICT takes the em for 1000 and draws every
+    glyph at about twice its size.
+    """
+    box = charstring(600, 0, 0, "rmoveto", 1024, "hlineto", 1024, "vlineto",
+        -1024, "hlineto", "endchar")
+    table = assemble_cff("GhotiCidMatrix", [box, box], strings=["Ghoti", "Fixture"],
+        charset=cff_charset_ranges([(1, 0)], wide=True), is_cid=True,
+        fdselect=cff_fdselect_format3([(0, 0)], 2),
+        privates=[({20: 600, 21: 600}, ())],
+        fd_matrix=(0.00048828125, 0, 0, 0.00048828125, 0, 0))
+    with open(out, "wb") as handle:
+        handle.write(table)
 
 
 def build_cff_subset(out):
@@ -5965,6 +5986,9 @@ FIXTURES = {
         "CFF: CID-keyed with three Font DICTs of different defaultWidthX, the "
         "glyphs split one to a DICT after .notdef, for a subset that drops the "
         "middle DICT"),
+    "cff-cid-matrix.cff": (build_cff_cid_matrix,
+        "bare CFF: CID-keyed with its FontMatrix, 2048 to the em, in the Font DICT "
+        "and none in the Top DICT"),
     "cff-subset.otf": (build_cff_subset,
         "CFF: eight and sixteen stems before a hintmask (mask width on a "
         "multiple-of-eight boundary), three glyphs named in the font's own "

@@ -126,6 +126,8 @@ struct Entry {
    * generator writes, and have no face to load.
    */
   bool is_font = true;
+  /** The em it states: one fixture's is not the rest's, to show it was read. */
+  uint16_t upem = kUpem;
 };
 
 const std::vector<Entry> & every_fixture() {
@@ -177,6 +179,7 @@ const std::vector<Entry> & every_fixture() {
       {"type1.pfb", 8},
       {"type1-seac-hints.pfb", 13},
       {"bare.cff", 13},
+      {"cff-cid-matrix.cff", 2, true, false, true, 2048},
       {"basic.ttf", kNumGlyphs},
       {"cff.otf", kNumGlyphs},
       // The seven phase 2 fixtures, each with its own repertoire: what they
@@ -387,7 +390,7 @@ TEST(Fixtures, EveryCommittedFixtureLoads) {
     if (entry.states_em) {
       EXPECT_EQ(gfnt_face_units_per_em(fixture.face, &upem, nullptr), GFNT_OK)
           << name;
-      EXPECT_EQ(upem, kUpem) << name;
+      EXPECT_EQ(upem, entry.upem) << name;
     }
     else {
       EXPECT_EQ(gfnt_face_units_per_em(fixture.face, &upem, nullptr),

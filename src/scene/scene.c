@@ -60,6 +60,8 @@
 
 struct GFNT_SceneFont {
   const GFNT_Face * face;
+  GFNT_Face * owned_face; ///< Freed with the font, or NULL.
+  GFNT_Blob * owned_blob; ///< Likewise.
   const GFNT_Allocator * allocator;
   GCU_Atomic_Size refs;
   uint64_t key;
@@ -184,7 +186,12 @@ static void gfnt_scene_font_release(GFNT_SceneFont * font) {
   }
   gfnt_name_free(font->allocator, font->family);
   gfnt_name_free(font->allocator, font->postscript);
+  GFNT_Face * face = font->owned_face;
+  GFNT_Blob * blob = font->owned_blob;
   font->allocator->free_fn(font->allocator->ctx, font);
+  // The face reads the blob, so it goes first.
+  gfnt_face_free(face);
+  gfnt_blob_destroy(blob);
 }
 
 /** A name, or NULL where the face has none this library can read. */
@@ -303,6 +310,20 @@ GFNT_Result gfnt_scene_font_create(const GFNT_Face * face,
   }
   *out_font = font;
   return GFNT_OK;
+}
+
+GFNT_Result gfnt_scene_font_create_owned(GFNT_Face * face, GFNT_Blob * blob,
+    GFNT_SceneFont ** out_font, GFNT_Error * error) {
+  if (!blob) {
+    return gfnt_error_set(error, GFNT_ERR_INVALID, 0, 0, GFNT_GLYPH_NONE,
+        "a scene font takes a blob to own");
+  }
+  GFNT_Result r = gfnt_scene_font_create(face, out_font, error);
+  if (r == GFNT_OK) {
+    (*out_font)->owned_face = face;
+    (*out_font)->owned_blob = blob;
+  }
+  return r;
 }
 
 void gfnt_scene_font_destroy(GFNT_SceneFont * font) {

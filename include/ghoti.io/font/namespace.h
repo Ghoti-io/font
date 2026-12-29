@@ -401,6 +401,7 @@
 #define GFNT_ColorRun GHOTIIO_FONT(GFNT_ColorRun)
 #define GFNT_ColorLowering GHOTIIO_FONT(GFNT_ColorLowering)
 #define gfnt_scene_font_create GHOTIIO_FONT(gfnt_scene_font_create)
+#define gfnt_scene_font_create_owned GHOTIIO_FONT(gfnt_scene_font_create_owned)
 #define gfnt_scene_font_destroy GHOTIIO_FONT(gfnt_scene_font_destroy)
 #define gfnt_scene_intern_face GHOTIIO_FONT(gfnt_scene_intern_face)
 #define gfnt_scene_font_key GHOTIIO_FONT(gfnt_scene_font_key)

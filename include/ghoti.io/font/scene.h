@@ -151,6 +151,24 @@ GFNT_API GFNT_Result gfnt_scene_font_create(const GFNT_Face * face,
     GFNT_SceneFont ** out_font, GFNT_Error * error);
 
 /**
+ * @brief ::gfnt_scene_font_create(), with the face and its blob handed over.
+ *
+ * For a scene that outlives whoever loaded the font: the face and the blob are
+ * freed when the last reference to the scene font is dropped, which is
+ * ::gfnt_scene_font_destroy() and the release of every face resource bound to
+ * it.
+ *
+ * @param face The face; owned by the font once this succeeds, and by the
+ *   caller still when it fails.
+ * @param blob The blob the face was loaded from; owned likewise.
+ * @param out_font Receives the font.
+ * @param error Receives a diagnostic on failure, or NULL.
+ * @return As ::gfnt_scene_font_create(); ::GFNT_ERR_INVALID for a NULL blob.
+ */
+GFNT_API GFNT_Result gfnt_scene_font_create_owned(GFNT_Face * face,
+    GFNT_Blob * blob, GFNT_SceneFont ** out_font, GFNT_Error * error);
+
+/**
  * @brief Drop the creator's reference. The face resources bound to the font
  *   keep it alive. NULL is ignored.
  */

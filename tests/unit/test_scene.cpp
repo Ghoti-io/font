@@ -955,6 +955,30 @@ TEST(Scene, TheOpsAnswerAsTheSeamSays) {
   EXPECT_EQ(gfnt_scene_intern_face(nullptr, s.store, nullptr, nullptr, nullptr), GFNT_ERR_INVALID);
 }
 
+// The owning form: the face and blob live as long as a face resource does.
+TEST(Scene, AnOwnedFaceOutlivesItsCreator) {
+  const Bytes bytes = file_bytes("type1-big.pfb");
+  GFNT_Error error{};
+  GFNT_Blob * blob = nullptr;
+  GFNT_Face * face = nullptr;
+  ASSERT_EQ(gfnt_blob_create_memory(bytes.data(), bytes.size(), GFNT_BLOB_COPY, nullptr,
+      nullptr, &blob, &error), GFNT_OK);
+  ASSERT_EQ(gfnt_face_load(blob, 0, nullptr, nullptr, &face, &error), GFNT_OK);
+  GFNT_SceneFont * font = nullptr;
+  EXPECT_EQ(gfnt_scene_font_create_owned(face, nullptr, &font, &error), GFNT_ERR_INVALID);
+  EXPECT_EQ(gfnt_scene_font_create_owned(nullptr, blob, &font, &error), GFNT_ERR_INVALID);
+  ASSERT_EQ(gfnt_scene_font_create_owned(face, blob, &font, &error), GFNT_OK);
+  GSHSCENE_Store * store = nullptr;
+  ASSERT_EQ(gshscene_store_create(nullptr, nullptr, &store), GSHSCENE_OK);
+  const GSHSCENE_Resource * resource = nullptr;
+  ASSERT_EQ(gfnt_scene_intern_face(font, store, nullptr, &resource, &error), GFNT_OK);
+  gfnt_scene_font_destroy(font);
+  // The resource still holds the font, its face and the bytes: the leak
+  // checkers see that the release below is what frees all three.
+  gshscene_resource_release(resource);
+  gshscene_store_destroy(store);
+}
+
 // Limits (AD-19): a face's own caps bound what its provider gives.
 TEST(Scene, AFacesLimitsBoundItsProvider) {
   GFNT_Limits limits;

@@ -717,6 +717,42 @@ TEST(Type1Hints, AHintReplacementMakesANewSetActiveFromTheNextPoint) {
   EXPECT_EQ(h.masks[1].bits[0], 0x40);   // the replacement's, from the next point
 }
 
+// `/lenIV -1` states programs that are not enciphered, and of two `/Subrs`
+// arrays (high and low resolution) the first is the one kept.
+TEST(Type1Hints, PlainProgramsAndTheFirstOfTwoSubroutineArrays) {
+  Program program;
+  std::string part = "dup /Private 16 dict dup begin\n/lenIV -1 def\n";
+  for (int edge : {30, 90}) {
+    std::vector<uint8_t> subr;
+    t1n(subr, edge); t1n(subr, 20); t1op(subr, {1});    // edge 20 hstem
+    t1op(subr, {11});                                   // return
+    char head[64];
+    snprintf(head, sizeof head, "/Subrs 1 array\ndup 0 %zu RD ", subr.size());
+    part += head;
+    part.append(reinterpret_cast<const char *>(subr.data()), subr.size());
+    part += " NP\nND\n";
+  }
+  std::vector<uint8_t> cs;
+  t1n(cs, 0); t1n(cs, 100); t1op(cs, {13});
+  t1n(cs, 0); t1op(cs, {10});                           // 0 callsubr
+  t1n(cs, 5); t1n(cs, 5); t1op(cs, {21});
+  t1n(cs, 50); t1op(cs, {6});
+  t1n(cs, 50); t1op(cs, {7});
+  t1op(cs, {9, 14});
+  char head[96];
+  snprintf(head, sizeof head, "2 index /CharStrings 1 dict dup begin\n/.notdef %zu RD ",
+      cs.size());
+  part += head;
+  part.append(reinterpret_cast<const char *>(cs.data()), cs.size());
+  part += " ND\nend\nend\n";
+  program.private_part = part;
+  program.with_charstrings = false;
+  GFNT_CharstringHints h;
+  ASSERT_EQ(hints_of(program, &h), GFNT_OK);
+  ASSERT_EQ(h.stem_count, 1u);
+  EXPECT_EQ(h.stems[0].edge, 30 * 65536);
+}
+
 TEST(Type1Hints, AFaceThatIsNotCffOrType1IsRefused) {
   GFNT_CharstringHints h;
   EXPECT_EQ(gfnt_face_glyph_hints(nullptr, 0, nullptr, &h, nullptr, nullptr), GFNT_ERR_INVALID);

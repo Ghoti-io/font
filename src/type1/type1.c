@@ -882,6 +882,8 @@ static GFNT_Result gfnt_type1_subrs(GFNT_Type1Parse * state,
       scan->at = mark;
     }
   }
+  const bool later = state->type1->subr_count > 0;
+
   for (;;) {
     const size_t mark = scan->at;
     GFNT_Type1Token index;
@@ -912,12 +914,17 @@ static GFNT_Result gfnt_type1_subrs(GFNT_Type1Parse * state,
       return gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_TYPE1, 0,
           GFNT_GLYPH_NONE, "allocating the subroutine array");
     }
+    // A font with high and low resolution subroutines states `/Subrs` twice and
+    // lets PostScript keep one: the first is the high resolution set, so a
+    // later array is read over and not kept.
+    GFNT_Type1Element unused;
+
     result = gfnt_type1_binary(state, length.integer,
-        &state->type1->subrs[index.integer], error);
+        later ? &unused : &state->type1->subrs[index.integer], error);
     if (result != GFNT_OK) {
       return result;
     }
-    if ((size_t)index.integer + 1 > state->type1->subr_count) {
+    if (!later && (size_t)index.integer + 1 > state->type1->subr_count) {
       state->type1->subr_count = (size_t)index.integer + 1;
     }
     // `NP`, `|` or `put`, which stores the entry. It has to be consumed here for
@@ -1310,7 +1317,7 @@ GFNT_Result gfnt_type1_parse(const GFNT_Face * face, void * out,
       // stands.
       if (gfnt_type1_token(&state.scan, &value)
           && value.kind == GFNT_T1_NUMBER && value.is_integer
-          && value.integer >= 0 && value.integer <= 16) {
+          && value.integer >= -1 && value.integer <= 16) {
         type1->len_iv = (int32_t)value.integer;
       }
       continue;
@@ -1476,11 +1483,16 @@ static GFNT_Result gfnt_type1_decipher_all(GFNT_Type1 * type1,
     const size_t plain = element->length - skip;
     // The padding goes through the cipher without being kept, because the key it
     // leaves behind is what every byte after it depends on.
-    const uint16_t key = gfnt_type1_decipher(base + element->offset, skip,
-        GFNT_TYPE1_CHARSTRING_R, NULL);
+    if (type1->len_iv < 0) {
+      memcpy(type1->plain + cursor, base + element->offset, plain);
+    }
+    else {
+      const uint16_t key = gfnt_type1_decipher(base + element->offset, skip,
+          GFNT_TYPE1_CHARSTRING_R, NULL);
 
-    gfnt_type1_decipher(base + element->offset + skip, plain, key,
-        type1->plain + cursor);
+      gfnt_type1_decipher(base + element->offset + skip, plain, key,
+          type1->plain + cursor);
+    }
     element->offset = cursor;
     element->length = plain;
     cursor += plain;
@@ -1494,10 +1506,16 @@ static GFNT_Result gfnt_type1_decipher_all(GFNT_Type1 * type1,
       continue;
     }
     plain = element->length - skip;
-    key = gfnt_type1_decipher(base + element->offset, skip,
-        GFNT_TYPE1_CHARSTRING_R, NULL);
-    gfnt_type1_decipher(base + element->offset + skip, plain, key,
-        type1->plain + cursor);
+    if (type1->len_iv < 0) {
+      // `/lenIV -1`: the programs are not enciphered at all.
+      memcpy(type1->plain + cursor, base + element->offset, plain);
+    }
+    else {
+      key = gfnt_type1_decipher(base + element->offset, skip,
+          GFNT_TYPE1_CHARSTRING_R, NULL);
+      gfnt_type1_decipher(base + element->offset + skip, plain, key,
+          type1->plain + cursor);
+    }
     element->offset = cursor;
     element->length = plain;
     cursor += plain;

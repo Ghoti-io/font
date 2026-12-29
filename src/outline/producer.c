@@ -163,13 +163,19 @@ static GFNT_Result gfnt_producer_outline(const GFNT_Face * face, uint32_t glyph,
           : gfnt_glyf_load_unplaced(face, glyph, active, outline, error);
       break;
     case GFNT_PRODUCER_CFF:
-      result = gfnt_cff_load(face, glyph, outline, NULL, error);
+      // Unplaced is where the charstring puts the points, before the
+      // FontMatrix's stretch and slant.
+      result = place
+          ? gfnt_cff_load(face, glyph, outline, NULL, error)
+          : gfnt_cff_load_upright(face, glyph, outline, NULL, error);
       break;
     case GFNT_PRODUCER_CFF2:
       result = gfnt_cff2_load(face, glyph, active, outline, NULL, error);
       break;
     case GFNT_PRODUCER_TYPE1:
-      result = gfnt_type1_load(face, glyph, outline, NULL, error);
+      result = place
+          ? gfnt_type1_load(face, glyph, outline, NULL, error)
+          : gfnt_type1_load_hinted(face, glyph, outline, NULL, NULL, error);
       break;
     default:
       // Unreachable: GFNT_PRODUCER_NONE was refused above. A switch that

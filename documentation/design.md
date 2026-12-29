@@ -736,10 +736,16 @@ font program rather than defaulted:
   inverted only where 16.16 holds its reciprocal exactly, which it does for every
   power of two and does not for 1000: 0.001 is 65.536, a font writes 65 or 66,
   and those invert to 1008 and 993. Recognising 1000 *before* inverting is what
-  makes both of those right. A matrix that skews, that scales the two axes
-  differently, or whose reciprocal is not exact is refused by name, for the same
-  reason a matrix disagreeing with `head.unitsPerEm` is: applying it would put
-  these coordinates in a space no reference pen reports.
+  makes both of those right. The em is the vertical scale's, `d`. What is left
+  of an `[a 0 c d 0 0]` matrix is a stretch `a/d` and a slant `c/d` of x, which
+  is applied to the outlines and advances of a CFF or Type 1 face (TeX's
+  obliqued and extended fonts are written this way). The ratios are taken from
+  the numbers read to three more decimal places than 16.16 holds, because
+  `0.000167` is 11/65536. The hinter fits in charstring space, where the stems
+  are stated, and applies the stretch and slant afterwards;
+  `gfnt_face_glyph_hints()` reports stems in that space. A matrix that rotates,
+  translates or mirrors, or whose vertical scale has no exact reciprocal, is
+  refused by name. A CFF2 matrix must still be upright.
 - **The glyph count** comes from `CharStrings`. With no `maxp` it is not a
   minimum to be reconciled (M12) - it is the count.
 - **The name and the licence** come from the Top DICT's six strings and the Name
@@ -790,11 +796,10 @@ way and each of which is refused rather than guessed:
 - **`random` is refused by name.** Section 1 promises one font at one size gives
   one bitmap on every platform for ever, and an operator whose value is by
   definition unpredictable cannot be part of that. Nothing in the corpus uses it.
-- **A `FontMatrix` that is not `head.unitsPerEm`'s own scale is refused.** A
+- **A `FontMatrix` whose vertical scale is not `head.unitsPerEm`'s is refused.** A
   charstring's coordinates are in the font's own charstring space, and for every
   font anybody ships that space is the em. One where they disagree would need the
-  matrix applied - and applying it would put this library and every reference pen
-  in different spaces, while ignoring it draws at the wrong size and reports
+  em rescaled, and ignoring the difference draws at the wrong size and reports
   success.
 - **A CFF glyph states no bounding box**, so
   `gfnt_face_glyph_stated_box()` refuses and names `FontBBox`: that box is the

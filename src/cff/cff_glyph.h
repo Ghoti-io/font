@@ -61,6 +61,14 @@ GFNT_Result gfnt_cff_load(const GFNT_Face * face, uint32_t glyph,
     GFNT_Error * error);
 
 /**
+ * ::gfnt_cff_load() without the FontMatrix's stretch and slant: the points in
+ * the space the stems are stated in, for the hinter.
+ */
+GFNT_Result gfnt_cff_load_upright(const GFNT_Face * face, uint32_t glyph,
+    GFNT_Outline * outline, GFNT_CharstringMetrics * out_metrics,
+    GFNT_Error * error);
+
+/**
  * Whether this glyph's charstring assembles an accented character.
  *
  * CFF has no composite glyph in `glyf`'s sense: the nearest thing is `seac`, or

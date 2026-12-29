@@ -32,6 +32,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../cff/cff.h"
+#include "../charstring/charstring.h"
+#include "../outline/outline.h"
 #include "../core/fixed.h"
 #include "../core/matrix.h"
 #include "../sfnt/sfnt.h"
@@ -427,6 +429,7 @@ typedef struct GFNT_Type1Token {
   size_t offset;       ///< Where the token's text starts.
   size_t length;       ///< How long it is.
   GFNT_F16Dot16 real;  ///< A number's value in 16.16.
+  int64_t fine;        ///< A thousand times the value, in 16.16.
   int64_t integer;     ///< The same as a whole number, when it is one.
   bool is_integer;     ///< Whether it had no fraction and no exponent.
 } GFNT_Type1Token;
@@ -483,6 +486,34 @@ static bool gfnt_type1_delimiter(uint8_t byte) {
       || byte == '<' || byte == '>' || byte == '%';
 }
 
+/** `mantissa x 10^scale` in 16.16, saturated. */
+static int64_t gfnt_type1_fixed(int64_t mantissa, int scale) {
+  int64_t value = mantissa;
+
+  if (scale >= 0) {
+    int step;
+
+    for (step = 0; step < scale && step < 18; ++step) {
+      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
+    }
+    value = (int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE;
+  }
+  else {
+    int64_t divisor = 1;
+    int step;
+
+    for (step = 0; step < -scale && step < 18; ++step) {
+      divisor *= 10;
+    }
+    // Rounded half away from zero, which is section 5.2's one rule: the same
+    // arithmetic the CFF DICT real uses, because these are the same numbers
+    // written in a different alphabet.
+    value = ((int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE * 2 + divisor)
+        / (divisor * 2);
+  }
+  return value;
+}
+
 /** A number's text as 16.16, and as a whole number when it is one. */
 static void gfnt_type1_number(const uint8_t * text, size_t length,
     GFNT_Type1Token * token) {
@@ -530,29 +561,10 @@ static void gfnt_type1_number(const uint8_t * text, size_t length,
   token->is_integer = !saw_point && !in_exponent;
   token->integer = negative ? -mantissa : mantissa;
   scale = exponent_sign * exponent - fraction_digits;
-  value = mantissa;
-  if (scale >= 0) {
-    int step;
-
-    for (step = 0; step < scale && step < 18; ++step) {
-      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
-    }
-    value = (int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE;
-  }
-  else {
-    int64_t divisor = 1;
-    int step;
-
-    for (step = 0; step < -scale && step < 18; ++step) {
-      divisor *= 10;
-    }
-    // Rounded half away from zero, which is section 5.2's one rule: the same
-    // arithmetic the CFF DICT real uses, because these are the same numbers
-    // written in a different alphabet.
-    value = ((int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE * 2 + divisor)
-        / (divisor * 2);
-  }
+  value = gfnt_type1_fixed(mantissa, scale);
   token->real = (GFNT_F16Dot16)gfnt_saturate32(negative ? -value : value);
+  value = gfnt_type1_fixed(mantissa, scale + 3);
+  token->fine = gfnt_saturate32(negative ? -value : value);
 }
 
 /**
@@ -1033,6 +1045,7 @@ static GFNT_Result gfnt_type1_matrix(GFNT_Type1Parse * state,
     }
     if (index < 6) {
       state->type1->font_matrix[index] = token.real;
+      state->type1->font_matrix_fine[index] = token.fine;
     }
     index += 1;
   }
@@ -1612,7 +1625,31 @@ static GFNT_Result gfnt_type1_standard_code(void * user, uint8_t code,
 GFNT_Result gfnt_type1_load(const GFNT_Face * face, uint32_t glyph,
     GFNT_Outline * outline, GFNT_CharstringMetrics * out_metrics,
     GFNT_Error * error) {
-  return gfnt_type1_load_hinted(face, glyph, outline, out_metrics, NULL, error);
+  const GFNT_Type1 * type1 = NULL;
+  GFNT_CharstringMetrics metrics;
+  GFNT_F16Dot16 xx;
+  GFNT_F16Dot16 xy;
+  GFNT_Result result;
+
+  if (!face || !outline) {
+    return GFNT_ERR_INVALID;
+  }
+  const size_t first_point = gfnt_outline_point_count(outline);
+
+  result = gfnt_type1_load_hinted(face, glyph, outline, &metrics, NULL, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  result = gfnt_face_type1(face, &type1, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  gfnt_matrix_slant(type1->font_matrix_fine, type1->font_matrix_stated, &xx, &xy);
+  gfnt_charstring_slant(outline, first_point, xx, xy, &metrics);
+  if (out_metrics) {
+    *out_metrics = metrics;
+  }
+  return GFNT_OK;
 }
 
 GFNT_Result gfnt_type1_load_hinted(const GFNT_Face * face, uint32_t glyph,
@@ -1637,15 +1674,12 @@ GFNT_Result gfnt_type1_load_hinted(const GFNT_Face * face, uint32_t glyph,
     return gfnt_error_set(error, GFNT_ERR_INVALID, GFNT_TAG_TYPE1, 0, glyph,
         "this glyph index is past the face's glyph count");
   }
-  // The same refusal a bare CFF gets, for the same reason: with no `head` the
-  // FontMatrix is the only statement of the em, and one that does not reduce to
-  // an em would have to be applied - which would put these coordinates in a
-  // space no reference pen reports.
+  // The same refusal a bare CFF gets: with no `head` the FontMatrix is the only
+  // statement of the em.
   if (!gfnt_type1_units_per_em(type1, &upem)) {
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_TYPE1, 0, glyph,
-        "a Type 1 FontMatrix that does not reduce to an em, so this font's "
-        "charstring coordinates are in a space this library would have to "
-        "transform them out of rather than report");
+        "a Type 1 FontMatrix that does not reduce to an em: it rotates, "
+        "translates or mirrors, or its vertical scale has no exact reciprocal");
   }
   result = gfnt_face_table_reader(face, GFNT_TAG_TYPE1, &table, error);
   if (result != GFNT_OK) {

@@ -74,7 +74,8 @@ struct GFNT_Outline {
  * them, not moved to put the glyph's origin at x = 0.
  *
  * For the hinter, which places the phantom points itself. A face that is not
- * `glyf` has no such distinction and gets what ::gfnt_face_glyph_outline() gives.
+ * `glyf` has no such distinction. A CFF or Type 1 face gives its points before the
+ * FontMatrix's stretch and slant, the space its stems are stated in.
  */
 GFNT_Result gfnt_face_glyph_outline_unplaced(const GFNT_Face * face,
     uint32_t glyph, const GFNT_Variation * variation,

@@ -246,6 +246,42 @@ GFNT_Result gfnt_cff_index_at(const GFNT_Reader * table,
       out_reader);
 }
 
+/** `mantissa x 10^scale` in 16.16, its whole part saturated to an int32. */
+static int64_t gfnt_cff_fixed(int64_t mantissa, int scale) {
+  int64_t value = mantissa;
+
+  // Saturated into int32 before the scaling, because the result is a 16.16 and
+  // an int32 is what one holds: a mantissa of eighteen digits times 65,536 is
+  // not an int64, and a real that large is not a number this format's operands
+  // mean anything as.
+  if (scale >= 0) {
+    int step;
+
+    for (step = 0; step < scale && step < 18; step++) {
+      // Saturated *before* each multiply, not after: an eighteen-digit mantissa
+      // times ten leaves int64 before anything has a chance to clamp it, which
+      // is the overflow `fuzz_cff` reported on a real whose exponent said to
+      // scale it up.
+      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
+    }
+    value = (int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE;
+  }
+  else {
+    int64_t divisor = 1;
+    int step;
+
+    // Eighteen, not nineteen: ten to the nineteenth is not an int64 either, and
+    // ten to the eighteenth already divides any operand this can hold down to
+    // nothing - which is the right answer for a real whose exponent says to.
+    for (step = 0; step < -scale && step < 18; step++) {
+      divisor *= 10;
+    }
+    value = gfnt_round_div((int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE,
+        divisor);
+  }
+  return value;
+}
+
 /**
  * A DICT real number, as a 16.16, computed on integers.
  *
@@ -255,7 +291,7 @@ GFNT_Result gfnt_cff_index_at(const GFNT_Reader * table,
  * forbids, and would read a comma locale's decimal point wrongly besides.
  */
 static GFNT_Result gfnt_cff_real(GFNT_Reader * reader, int64_t * out_value,
-    GFNT_Error * error) {
+    int64_t * out_fine, GFNT_Error * error) {
   int64_t mantissa = 0;
   int digits = 0;
   int fraction_digits = 0;
@@ -314,37 +350,10 @@ static GFNT_Result gfnt_cff_real(GFNT_Reader * reader, int64_t * out_value,
   }
 
   scale = exponent_sign * exponent - fraction_digits;
-  value = mantissa;
-  // Saturated into int32 before the scaling, because the result is a 16.16 and
-  // an int32 is what one holds: a mantissa of eighteen digits times 65,536 is
-  // not an int64, and a real that large is not a number this format's operands
-  // mean anything as.
-  if (scale >= 0) {
-    int step;
-
-    for (step = 0; step < scale && step < 18; step++) {
-      // Saturated *before* each multiply, not after: an eighteen-digit mantissa
-      // times ten leaves int64 before anything has a chance to clamp it, which
-      // is the overflow `fuzz_cff` reported on a real whose exponent said to
-      // scale it up.
-      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
-    }
-    value = (int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE;
-  }
-  else {
-    int64_t divisor = 1;
-    int step;
-
-    // Eighteen, not nineteen: ten to the nineteenth is not an int64 either, and
-    // ten to the eighteenth already divides any operand this can hold down to
-    // nothing - which is the right answer for a real whose exponent says to.
-    for (step = 0; step < -scale && step < 18; step++) {
-      divisor *= 10;
-    }
-    value = gfnt_round_div((int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE,
-        divisor);
-  }
+  value = gfnt_cff_fixed(mantissa, scale);
   *out_value = negative ? -value : value;
+  value = gfnt_saturate32(gfnt_cff_fixed(mantissa, scale + 3));
+  *out_fine = negative ? -value : value;
   return GFNT_OK;
 }
 
@@ -428,13 +437,16 @@ GFNT_Result gfnt_cff_dict_walk_blended(GFNT_Reader * dict, GFNT_Tag table,
   while (gfnt_reader_remaining(dict) > 0) {
     uint8_t b0 = 0;
     int64_t value = 0;
+    int64_t fine = 0;
+    bool real = false;
 
     result = gfnt_read_u8(dict, &b0);
     if (result != GFNT_OK) {
       return result;
     }
     if (b0 == 30) {
-      result = gfnt_cff_real(dict, &value, error);
+      real = true;
+      result = gfnt_cff_real(dict, &value, &fine, error);
       if (result != GFNT_OK) {
         return result;
       }
@@ -520,6 +532,9 @@ GFNT_Result gfnt_cff_dict_walk_blended(GFNT_Reader * dict, GFNT_Tag table,
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, table,
           gfnt_reader_tell(dict), GFNT_GLYPH_NONE,
           "a DICT operator with more operands than the format allows");
+    }
+    if (entry.count < 6) {
+      entry.fine[entry.count] = real ? fine : gfnt_saturate32(value) * INT64_C(1000);
     }
     entry.values[entry.count++] = value;
   }
@@ -676,6 +691,7 @@ static GFNT_Result gfnt_cff_top_visit(void * user,
       }
       for (index = 0; index < 6; index++) {
         cff->font_matrix[index] = gfnt_saturate32(entry->values[index]);
+        cff->font_matrix_fine[index] = entry->fine[index];
       }
       cff->font_matrix_stated = true;
       return GFNT_OK;
@@ -930,6 +946,7 @@ bool gfnt_cff_header_plausible(const GFNT_Reader * blob) {
 /** One Font DICT's `FontMatrix`. */
 typedef struct GFNT_CffMatrixState {
   GFNT_F16Dot16 matrix[6];
+  int64_t fine[6];
   bool stated;
 } GFNT_CffMatrixState;
 
@@ -947,6 +964,7 @@ static GFNT_Result gfnt_cff_matrix_visit(void * user,
   }
   for (index = 0; index < 6; index++) {
     state->matrix[index] = gfnt_saturate32(entry->values[index]);
+    state->fine[index] = entry->fine[index];
   }
   state->stated = true;
   return GFNT_OK;
@@ -970,6 +988,22 @@ static void gfnt_cff_matrix_product(const GFNT_F16Dot16 * first,
   }
 }
 
+/** The same product for the matrices held as a thousand times each number. */
+static void gfnt_cff_fine_product(const int64_t * first, const int64_t * then,
+    int64_t * out) {
+  for (int row = 0; row < 3; row++) {
+    for (int column = 0; column < 2; column++) {
+      // Each factor fits an int32, so each product fits an int64 with room.
+      int64_t sum = first[2 * row] * then[column] / 2
+          + first[2 * row + 1] * then[2 + column] / 2;
+      if (row == 2) {
+        sum += then[4 + column] * (INT64_C(65536000) / 2);
+      }
+      out[2 * row + column] = gfnt_saturate32(sum / (INT64_C(65536000) / 2));
+    }
+  }
+}
+
 /**
  * A CID-keyed font may state its matrix in its Font DICTs, on its own or
  * beside the Top DICT's, and a glyph is drawn by the two together.  Where
@@ -978,11 +1012,11 @@ static void gfnt_cff_matrix_product(const GFNT_F16Dot16 * first,
  */
 static GFNT_Result gfnt_cff_font_dict_matrix(const GFNT_Reader * table,
     GFNT_Cff * cff, GFNT_Error * error) {
-  GFNT_CffMatrixState shared = {{0}, false};
+  GFNT_CffMatrixState shared = {{0}, {0}, false};
   uint32_t fd;
 
   for (fd = 0; fd < cff->fdarray.count; fd++) {
-    GFNT_CffMatrixState one = {{0}, false};
+    GFNT_CffMatrixState one = {{0}, {0}, false};
     GFNT_Reader dict;
     GFNT_Result result =
         gfnt_cff_index_at(table, &cff->fdarray, fd, &dict, error);
@@ -1010,9 +1044,13 @@ static GFNT_Result gfnt_cff_font_dict_matrix(const GFNT_Reader * table,
     GFNT_F16Dot16 both[6];
     gfnt_cff_matrix_product(shared.matrix, cff->font_matrix, both);
     memcpy(cff->font_matrix, both, sizeof both);
+    int64_t fine[6];
+    gfnt_cff_fine_product(shared.fine, cff->font_matrix_fine, fine);
+    memcpy(cff->font_matrix_fine, fine, sizeof fine);
   }
   else {
     memcpy(cff->font_matrix, shared.matrix, sizeof shared.matrix);
+    memcpy(cff->font_matrix_fine, shared.fine, sizeof shared.fine);
     cff->font_matrix_stated = true;
   }
   return GFNT_OK;

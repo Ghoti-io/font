@@ -82,6 +82,7 @@ typedef struct GFNT_CffDictOp {
   uint16_t op;                                  ///< 0-24, or 0x0c00 | n.
   size_t count;                                 ///< Operands given.
   int64_t values[GFNT_CFF2_DICT_MAX_OPERANDS];  ///< 16.16.
+  int64_t fine[6];  ///< A thousand times each of the first six, for FontMatrix.
 } GFNT_CffDictOp;
 
 /** What ::gfnt_cff_dict_walk() calls for each operator. */
@@ -181,6 +182,7 @@ typedef struct GFNT_Cff {
    * put this library and every reference pen in different spaces.
    */
   GFNT_F16Dot16 font_matrix[6];
+  int64_t font_matrix_fine[6]; ///< The same, of a thousand times each number.
   bool font_matrix_stated;  ///< Whether the Top DICT carried one.
 } GFNT_Cff;
 

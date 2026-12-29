@@ -661,9 +661,10 @@ TEST(CffBare, WhichFontMatricesReduceToAnEmAndWhichAreRefused) {
       // check that the em just derived still agrees with the whole matrix -
       // which is a different line, and was unreachable from the first two.
       {"a skew", true, 65, 65, 7, false, 0},
-      {"different scales per axis", true, 65, 32, 0, false, 0},
+      // A stretch is not a refusal: the em is the vertical scale's.
+      {"different scales per axis", true, 65, 32, 0, true, 2048},
       {"a skew whose scale inverts exactly", true, 32, 32, 7, false, 0},
-      {"two exact scales that differ", true, 32, 64, 0, false, 0},
+      {"two exact scales that differ", true, 32, 64, 0, true, 1024},
       {"a scale of zero", true, 0, 0, 0, false, 0},
       {"a negative scale", true, -65, -65, 0, false, 0},
       {"an em below head's own floor of 16", true, 8192, 8192, 0, false, 0},
@@ -1880,9 +1881,8 @@ TEST(Cff, ADictRealUsingTheReservedNibbleIsCorrupt) {
 }
 
 TEST(Cff, AFontMatrixIsRejectedForEveryWayItCanDisagree) {
-  // Four ways, and each is a different clause: a shear, a translation,
-  // unequal axes, and a scale that is not the em's. A reader that checked only
-  // the scale would apply a sheared font's matrix by ignoring it.
+  // Each is a different clause: a rotation, a translation, and a vertical scale
+  // that is not the em's. A slant or a stretch of x is applied, not refused.
   struct Case {
     size_t index;                ///< Which of the six numbers to set.
     std::vector<uint8_t> value;
@@ -1890,10 +1890,9 @@ TEST(Cff, AFontMatrixIsRejectedForEveryWayItCanDisagree) {
   };
   const std::vector<Case> cases = {
       {1, {0x1e, 0x0a, 0x05, 0xff}, "a shear in xy"},
-      {2, {0x1e, 0x0a, 0x05, 0xff}, "a shear in yx"},
       {4, {0x1e, 0x1f}, "a translation in x"},
       {5, {0x1e, 0x1f}, "a translation in y"},
-      {3, {0x1e, 0x0a, 0x00, 0x2f}, "unequal axes"},
+      {3, {0x1e, 0x0a, 0x00, 0x2f}, "a vertical scale that is not the em's"},
   };
   for (const Case & item : cases) {
     CffSpec spec;
@@ -1920,6 +1919,42 @@ TEST(Cff, AFontMatrixIsRejectedForEveryWayItCanDisagree) {
         &error), GFNT_ERR_UNSUPPORTED) << item.what;
     gfnt_outline_destroy(outline);
   }
+}
+
+TEST(Cff, ASlantedFontMatrixMovesXByHeight) {
+  // [0.001 0 0.000167 0.001 0 0], the reals written as nibbles.
+  CffSpec spec;
+  spec.charstrings = {square()};
+  CffSpec slanted = spec;
+  dict_entry(slanted.extra_top,
+      {{0x1e, 0x0a, 0x00, 0x1f}, {0x1e, 0x0f}, {0x1e, 0x0a, 0x00, 0x01, 0x67, 0xff},
+          {0x1e, 0x0a, 0x00, 0x1f}, {0x1e, 0x0f}, {0x1e, 0x0f}},
+      {12, 7});
+  Font a(build_cff(spec), 1);
+  Font b(build_cff(slanted), 1);
+  ASSERT_EQ(a.result, GFNT_OK);
+  ASSERT_EQ(b.result, GFNT_OK);
+
+  GFNT_Outline * before = nullptr;
+  GFNT_Outline * after = nullptr;
+  GFNT_Error error{};
+  ASSERT_EQ(gfnt_face_glyph_outline(a.face, 0, nullptr, nullptr, &before,
+      &error), GFNT_OK);
+  ASSERT_EQ(gfnt_face_glyph_outline(b.face, 0, nullptr, nullptr, &after,
+      &error), GFNT_OK) << (error.message ? error.message : "");
+  ASSERT_GT(gfnt_outline_point_count(before), 0u);
+  ASSERT_EQ(gfnt_outline_point_count(after), gfnt_outline_point_count(before));
+  for (size_t i = 0; i < gfnt_outline_point_count(before); ++i) {
+    GFNT_Point p{};
+    GFNT_Point q{};
+    GFNT_PointTag tag = GFNT_POINT_ON;
+    ASSERT_EQ(gfnt_outline_point_at(before, i, &p, &tag), GFNT_OK);
+    ASSERT_EQ(gfnt_outline_point_at(after, i, &q, &tag), GFNT_OK);
+    EXPECT_EQ(q.y, p.y);
+    EXPECT_EQ(q.x, (65536 * (int64_t)p.x + 10945 * (int64_t)p.y + 0x8000) >> 16);
+  }
+  gfnt_outline_destroy(before);
+  gfnt_outline_destroy(after);
 }
 
 TEST(Cff, AFaceWithHalfOfGlyfAndLocaHasNeither) {

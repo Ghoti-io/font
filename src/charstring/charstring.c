@@ -2262,3 +2262,24 @@ GFNT_Result gfnt_charstring_dump(GFNT_CharstringType type,
   }
   return GFNT_OK;
 }
+
+/** `a p + b q` at 16.16 scales, half up, saturated. */
+static int32_t gfnt_cs_blend_x(GFNT_F16Dot16 a, int32_t p, GFNT_F16Dot16 b,
+    int32_t q) {
+  return gfnt_saturate32(((int64_t)a * p + (int64_t)b * q + 0x8000) >> 16);
+}
+
+void gfnt_charstring_slant(GFNT_Outline * outline, size_t first_point,
+    GFNT_F16Dot16 xx, GFNT_F16Dot16 xy, GFNT_CharstringMetrics * metrics) {
+  if (xx == GFNT_F16DOT16_ONE && xy == 0) {
+    return;
+  }
+  for (size_t i = first_point; outline && i < outline->point_count; ++i) {
+    outline->points[i].x = gfnt_cs_blend_x(xx, outline->points[i].x, xy,
+        outline->points[i].y);
+  }
+  if (metrics) {
+    metrics->width = gfnt_cs_blend_x(xx, metrics->width, 0, 0);
+    metrics->side_bearing = gfnt_cs_blend_x(xx, metrics->side_bearing, 0, 0);
+  }
+}

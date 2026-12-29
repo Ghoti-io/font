@@ -60,6 +60,13 @@ GFNT_Result gfnt_charstring_run_nested(GFNT_CharstringType type,
     const GFNT_CharstringContext * context, GFNT_Outline * outline,
     GFNT_CharstringMetrics * out_metrics, bool in_seac, GFNT_Error * error);
 
+/**
+ * `x' = xx x + xy y` over the points an outline holds from @p first_point on,
+ * and `xx` over the advance and side bearing.
+ */
+void gfnt_charstring_slant(GFNT_Outline * outline, size_t first_point,
+    GFNT_F16Dot16 xx, GFNT_F16Dot16 xy, GFNT_CharstringMetrics * metrics);
+
 #ifdef __cplusplus
 }
 #endif

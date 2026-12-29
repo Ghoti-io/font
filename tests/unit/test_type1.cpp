@@ -28,10 +28,12 @@
 #include <ghoti.io/font/charstring.h>
 #include <ghoti.io/font/face.h>
 #include <ghoti.io/font/glyph.h>
+#include <ghoti.io/font/hint.h>
 #include <ghoti.io/font/metrics.h>
 #include <ghoti.io/font/name.h>
 #include <ghoti.io/font/outline.h>
 #include <ghoti.io/font/raster.h>
+#include <ghoti.io/font/scene.h>
 
 #include <gtest/gtest.h>
 
@@ -979,7 +981,7 @@ TEST(Type1, AMatrixThatStatesNoEmIsRefusedByName) {
   Program program;
   program.clear =
       "%!PS\n/FontName /Probe def\n"
-      "/FontMatrix [0.001 0 0 0.002 0 0] readonly def\n"
+      "/FontMatrix [0.001 0.0005 0 0.001 0 0] readonly def\n"
       "currentdict end\ncurrentfile eexec\n";
   FromBytes font(program.pfb());
   ASSERT_EQ(font.result, GFNT_OK)
@@ -994,6 +996,107 @@ TEST(Type1, AMatrixThatStatesNoEmIsRefusedByName) {
       &error), GFNT_ERR_UNSUPPORTED);
   names(error, "does not reduce to an em");
   gfnt_outline_destroy(outline);
+}
+
+TEST(Type1, ASlantAndAStretchMoveXAndTheAdvance) {
+  // The em is the vertical scale's; what is left of the matrix, a/d and c/d, is
+  // applied to x. 0.000167 has to keep its three figures, which 16.16 of the
+  // number itself would not (11/66, or 0.1667).
+  struct Case {
+    const char * matrix;
+    int64_t xx;  ///< 16.16.
+    int64_t xy;  ///< 16.16.
+  };
+  const std::vector<Case> cases = {
+      {"[0.001 0 0.000167 0.001 0 0]", 65536, 10945},
+      {"[0.00082 0 0 0.001 0 0]", 53740, 0},
+  };
+  for (const Case & item : cases) {
+    Program upright;
+    // 100 500 hsbw, 50 100 rmoveto, 300 0 rlineto, 100 500 rlineto, closepath.
+    upright.charstring = {0xEF, 0xF8, 0x88, 0x0D, 0xBD, 0xEF, 0x15, 0xF7, 0xC0,
+        0x8B, 0x05, 0xEF, 0xF8, 0x88, 0x05, 0x09, 0x0E};
+    upright.clear = "%!PS\n/FontName /Probe def\n"
+        "/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n"
+        "currentdict end\ncurrentfile eexec\n";
+    Program changed = upright;
+    changed.clear = std::string("%!PS\n/FontName /Probe def\n/FontMatrix ")
+        + item.matrix + " readonly def\ncurrentdict end\ncurrentfile eexec\n";
+    FromBytes a(upright.pfb());
+    FromBytes b(changed.pfb());
+    ASSERT_EQ(a.result, GFNT_OK);
+    ASSERT_EQ(b.result, GFNT_OK) << item.matrix;
+
+    uint16_t upem = 0;
+    ASSERT_EQ(gfnt_face_units_per_em(b.face, &upem, nullptr), GFNT_OK);
+    EXPECT_EQ(upem, 1000) << item.matrix;
+
+    GFNT_Outline * before = nullptr;
+    GFNT_Outline * after = nullptr;
+    GFNT_Error error{};
+    ASSERT_EQ(gfnt_face_glyph_outline(a.face, 0, nullptr, nullptr, &before,
+        &error), GFNT_OK);
+    ASSERT_EQ(gfnt_face_glyph_outline(b.face, 0, nullptr, nullptr, &after,
+        &error), GFNT_OK) << item.matrix;
+    ASSERT_GT(gfnt_outline_point_count(before), 0u);
+    ASSERT_EQ(gfnt_outline_point_count(after), gfnt_outline_point_count(before));
+    for (size_t i = 0; i < gfnt_outline_point_count(before); ++i) {
+      GFNT_Point p{};
+      GFNT_Point q{};
+      GFNT_PointTag tag = GFNT_POINT_ON;
+      ASSERT_EQ(gfnt_outline_point_at(before, i, &p, &tag), GFNT_OK);
+      ASSERT_EQ(gfnt_outline_point_at(after, i, &q, &tag), GFNT_OK);
+      EXPECT_EQ(q.y, p.y) << item.matrix;
+      EXPECT_EQ(q.x, (item.xx * p.x + item.xy * p.y + 0x8000) >> 16)
+          << item.matrix << " point " << i;
+    }
+    gfnt_outline_destroy(before);
+    gfnt_outline_destroy(after);
+
+    GFNT_CharstringMetrics plain{};
+    GFNT_CharstringMetrics moved{};
+    ASSERT_EQ(gfnt_face_glyph_charstring_metrics(a.face, 0, &plain, &error),
+        GFNT_OK);
+    ASSERT_EQ(gfnt_face_glyph_charstring_metrics(b.face, 0, &moved, &error),
+        GFNT_OK);
+    EXPECT_EQ(moved.width, (item.xx * plain.width + 0x8000) >> 16);
+
+    // The fitted outline carries the slant too: it is applied after the stems,
+    // so each x moves by its own fitted height.
+    GFNT_HintContext * plain_context = nullptr;
+    GFNT_HintContext * moved_context = nullptr;
+    ASSERT_EQ(gfnt_hint_context_create(a.face, 20, GFNT_HINT_VERSION_AUTO,
+        GFNT_HINT_MODE_FONT, nullptr, &plain_context, &error), GFNT_OK);
+    ASSERT_EQ(gfnt_hint_context_create(b.face, 20, GFNT_HINT_VERSION_AUTO,
+        GFNT_HINT_MODE_FONT, nullptr, &moved_context, &error), GFNT_OK);
+    GFNT_HintStatus status = GFNT_HINT_STATUS_HINTED;
+    int32_t advance = 0;
+    ASSERT_EQ(gfnt_face_hinted_outline(a.face, plain_context, 0, nullptr,
+        &before, &status, &advance, &error), GFNT_OK);
+    ASSERT_EQ(gfnt_face_hinted_outline(b.face, moved_context, 0, nullptr,
+        &after, &status, &advance, &error), GFNT_OK);
+    ASSERT_GT(gfnt_outline_point_count(before), 0u);
+    ASSERT_EQ(gfnt_outline_point_count(after), gfnt_outline_point_count(before));
+    for (size_t i = 0; i < gfnt_outline_point_count(before); ++i) {
+      GFNT_Point p{};
+      GFNT_Point q{};
+      GFNT_PointTag tag = GFNT_POINT_ON;
+      ASSERT_EQ(gfnt_outline_point_at(before, i, &p, &tag), GFNT_OK);
+      ASSERT_EQ(gfnt_outline_point_at(after, i, &q, &tag), GFNT_OK);
+      EXPECT_EQ(q.y, p.y);
+      EXPECT_EQ(q.x, (item.xx * p.x + item.xy * p.y + 0x8000) >> 16)
+          << item.matrix << " fitted point " << i;
+    }
+    gfnt_outline_destroy(before);
+    gfnt_outline_destroy(after);
+    gfnt_hint_context_destroy(plain_context);
+    gfnt_hint_context_destroy(moved_context);
+
+    GFNT_SceneFont * scene = nullptr;
+    ASSERT_EQ(gfnt_scene_font_create(b.face, &scene, &error), GFNT_OK)
+        << (error.message ? error.message : "");
+    gfnt_scene_font_destroy(scene);
+  }
 }
 
 TEST(Type1, AMatrixWrittenWithAnExponentIsReadAsTheSameNumber) {

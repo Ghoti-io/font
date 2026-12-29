@@ -113,6 +113,7 @@ typedef struct GFNT_Type1 {
   GFNT_Type1Element version;
   GFNT_Type1Element weight;
   GFNT_F16Dot16 font_matrix[6]; ///< `/FontMatrix`, in PostScript order.
+  int64_t font_matrix_fine[6]; ///< The same, of a thousand times each number.
   bool font_matrix_stated;   ///< Whether the program carried one.
 
   /**

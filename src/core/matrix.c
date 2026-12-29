@@ -38,11 +38,12 @@ bool gfnt_matrix_agrees_with_em(const GFNT_F16Dot16 * matrix, bool stated,
   if (!matrix) {
     return false;
   }
-  if (matrix[1] != 0 || matrix[2] != 0 || matrix[4] != 0 || matrix[5] != 0) {
+  if (matrix[1] != 0 || matrix[4] != 0 || matrix[5] != 0) {
     return false;
   }
-  scale = matrix[0];
-  if (scale != matrix[3] || scale <= 0 || upem == 0) {
+  // The em is the vertical scale's: a slant and a stretch move x only.
+  scale = matrix[3];
+  if (matrix[0] <= 0 || scale <= 0 || upem == 0) {
     return false;
   }
   implied = scale * (int64_t)upem;
@@ -79,7 +80,7 @@ bool gfnt_matrix_units_per_em(const GFNT_F16Dot16 * matrix, bool stated,
   // power of two (1/2048 is 32 exactly) and it is not for 1000: 0.001 is 65.536,
   // which a font writes as 65 or 66, and those invert to 1008 and 993. The check
   // above is what covers that, and it has to come first for that reason.
-  scale = matrix[0];
+  scale = matrix[3];
   if (scale <= 0 || GFNT_F16DOT16_ONE % scale != 0) {
     return false;
   }
@@ -90,12 +91,32 @@ bool gfnt_matrix_units_per_em(const GFNT_F16Dot16 * matrix, bool stated,
     return false;
   }
   // And the matrix has to agree with the em just derived from it, which is not
-  // circular: the test also requires the two diagonals to match and the
-  // off-diagonals to be zero, so a matrix that skews or scales the axes
-  // differently is refused rather than reduced to one number.
+  // circular: the test also refuses a rotation and a translation.
   if (!gfnt_matrix_agrees_with_em(matrix, stated, candidate)) {
     return false;
   }
   *out_upem = candidate;
   return true;
+}
+
+bool gfnt_matrix_is_upright(const int64_t * fine) {
+  return fine && fine[0] == fine[3] && fine[2] == 0;
+}
+
+/** @p part over @p whole in 16.16, half away from zero, saturated. */
+static GFNT_F16Dot16 gfnt_matrix_ratio(int64_t part, int64_t whole) {
+  const int64_t scaled = part * GFNT_F16DOT16_ONE * 2;
+
+  return gfnt_saturate32((scaled + (scaled < 0 ? -whole : whole)) / (whole * 2));
+}
+
+void gfnt_matrix_slant(const int64_t * fine, bool stated,
+    GFNT_F16Dot16 * out_xx, GFNT_F16Dot16 * out_xy) {
+  *out_xx = GFNT_F16DOT16_ONE;
+  *out_xy = 0;
+  if (!stated || !fine || fine[3] <= 0 || gfnt_matrix_is_upright(fine)) {
+    return;
+  }
+  *out_xx = gfnt_matrix_ratio(gfnt_saturate32(fine[0]), gfnt_saturate32(fine[3]));
+  *out_xy = gfnt_matrix_ratio(gfnt_saturate32(fine[2]), gfnt_saturate32(fine[3]));
 }

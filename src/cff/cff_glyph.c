@@ -218,7 +218,7 @@ static GFNT_Result gfnt_cff_context(const GFNT_Face * face, uint32_t glyph,
   return GFNT_OK;
 }
 
-GFNT_Result gfnt_cff_load(const GFNT_Face * face, uint32_t glyph,
+GFNT_Result gfnt_cff_load_upright(const GFNT_Face * face, uint32_t glyph,
     GFNT_Outline * outline, GFNT_CharstringMetrics * out_metrics,
     GFNT_Error * error) {
   const GFNT_Cff * cff = NULL;
@@ -247,6 +247,36 @@ GFNT_Result gfnt_cff_load(const GFNT_Face * face, uint32_t glyph,
   }
   return gfnt_charstring_run(type, bytes, length, &context, outline,
       out_metrics, error);
+}
+
+GFNT_Result gfnt_cff_load(const GFNT_Face * face, uint32_t glyph,
+    GFNT_Outline * outline, GFNT_CharstringMetrics * out_metrics,
+    GFNT_Error * error) {
+  const GFNT_Cff * cff = NULL;
+  GFNT_CharstringMetrics metrics;
+  GFNT_F16Dot16 xx;
+  GFNT_F16Dot16 xy;
+  GFNT_Result result;
+
+  if (!face || !outline) {
+    return GFNT_ERR_INVALID;
+  }
+  const size_t first_point = gfnt_outline_point_count(outline);
+
+  result = gfnt_cff_load_upright(face, glyph, outline, &metrics, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  result = gfnt_face_cff(face, &cff, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  gfnt_matrix_slant(cff->font_matrix_fine, cff->font_matrix_stated, &xx, &xy);
+  gfnt_charstring_slant(outline, first_point, xx, xy, &metrics);
+  if (out_metrics) {
+    *out_metrics = metrics;
+  }
+  return GFNT_OK;
 }
 
 GFNT_Result gfnt_cff_load_hinted(const GFNT_Face * face, uint32_t glyph, GFNT_Outline * outline,
@@ -410,7 +440,10 @@ static GFNT_Result gfnt_cff2_context(const GFNT_Face * face, uint32_t glyph,
     return result;
   }
   if (!gfnt_matrix_agrees_with_em(cff2->font_matrix, cff2->font_matrix_stated,
-          head->units_per_em)) {
+          head->units_per_em)
+      || (cff2->font_matrix_stated
+          && (cff2->font_matrix[0] != cff2->font_matrix[3]
+              || cff2->font_matrix[2] != 0))) {
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF2, 0, glyph,
         "a CFF2 FontMatrix that is not head.unitsPerEm's own scale, so this "
         "font's charstring coordinates are in a space this library would have "

@@ -27,9 +27,11 @@
  * documentation/design.md section 7.4. A CFF Top DICT and a Type 1 font program
  * both carry a `FontMatrix`, both default it to 1/1000, and both mean the same
  * thing by it: the map from the charstring's own coordinate space to the em.
- * This library reports charstring coordinates, which is what every reference pen
- * reports, so the matrix is not applied - it is *read*, to learn how many of
- * those units make an em and to refuse a font where that question has no answer.
+ * The vertical scale says how many charstring units make an em. What is left of
+ * an `[a 0 c d 0 0]` matrix - a stretch `a/d` and a slant `c/d` of x - is applied
+ * to the outlines and advances of a CFF or Type 1 face, so that everything this
+ * library reports is in the em's own upright space. A rotation, a translation or
+ * a mirrored axis is refused.
  *
  * Two copies of that rule is how a CFF and a Type 1 font of the same design come
  * to be scaled differently by one library.
@@ -78,13 +80,32 @@ bool gfnt_matrix_agrees_with_em(const GFNT_F16Dot16 * matrix, bool stated,
  * @param stated Whether the font stated a matrix at all.
  * @param out_upem Receives the em.
  * @return true when the matrix states an em this library can report. false for
- *   one that does not reduce to a single number - a skew, different scales per
- *   axis, or a reciprocal 16.16 cannot hold exactly - which the caller must
+ *   a rotation, a translation, a mirrored axis or a vertical scale whose
+ *   reciprocal 16.16 cannot hold exactly, which the caller must
  *   refuse rather than guess at, because drawing in the wrong em silently is the
  *   failure this returns false to prevent.
  */
 bool gfnt_matrix_units_per_em(const GFNT_F16Dot16 * matrix, bool stated,
     size_t * out_upem);
+
+/**
+ * Whether the matrix has no stretch and no slant.
+ *
+ * @param fine The six values as 16.16 of a thousand times each number, which is
+ *   what keeps `0.000167` to more than two figures.
+ */
+bool gfnt_matrix_is_upright(const int64_t * fine);
+
+/**
+ * What the matrix does to x beyond the em: `x' = xx x + xy y`.
+ *
+ * @param fine As ::gfnt_matrix_is_upright().
+ * @param stated Whether the font stated a matrix; if not, the identity.
+ * @param out_xx Receives `a/d`, 16.16.
+ * @param out_xy Receives `c/d`, 16.16.
+ */
+void gfnt_matrix_slant(const int64_t * fine, bool stated,
+    GFNT_F16Dot16 * out_xx, GFNT_F16Dot16 * out_xy);
 
 #ifdef __cplusplus
 }

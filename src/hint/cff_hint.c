@@ -59,6 +59,10 @@
 #include <ghoti.io/font/charstring.h>
 #include <ghoti.io/font/metrics.h>
 #include "../core/fixed.h"
+#include "../cff/cff.h"
+#include "../charstring/charstring.h"
+#include "../core/matrix.h"
+#include "../type1/type1.h"
 #include "../outline/outline.h"
 #include "../sfnt/sfnt.h"
 
@@ -718,6 +722,31 @@ void gfnt_cffhint_destroy(GFNT_CffHint * hint) {
   a->free_fn(a->ctx, hint);
 }
 
+/** The stretch and slant of a face's FontMatrix; the identity for a CFF2. */
+static GFNT_Result gfnt_cffh_slant_of(const GFNT_Face * face, GFNT_F16Dot16 * xx,
+    GFNT_F16Dot16 * xy, GFNT_Error * error) {
+  GFNT_Result result = GFNT_OK;
+
+  gfnt_matrix_slant(NULL, false, xx, xy);
+  if (gfnt_sfnt_producer(face) == GFNT_PRODUCER_TYPE1) {
+    const GFNT_Type1 * type1 = NULL;
+
+    result = gfnt_face_type1(face, &type1, error);
+    if (result == GFNT_OK) {
+      gfnt_matrix_slant(type1->font_matrix_fine, type1->font_matrix_stated, xx, xy);
+    }
+  }
+  else if (gfnt_sfnt_producer(face) == GFNT_PRODUCER_CFF) {
+    const GFNT_Cff * cff = NULL;
+
+    result = gfnt_face_cff(face, &cff, error);
+    if (result == GFNT_OK) {
+      gfnt_matrix_slant(cff->font_matrix_fine, cff->font_matrix_stated, xx, xy);
+    }
+  }
+  return result;
+}
+
 /** A glyph's advance in whole pixels (26.6), as the unhinted advance rounded. */
 static GFNT_Result gfnt_cffh_advance(const GFNT_Face * face, const GFNT_CffHint * hint, uint32_t glyph,
     int32_t * out, GFNT_Error * error) {
@@ -759,6 +788,8 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
   size_t count;
   int64_t scale;
   int64_t boost = 0;
+  GFNT_F16Dot16 xx;
+  GFNT_F16Dot16 xy;
   GFNT_Result r;
 
   gfnt_error_clear(error);
@@ -768,8 +799,15 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
   *out_outline = NULL;
   variation = hint->variation.count ? &hint->variation : NULL;
   scale = hint->scale;
-  r = gfnt_face_glyph_outline(face, glyph, variation, NULL, &source, error);
+  // The stems are in charstring space, so the points are fitted there and the
+  // FontMatrix's stretch and slant are applied to the result.
+  r = gfnt_face_glyph_outline_unplaced(face, glyph, variation, NULL, &source, error);
   if (r != GFNT_OK) {
+    return r;
+  }
+  r = gfnt_cffh_slant_of(face, &xx, &xy, error);
+  if (r != GFNT_OK) {
+    gfnt_outline_destroy(source);
     return r;
   }
   count = gfnt_outline_point_count(source);
@@ -783,6 +821,7 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
   }
   if (r != GFNT_OK || !hints.valid) {
     // A glyph whose hints cannot be read is drawn scaled and unfitted.
+    gfnt_charstring_slant(source, 0, xx, xy, NULL);
     r = gfnt_outline_scale(source, hint->scale, error);
     if (r == GFNT_OK) {
       result = source;
@@ -881,6 +920,11 @@ GFNT_Result gfnt_cffhint_glyph_outline(const GFNT_Face * face, const GFNT_CffHin
     face->allocator->free_fn(face->allocator->ctx, map);
   }
   r = gfnt_outline_create(allocator ? allocator : face->allocator, &result, error);
+  // After the fitting, so that y is already where it will be drawn.
+  for (size_t i = 0; i < count; ++i) {
+    points[i].x = gfnt_saturate32(((int64_t)xx * points[i].x
+        + (int64_t)xy * points[i].y + 0x8000) >> 16);
+  }
   // An accented character's accent is emitted before its base in a CFF (measured against FreeType; a Type 1
   // glyph keeps the base first), so two passes over the contours: the accent's, then the rest.
   const bool accent_first = hints.accent && gfnt_sfnt_producer(face) != GFNT_PRODUCER_TYPE1;

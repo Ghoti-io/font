@@ -1849,6 +1849,13 @@ static GFNT_Result gfnt_cs_run_frame(GFNT_CsState * state,
             break;
 
           case GFNT_CS2_DOTSECTION:
+            // Deprecated in Type 2 and a no-op there (TN 5177, Appendix C),
+            // so the stack is left for the operator that carries the width.
+            if (state->type == GFNT_CHARSTRING_TYPE1) {
+              state->count = 0;
+            }
+            break;
+
           case GFNT_CS2_VSTEM3:
           case GFNT_CS2_HSTEM3:
             if (state->type != GFNT_CHARSTRING_TYPE1) {

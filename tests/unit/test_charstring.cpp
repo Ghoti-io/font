@@ -267,6 +267,21 @@ TEST(Charstring, ALineIsDrawnInFontUnitsTimesSixtyFour) {
       "move 100 200", "line 400 200", "close"}));
 }
 
+TEST(Charstring, DotsectionIsNothingInTypeTwo) {
+  // Old glyphs carry it, and the advance before it still belongs to the move.
+  Program program;
+  program.num(45).op2(kDotsection).num(100).num(200).op(kRmoveto).num(300)
+      .num(0).op(kRlineto).op2(kDotsection).op(kEndchar);
+  GFNT_CharstringContext context = bare();
+  context.nominal_width = 500 * GFNT_F16DOT16_ONE;
+  Drawn run;
+
+  ASSERT_EQ(run.go(program, &context), GFNT_OK) << run.error.message;
+  EXPECT_EQ(gfnt_outline_point_count(run.outline), 2u);
+  EXPECT_TRUE(run.metrics.width_stated);
+  EXPECT_EQ(run.metrics.width, 545 * GFNT_F16DOT16_ONE);
+}
+
 TEST(Charstring, TheAdvanceIsADeltaFromNominalWidthX) {
   Program program;
   program.num(45).num(0).num(0).op(kRmoveto).op(kEndchar);
@@ -1141,9 +1156,10 @@ TEST(Charstring, TypeOneSeacCorrectsTheAccentByASideBearing) {
   EXPECT_EQ(path[3], "move 250 700");
 }
 
-/** Every byte one language defines and the other reserves. */
+/** Every byte one language defines and the other reserves, but `dotsection`,
+ * which Type 2 keeps as an operator that does nothing. */
 const std::vector<uint8_t> kTypeOneOnlySingle = {kClosepath, kHsbw};
-const std::vector<uint8_t> kTypeOneOnlyEscape = {kDotsection, kVstem3, kHstem3,
+const std::vector<uint8_t> kTypeOneOnlyEscape = {kVstem3, kHstem3,
     kSeac, kSbw, kCallothersubr, kPop, kSetcurrentpoint};
 const std::vector<uint8_t> kTypeTwoOnlySingle = {kHstemhm, kHintmask,
     kCntrmask, kVstemhm, kRcurveline, kRlinecurve, kVvcurveto, kHhcurveto,
@@ -1469,7 +1485,6 @@ TEST(Charstring, EveryOperatorRefusesAnOperandListItCannotUse) {
       {Program().num(0).num(0).op2(kHflex), one, "hflex in Type 1"},
       {Program().num(0).num(0).op2(kHflex1), one, "hflex1 in Type 1"},
       {Program().num(0).num(0).op2(kFlex1), one, "flex1 in Type 1"},
-      {Program().num(0).num(0).op2(kDotsection), two, "dotsection in Type 2"},
       {Program().num(0).num(0).op2(kVstem3), two, "vstem3 in Type 2"},
       {Program().num(0).num(0).op2(kSbw), two, "sbw in Type 2"},
       {Program().num(0).num(0).op2(kPop), two, "pop in Type 2"},

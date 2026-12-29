@@ -118,6 +118,7 @@
 #define gfnt_face_dump GHOTIIO_FONT(gfnt_face_dump)
 #define gfnt_face_flavour GHOTIIO_FONT(gfnt_face_flavour)
 #define gfnt_face_free GHOTIIO_FONT(gfnt_face_free)
+#define gfnt_face_read_unordered_loca GHOTIIO_FONT(gfnt_face_read_unordered_loca)
 #define gfnt_face_has_table GHOTIIO_FONT(gfnt_face_has_table)
 #define gfnt_face_glyph_advance GHOTIIO_FONT(gfnt_face_glyph_advance)
 #define gfnt_face_has_outlines GHOTIIO_FONT(gfnt_face_has_outlines)

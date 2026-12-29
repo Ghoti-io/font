@@ -105,6 +105,7 @@ typedef struct GFNT_GlyphCount {
  * the caps a face was loaded under by mutating the struct it passed.
  */
 struct GFNT_Face {
+  bool unordered_loca; ///< gfnt_face_read_unordered_loca() was asked for.
   const GFNT_Blob * blob;           ///< Borrowed; must outlive the face.
   /**
    * The blob the directory's offsets are in, which is usually `blob` itself.

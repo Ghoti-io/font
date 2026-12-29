@@ -560,6 +560,12 @@ size_t gfnt_first_available_face(const GFNT_Face * const * faces, size_t count) 
   return 0;
 }
 
+void gfnt_face_read_unordered_loca(GFNT_Face * face) {
+  if (face) {
+    face->unordered_loca = true;
+  }
+}
+
 void gfnt_face_free(GFNT_Face * face) {
   const GFNT_Allocator * allocator;
 

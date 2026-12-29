@@ -283,6 +283,18 @@ GFNT_API GFNT_F16Dot16 gfnt_face_size_adjust(const GFNT_Face * face);
 GFNT_API size_t gfnt_first_available_face(const GFNT_Face * const * faces, size_t count);
 
 /**
+ * @brief Read glyphs whose `loca` entry runs backwards.
+ *
+ * `loca`'s offsets must ascend, and by default a glyph whose two do not is
+ * ::GFNT_ERR_CORRUPT. Some programs that subset fonts write them out of order
+ * anyway. After this call such a glyph is read from where its entry starts,
+ * ending where its own description does. Call it before the face is used.
+ *
+ * @param face The face, or NULL.
+ */
+GFNT_API void gfnt_face_read_unordered_loca(GFNT_Face * face);
+
+/**
  * @brief Release a face. The blob is left alone.
  *
  * @param face The face, or NULL.

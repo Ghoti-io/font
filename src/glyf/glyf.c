@@ -158,6 +158,11 @@ GFNT_Result gfnt_loca_range(const GFNT_Face * face, uint32_t glyph,
   }
 
   // M11: a backwards or overrunning entry condemns this glyph, not the font.
+  // A glyph's description states its own length, so one stored out of order
+  // can still be read where the caller asked for that.
+  if (end < start && face->unordered_loca && start <= glyf_entry->length) {
+    end = glyf_entry->length;
+  }
   if (end < start) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_LOCA, 0, glyph,
         "this glyph's loca entry runs backwards");

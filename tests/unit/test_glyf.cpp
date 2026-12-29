@@ -798,6 +798,20 @@ TEST(Glyf, ALocaEntryRunningBackwardsCondemnsOneGlyphAndNotTheFont) {
   EXPECT_EQ(readable, glyphs - 1u);
 }
 
+// Asked for, the same entry is read: the description says where it ends.
+TEST(Glyf, AnUnorderedLocaIsReadWhereAsked) {
+  Font font("outline-broken-loca.ttf");
+  size_t glyphs = 0;
+
+  gfnt_face_read_unordered_loca(nullptr);
+  gfnt_face_read_unordered_loca(font.face);
+  ASSERT_EQ(gfnt_face_num_glyphs(font, &glyphs, nullptr), GFNT_OK);
+  for (uint32_t glyph = 0; glyph < glyphs; ++glyph) {
+    Loaded loaded(font, glyph);
+    EXPECT_EQ(loaded.result, GFNT_OK) << "glyph " << glyph;
+  }
+}
+
 TEST(Glyf, AGlyphPastTheGlyphCountIsACallerError) {
   Font font("outline-simple.ttf");
   size_t glyphs = 0;

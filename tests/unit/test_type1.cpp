@@ -819,6 +819,19 @@ TEST(Type1, EveryShapeOfBrokenFramingIsRefusedByName) {
     cases.push_back({"a segment longer than the file", bytes, GFNT_ERR_CORRUPT,
         "longer than the file"});
   }
+  // After the binary portion a bad tail is where the program ends: a font cut
+  // or padded by whatever embedded it still has all it draws with.
+  {
+    std::vector<uint8_t> padded(good.begin(), good.end() - 2);
+    padded.insert(padded.end(), 16, '0');
+    FromBytes font(padded);
+    EXPECT_EQ(font.result, GFNT_OK) << "zeros where the end marker goes";
+
+    std::vector<uint8_t> cut(good.begin(), good.end() - 2);
+    cut.insert(cut.end(), {0x80, 0x01, 0xFF, 0x00, 0x00, 0x00});
+    FromBytes short_font(cut);
+    EXPECT_EQ(short_font.result, GFNT_OK) << "a last segment that counts too many";
+  }
   // No binary segment at all, so no private portion.
   {
     std::vector<uint8_t> bytes;

@@ -156,12 +156,18 @@ static GFNT_Result gfnt_type1_split_pfb(const uint8_t * in, size_t length,
     GFNT_Buffer * clear, GFNT_Buffer * cipher, GFNT_Error * error) {
   size_t at = 0;
 
+  // A tail written badly (no end marker, or a last length that counts bytes the
+  // file does not have) ends the program once its binary portion has been read;
+  // before that it is refused.
   while (at + 2 <= length) {
     uint8_t kind;
     size_t size = 0;
     GFNT_Buffer * into;
 
     if (in[at] != GFNT_TYPE1_PFB_MARKER) {
+      if (cipher->length) {
+        break;
+      }
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_TYPE1, at,
           GFNT_GLYPH_NONE, "a PFB segment that does not start with 0x80");
     }
@@ -182,6 +188,9 @@ static GFNT_Result gfnt_type1_split_pfb(const uint8_t * in, size_t length,
     size = (size_t)in[at + 2] | ((size_t)in[at + 3] << 8)
         | ((size_t)in[at + 4] << 16) | ((size_t)in[at + 5] << 24);
     at += 6;
+    if (size > length - at && cipher->length) {
+      size = length - at;
+    }
     if (size > length - at) {
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_TYPE1, at,
           GFNT_GLYPH_NONE, "a PFB segment longer than the file");

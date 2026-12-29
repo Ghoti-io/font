@@ -162,9 +162,9 @@ MUTANTS = [
     (COLR, "    g.premultiplied = encoded ? 0u : 1u;", "    g.premultiplied = 0u;", "a gradient interpolated straight", None),
     (COLR, "    g.premultiplied = encoded ? 0u : 1u;", "    g.premultiplied = 1u;", "the encoded space interpolated premultiplied", None),
     # L2: the gradients.
-    (COLR, "    g.extend = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;", "    g.extend = (uint32_t)line.extend > 2u ? 2u : (uint32_t)line.extend;",
+    (COLR, "    g.extend_start = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;", "    g.extend_start = (uint32_t)line.extend > 2u ? 2u : (uint32_t)line.extend;",
      "an unknown extend taken for reflect", None),
-    (COLR, "    g.extend = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;", "    g.extend = (uint32_t)line.extend == 0u ? 2u : (uint32_t)line.extend == 2u ? 0u : (uint32_t)line.extend;",
+    (COLR, "    g.extend_start = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;", "    g.extend_start = (uint32_t)line.extend == 0u ? 2u : (uint32_t)line.extend == 2u ? 0u : (uint32_t)line.extend;",
      "pad and reflect swapped", None),
     (COLR, "      stops[i].offset = s.offset;", "      stops[i].offset = s.offset < 0 ? 0 : s.offset > 16384 ? 16384 : s.offset;", "a stop's offset clamped", None),
     (COLR, "      stops[i].color = gfnt_colr_paint(s.palette_index, s.alpha);", "      stops[i].color = gfnt_colr_paint(s.palette_index, GFNT_COLR_ONE);",

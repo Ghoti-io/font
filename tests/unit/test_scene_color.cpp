@@ -713,7 +713,8 @@ TEST(SceneColor, ALinearGradientUnderAGlyphIsOneFillAndItsOwnTransformsAreTheGra
   EXPECT_EQ(fill->map.m[1][1], 1.0);
   GSHSCENE_Gradient g = gradient_of(fill);
   EXPECT_EQ(g.kind, (uint32_t)GSHSCENE_GRADIENT_LINEAR);
-  EXPECT_EQ(g.extend, (uint32_t)GSHSCENE_EXTEND_PAD);
+  EXPECT_EQ(g.extend_start, (uint32_t)GSHSCENE_EXTEND_PAD);
+  EXPECT_EQ(g.extend_end, (uint32_t)GSHSCENE_EXTEND_PAD);
   EXPECT_EQ(g.space.primaries, GCOL_PRIMARIES_SRGB);
   EXPECT_EQ(g.space.transfer, GCOL_TRANSFER_LINEAR);
   EXPECT_EQ(g.premultiplied, 1u);
@@ -741,7 +742,8 @@ TEST(SceneColor, ARadialAndASweepGradientCarryTheirGeometryExtendsAndSortedStops
   GSHSCENE_Gradient r = gradient_of(item_of(l, 1));
   EXPECT_EQ(glyph_of(item_of(l, 1)), kLayerB);
   EXPECT_EQ(r.kind, (uint32_t)GSHSCENE_GRADIENT_RADIAL);
-  EXPECT_EQ(r.extend, (uint32_t)GSHSCENE_EXTEND_REFLECT);
+  EXPECT_EQ(r.extend_start, (uint32_t)GSHSCENE_EXTEND_REFLECT);
+  EXPECT_EQ(r.extend_end, (uint32_t)GSHSCENE_EXTEND_REFLECT);
   EXPECT_EQ(r.c0[0], 300.0);
   EXPECT_EQ(r.c0[1], 300.0);
   EXPECT_EQ(r.r0, 20.0);
@@ -762,7 +764,8 @@ TEST(SceneColor, ARadialAndASweepGradientCarryTheirGeometryExtendsAndSortedStops
   ASSERT_EQ(c.lower(m, kPaintM, &out), GFNT_OK);
   GSHSCENE_Gradient sw = gradient_of(item_of(m, 1));
   EXPECT_EQ(sw.kind, (uint32_t)GSHSCENE_GRADIENT_SWEEP);
-  EXPECT_EQ(sw.extend, (uint32_t)GSHSCENE_EXTEND_REPEAT);
+  EXPECT_EQ(sw.extend_start, (uint32_t)GSHSCENE_EXTEND_REPEAT);
+  EXPECT_EQ(sw.extend_end, (uint32_t)GSHSCENE_EXTEND_REPEAT);
   EXPECT_EQ(sw.center[0], 300.0);
   EXPECT_EQ(sw.center[1], 300.0);
   EXPECT_EQ(sw.angle_unit, (uint32_t)GSHGEOM_ANGLE_DEGREES);
@@ -787,7 +790,8 @@ TEST(SceneColor, APaintInALayersNodeUnderAGlyphFillsThePlaneUnderTheGlyphsClip) 
   EXPECT_EQ(first->fill_rule, GSHGEOM_FILL_NONZERO);
   EXPECT_TRUE(is_identity(first->map)) << "no transform above the glyph";
   GSHSCENE_Gradient g1 = gradient_of(first);
-  EXPECT_EQ(g1.extend, (uint32_t)GSHSCENE_EXTEND_REPEAT);
+  EXPECT_EQ(g1.extend_start, (uint32_t)GSHSCENE_EXTEND_REPEAT);
+  EXPECT_EQ(g1.extend_end, (uint32_t)GSHSCENE_EXTEND_REPEAT);
   GSHGEOM_Point q = mapped(g1.map, 0.0, 0.0);
   EXPECT_NEAR(q.x, 10.0 + s * 40.0, 1e-9) << "the translation between the glyph and the paint is the gradient's";
   EXPECT_NEAR(q.y, 30.0, 1e-9);
@@ -1912,7 +1916,8 @@ TEST(SceneColor, AnUnknownColorLineExtendIsPadAndNotTheLastKnownOne) {
     }
     ASSERT_TRUE(found) << (int)extend;
     const uint32_t want = extend == 1 ? GSHSCENE_EXTEND_REPEAT : extend == 2 ? GSHSCENE_EXTEND_REFLECT : GSHSCENE_EXTEND_PAD;
-    EXPECT_EQ(g.extend, want) << (int)extend;
+    EXPECT_EQ(g.extend_start, want) << (int)extend;
+    EXPECT_EQ(g.extend_end, want) << (int)extend;
   }
 }
 

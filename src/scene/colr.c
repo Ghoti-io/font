@@ -342,7 +342,8 @@ static GFNT_Result gfnt_colr_gradient(GFNT_ColrLower * l, const GFNT_ColorPaint 
     }
   }
   if (r == GFNT_OK) {
-    g.extend = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;   // COLR: an unknown extend is pad
+    g.extend_start = (uint32_t)line.extend > 2u ? 0u : (uint32_t)line.extend;   // COLR: an unknown extend is pad
+    g.extend_end = g.extend_start;
     g.primaries = GSHSCENE_FIXED_PRIMARIES_SRGB;
     g.transfer = encoded ? GSHSCENE_FIXED_TRANSFER_SRGB : GSHSCENE_FIXED_TRANSFER_LINEAR;
     g.premultiplied = encoded ? 0u : 1u;

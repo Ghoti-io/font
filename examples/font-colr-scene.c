@@ -105,7 +105,9 @@ static void print_gradient(const GSHSCENE_Resource * resource) {
     printf("null");
     return;
   }
-  printf("{\"g\":{\"kind\":%u,\"extend\":%u,\"space\":[%d,%d],\"premul\":%u,\"geo\":[", g.kind, g.extend,
+  // COLR has one extend mode for both ends: ends that differ print as no mode, which every comparison rejects.
+  printf("{\"g\":{\"kind\":%u,\"extend\":%u,\"space\":[%d,%d],\"premul\":%u,\"geo\":[", g.kind,
+      g.extend_start == g.extend_end ? g.extend_start : 255u,
       (int)g.space.primaries, (int)g.space.transfer, g.premultiplied);
   if (g.kind == GSHSCENE_GRADIENT_LINEAR) {
     printf("%.17g,%.17g,%.17g,%.17g,%.17g,%.17g", g.p0[0], g.p0[1], g.p1[0], g.p1[1], g.d[0], g.d[1]);

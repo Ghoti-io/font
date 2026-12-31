@@ -84,7 +84,7 @@ static bool gfnt_would_ligature(GFNT_LApply * c, size_t sub,
     return false;
   }
   count = gfnt_lu16(c, set);
-  for (i = 0; i < count && !c->fault.bad; i++) {
+  for (i = 0; i < count && !c->fault.bad && gfnt_l_spend_rule(c); i++) {
     size_t lig = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
     GFNT_Matcher glyph_match = {GFNT_MATCH_GLYPH, 0};
 
@@ -106,7 +106,7 @@ static bool gfnt_would_context_set(GFNT_LApply * c, size_t set,
     return false;
   }
   rules = gfnt_lu16(c, set);
-  for (i = 0; i < rules && !c->fault.bad; i++) {
+  for (i = 0; i < rules && !c->fault.bad && gfnt_l_spend_rule(c); i++) {
     size_t rule = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
 
     if (rule && gfnt_lu16(c, rule) == n
@@ -179,7 +179,7 @@ static bool gfnt_would_chain_set(GFNT_LApply * c, size_t set, GFNT_Matcher m,
     return false;
   }
   rules = gfnt_lu16(c, set);
-  for (i = 0; i < rules && !c->fault.bad; i++) {
+  for (i = 0; i < rules && !c->fault.bad && gfnt_l_spend_rule(c); i++) {
     size_t rule = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
 
     if (rule && gfnt_would_chain_rule(c, rule, m, glyphs, n, zero_context)) {
@@ -309,7 +309,7 @@ bool gfnt_l_would_apply(GFNT_LApply * c, uint32_t lookup_index,
   if (!n || !gfnt_l_lookup(c, lookup_index, &offset, &type, &flag, &count)) {
     return false;
   }
-  for (i = 0; i < count && !c->fault.bad; i++) {
+  for (i = 0; i < count && !c->fault.bad && gfnt_l_spend_rule(c); i++) {
     size_t sub = gfnt_l_rel(offset, gfnt_lu16(c, offset + 6 + 2 * (size_t)i));
 
     if (sub && gfnt_would_digest(c, type, sub, glyphs[0])) {
@@ -319,7 +319,7 @@ bool gfnt_l_would_apply(GFNT_LApply * c, uint32_t lookup_index,
   if (i == count) {
     return false;
   }
-  for (i = 0; i < count && !c->fault.bad; i++) {
+  for (i = 0; i < count && !c->fault.bad && gfnt_l_spend_rule(c); i++) {
     size_t sub = gfnt_l_rel(offset, gfnt_lu16(c, offset + 6 + 2 * (size_t)i));
 
     if (sub && gfnt_would_subtable(c, type, sub, glyphs, n, zero_context)) {

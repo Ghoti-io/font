@@ -101,14 +101,14 @@ static void build_attach_list(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
     for (i = 0; i < m; ++i) {
       gfnt_wbuf_u16(&o.b, 0);
     }
-    for (i = 0; i < m && healthy(rw); ++i) {
+    for (i = 0; i < m && healthy(rw) && !o.overflow; ++i) {
       uint16_t points = gfnt_rw_u16(rw, srcs[i]);
       GFNT_WBuf pb;
       uint16_t k;
 
       gfnt_wbuf_init(&pb, rw->a);
       gfnt_wbuf_u16(&pb, points);
-      for (k = 0; k < points; ++k) {
+      for (k = 0; k < points && healthy(rw); ++k) {
         gfnt_wbuf_u16(&pb, gfnt_rw_u16(rw, srcs[i] + 2 + 2 * (size_t)k));
       }
       absorb(rw, &pb);
@@ -194,7 +194,7 @@ static void build_lig_carets(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
     for (i = 0; i < m; ++i) {
       gfnt_wbuf_u16(&o.b, 0);
     }
-    for (i = 0; i < m && healthy(rw); ++i) {
+    for (i = 0; i < m && healthy(rw) && !o.overflow; ++i) {
       uint16_t carets = gfnt_rw_u16(rw, srcs[i]);
       GFNT_LOut lg;
       GFNT_WBuf lb;
@@ -206,7 +206,7 @@ static void build_lig_carets(GFNT_RW * rw, size_t list, GFNT_WBuf * out) {
       for (k = 0; k < carets; ++k) {
         gfnt_wbuf_u16(&lg.b, 0);
       }
-      for (k = 0; k < carets && healthy(rw); ++k) {
+      for (k = 0; k < carets && healthy(rw) && !lg.overflow; ++k) {
         GFNT_WBuf cb;
         uint16_t coff = gfnt_rw_u16(rw, srcs[i] + 2 + 2 * (size_t)k);
 

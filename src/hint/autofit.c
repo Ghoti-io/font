@@ -281,6 +281,49 @@ static void af_glyph_free(const GFNT_Allocator * a, AfGlyph * g) {
   }
 }
 
+/*
+ * The most points of a glyph that is fitted, and how far from the origin they may be in font units.
+ *
+ * Points, segments and edges are each compared with all the others, so a glyph costs the square of its points; a
+ * letter has a few hundred, and a glyph traced from a picture a few thousand. A glyf coordinate has 16 bits, and one
+ * that composites have scaled past twice that is no letter; the bound keeps every product here in 64 bits.
+ */
+#define AF_MAX_POINTS 10000u
+#define AF_MAX_COORD ((int64_t)1 << 17)
+/** Squares of points that all the letters the scripts are measured by may come to. */
+#define AF_MEASURE_BUDGET ((size_t)1 << 29)
+
+/** Whether an outline is one this hinter fits. */
+static bool af_fits(const GFNT_Outline * outline) {
+  const size_t n = gfnt_outline_point_count(outline);
+
+  if (n > AF_MAX_POINTS) {
+    return false;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    GFNT_Point p;
+    GFNT_PointTag tag = GFNT_POINT_ON;
+
+    gfnt_outline_point_at(outline, i, &p, &tag);
+    if (p.x / 64 >= AF_MAX_COORD || p.x / 64 <= -AF_MAX_COORD || p.y / 64 >= AF_MAX_COORD
+        || p.y / 64 <= -AF_MAX_COORD) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Whether a letter is one to measure, and @p budget has room for it, which it then takes. */
+static bool af_measurable(const GFNT_Outline * outline, size_t * budget) {
+  const size_t n = gfnt_outline_point_count(outline);
+
+  if (!af_fits(outline) || n * n > *budget) {
+    return false;
+  }
+  *budget -= n * n;
+  return true;
+}
+
 /** Read an outline into a glyph's point arrays, in font units. */
 static GFNT_Result af_glyph_load(const GFNT_Allocator * a, const GFNT_Outline * outline, bool rotate, AfGlyph * g) {
   size_t n = gfnt_outline_point_count(outline);
@@ -893,7 +936,7 @@ static bool af_run_joins(const AfGlyph * g, size_t q, int64_t y, int64_t xf, boo
  * the zone FreeType builds says flat or round): 1134 of 1137 letters.
  */
 static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * variation, uint32_t cp, bool top,
-    int64_t up, int32_t * out_y, bool * out_round, bool * oom) {
+    int64_t up, int32_t * out_y, bool * out_round, size_t * budget, bool * oom) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
@@ -907,6 +950,10 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
 
   if (loaded != GFNT_OK) {
     *oom = *oom || loaded == GFNT_ERR_OOM;
+    return false;
+  }
+  if (!af_measurable(outline, budget)) {
+    gfnt_outline_destroy(outline);
     return false;
   }
   loaded = af_glyph_load(a, outline, false, &g);
@@ -979,7 +1026,7 @@ static bool af_letter_extreme(const GFNT_Face * face, const GFNT_Variation * var
 /** The thinnest horizontal stem (or, with @p rotate, vertical stem) of a script's standard letter (`o` in Latin), font
  *  units, and in @p widest the widest; 0 when the face has none. */
 static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * variation, int64_t up, uint32_t cp,
-    bool rotate, int32_t * widest, bool * oom) {
+    bool rotate, int32_t * widest, size_t * budget, bool * oom) {
   uint32_t glyph = 0;
   GFNT_Outline * outline = NULL;
   AfGlyph g;
@@ -993,6 +1040,10 @@ static int32_t af_standard_width(const GFNT_Face * face, const GFNT_Variation * 
 
   if (loaded != GFNT_OK) {
     *oom = *oom || loaded == GFNT_ERR_OOM;
+    return 0;
+  }
+  if (!af_measurable(outline, budget)) {
+    gfnt_outline_destroy(outline);
     return 0;
   }
   loaded = af_glyph_load(face->allocator, outline, rotate, &g);
@@ -1050,7 +1101,7 @@ bool gfnt_autofit_applies(const GFNT_Face * face) {
 }
 
 /** One script's zones, standard stem width and corrected scale, from the face's letters of it. */
-static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, int64_t scale, bool * oom) {
+static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, int64_t scale, size_t * budget, bool * oom) {
   AfScript * script = &af->scripts[sc];
   const GFNT_Variation * variation = af->variation.count ? &af->variation : NULL;
   int64_t scaled;
@@ -1067,7 +1118,7 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       int32_t y = 0;
       bool is_round = false;
 
-      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], af->upem, &y, &is_round, oom)) {
+      if (!af_letter_extreme(face, variation, *c, af_zone_top[z], af->upem, &y, &is_round, budget, oom)) {
         continue;
       }
       if (is_round && nr < 64u) {
@@ -1121,11 +1172,11 @@ static void af_script_build(const GFNT_Face * face, GFNT_Autofit * af, int sc, i
       && (gfnt_face_glyph_in_file(face, standard, &mapped, NULL) != GFNT_OK || mapped == 0)) {
     standard = af_blue_strings[sc].standard[1];
   }
-  script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest, oom);
+  script->stdw = af_standard_width(face, variation, af->upem, standard, false, &script->widest, budget, oom);
   if (script->stdw == 0) {
     script->stdw = 50 * af->upem / 2048;
   }
-  script->xstdw = af_standard_width(face, variation, af->upem, standard, true, &script->xwidest, oom);
+  script->xstdw = af_standard_width(face, variation, af->upem, standard, true, &script->xwidest, budget, oom);
   if (script->xstdw == 0) {
     script->xstdw = 50 * af->upem / 2048;
   }
@@ -1397,8 +1448,10 @@ GFNT_Result gfnt_autofit_create(const GFNT_Face * face, uint32_t ppem, const GFN
   uint32_t first = 0;
   bool oom = gfnt_face_glyph_in_file(face, 'o', &first, NULL) == GFNT_ERR_OOM;
 
+  size_t budget = AF_MEASURE_BUDGET;
+
   for (int sc = 0; sc < AF_SCRIPTS; ++sc) {
-    af_script_build(face, af, sc, scale, &oom);
+    af_script_build(face, af, sc, scale, &budget, &oom);
   }
   if (oom || af_script_map(face, af) != GFNT_OK || af_nonbase_map(face, af) != GFNT_OK) {
     gfnt_autofit_destroy(af);
@@ -2129,6 +2182,56 @@ static void af_adjust_marks(AfGlyph * g, unsigned adjust) {
   }
 }
 
+/** A coordinate, 26.6 of a font unit, at a 16.16 scale of 26.6 pixels a unit. */
+static int32_t af_scaled(int32_t v, int32_t scale) {
+  const int64_t p = af_mulfix(v, scale) / 64;
+
+  return p > INT32_MAX ? INT32_MAX : p < INT32_MIN ? INT32_MIN : (int32_t)p;
+}
+
+/** The outline as it is drawn, for a glyph past what is fitted (::af_fits). */
+static GFNT_Result af_unfitted(const GFNT_Face * face, const GFNT_Autofit * af, uint32_t glyph,
+    const GFNT_Outline * source, const GFNT_Allocator * allocator, GFNT_Outline ** out_outline,
+    GFNT_HintStatus * out_status, int32_t * out_advance, GFNT_Error * error) {
+  const GFNT_Variation * variation = af->variation.count ? &af->variation : NULL;
+  GFNT_Outline * result = NULL;
+  int32_t units = 0;
+  GFNT_Result r = gfnt_outline_create(allocator, &result, error);
+
+  for (size_t c = 0; r == GFNT_OK && c < gfnt_outline_contour_count(source); ++c) {
+    size_t first = 0;
+    size_t count = 0;
+
+    gfnt_outline_contour_at(source, c, &first, &count);
+    r = gfnt_outline_begin_contour(result, error);
+    for (size_t i = first; r == GFNT_OK && i < first + count; ++i) {
+      GFNT_Point p;
+      GFNT_PointTag tag = GFNT_POINT_ON;
+
+      gfnt_outline_point_at(source, i, &p, &tag);
+      p.x = af_scaled(p.x, af->scale);
+      p.y = af_scaled(p.y, af->scale);
+      r = gfnt_outline_add_point(result, p, tag, error);
+    }
+  }
+  if (r == GFNT_OK && out_advance) {
+    const GFNT_Result measured = gfnt_face_glyph_advance(face, glyph, variation, &units, NULL);
+
+    *out_advance = measured == GFNT_OK ? (int32_t)af_pixround(af_mulfix(units, af->scale)) : 0;
+    if (measured == GFNT_ERR_OOM) {
+      r = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, glyph, "no memory for a glyph's advance");
+    }
+  }
+  if (r != GFNT_OK) {
+    gfnt_outline_destroy(result);
+    return r;
+  }
+  result->space = GFNT_OUTLINE_PIXELS;
+  *out_outline = result;
+  *out_status = GFNT_HINT_STATUS_UNHINTED_PROGRAM_FAILED;
+  return GFNT_OK;
+}
+
 GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofit * af, uint32_t glyph,
     const GFNT_Allocator * allocator, GFNT_Outline ** out_outline, GFNT_HintStatus * out_status,
     int32_t * out_advance, GFNT_Error * error) {
@@ -2154,6 +2257,12 @@ GFNT_Result gfnt_autofit_glyph_outline(const GFNT_Face * face, const GFNT_Autofi
   variation = af->variation.count ? &af->variation : NULL;
   r = gfnt_face_glyph_outline(face, glyph, variation, NULL, &source, error);
   if (r != GFNT_OK) {
+    return r;
+  }
+  if (!af_fits(source)) {
+    r = af_unfitted(face, af, glyph, source, allocator ? allocator : face->allocator, out_outline, out_status,
+        out_advance, error);
+    gfnt_outline_destroy(source);
     return r;
   }
   r = af_glyph_load(face->allocator, source, false, &g);

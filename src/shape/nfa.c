@@ -24,7 +24,6 @@
  * A small regular-expression matcher. See nfa.h.
  */
 
-#include <stdlib.h>
 #include <string.h>
 #include "nfa.h"
 
@@ -47,14 +46,16 @@ struct GFNT_Nfa {
   int * accept;       // the token a final state accepts, or -1
   int start;
   size_t words;       // uint64_t words in a state set
+  const GFNT_Allocator * allocator;
 };
 
-void gfnt_re_init(GFNT_ReBuilder * b) {
+void gfnt_re_init(GFNT_ReBuilder * b, const GFNT_Allocator * allocator) {
   memset(b, 0, sizeof *b);
+  b->allocator = allocator;
 }
 
 void gfnt_re_free(GFNT_ReBuilder * b) {
-  free(b->nodes);
+  b->allocator->free_fn(b->allocator->ctx, b->nodes);
   memset(b, 0, sizeof *b);
 }
 
@@ -67,7 +68,8 @@ static GFNT_Re gfnt_re_add(GFNT_ReBuilder * b, int kind, uint64_t set,
   }
   if (b->count == b->capacity) {
     size_t wanted = b->capacity ? b->capacity * 2 : 64;
-    GFNT_ReNode * grown = realloc(b->nodes, wanted * sizeof *b->nodes);
+    GFNT_ReNode * grown = b->allocator->realloc_fn(b->allocator->ctx, b->nodes,
+        wanted * sizeof *b->nodes);
 
     if (!grown) {
       b->oom = true;
@@ -166,7 +168,7 @@ static int nfa_state(Builder * bld, uint64_t label) {
   }
   if (n->count == bld->capacity) {
     size_t wanted = bld->capacity ? bld->capacity * 2 : 256;
-    uint64_t * l = realloc(n->label, wanted * sizeof *l);
+    uint64_t * l = n->allocator->realloc_fn(n->allocator->ctx, n->label, wanted * sizeof *l);
     int * a;
     int * b;
     int * c;
@@ -176,19 +178,19 @@ static int nfa_state(Builder * bld, uint64_t label) {
       return 0;
     }
     n->label = l;
-    a = realloc(n->next1, wanted * sizeof *a);
+    a = n->allocator->realloc_fn(n->allocator->ctx, n->next1, wanted * sizeof *a);
     if (!a) {
       bld->oom = true;
       return 0;
     }
     n->next1 = a;
-    b = realloc(n->next2, wanted * sizeof *b);
+    b = n->allocator->realloc_fn(n->allocator->ctx, n->next2, wanted * sizeof *b);
     if (!b) {
       bld->oom = true;
       return 0;
     }
     n->next2 = b;
-    c = realloc(n->accept, wanted * sizeof *c);
+    c = n->allocator->realloc_fn(n->allocator->ctx, n->accept, wanted * sizeof *c);
     if (!c) {
       bld->oom = true;
       return 0;
@@ -288,10 +290,11 @@ GFNT_Nfa * gfnt_nfa_compile(const GFNT_ReBuilder * b, const GFNT_Re * roots,
   if (b->oom) {
     return NULL;
   }
-  nfa = calloc(1, sizeof *nfa);
+  nfa = b->allocator->calloc_fn(b->allocator->ctx, 1, sizeof *nfa);
   if (!nfa) {
     return NULL;
   }
+  nfa->allocator = b->allocator;
   bld.nfa = nfa;
   bld.capacity = 0;
   bld.oom = false;
@@ -321,14 +324,17 @@ GFNT_Nfa * gfnt_nfa_compile(const GFNT_ReBuilder * b, const GFNT_Re * roots,
 }
 
 void gfnt_nfa_free(GFNT_Nfa * nfa) {
+  const GFNT_Allocator * a;
+
   if (!nfa) {
     return;
   }
-  free(nfa->label);
-  free(nfa->next1);
-  free(nfa->next2);
-  free(nfa->accept);
-  free(nfa);
+  a = nfa->allocator;
+  a->free_fn(a->ctx, nfa->label);
+  a->free_fn(a->ctx, nfa->next1);
+  a->free_fn(a->ctx, nfa->next2);
+  a->free_fn(a->ctx, nfa->accept);
+  a->free_fn(a->ctx, nfa);
 }
 
 /** Add a state and everything reachable from it by epsilon edges to a set. */
@@ -355,65 +361,206 @@ static void nfa_closure(const GFNT_Nfa * n, uint64_t * set, int * stack,
   }
 }
 
-size_t gfnt_nfa_match(const GFNT_Nfa * nfa, const uint8_t * categories,
-    size_t length, size_t start, int * token) {
-  uint64_t * cur;
-  uint64_t * next;
+/* --- matching --------------------------------------------------------------- */
+
+#define DFA_UNKNOWN (-1)
+#define DFA_DEAD (-2)
+#define DFA_CATEGORIES 64
+
+/*
+ * The sets of states a run meets, each made the first time it is met: a deterministic
+ * automaton of the part of the grammar the text uses.
+ *
+ * `trail` is what makes a run linear. A scan that passes its last match reads on in the hope
+ * of a longer one, and a grammar that begins with a repetition lets it read to the end of
+ * the run from every character. Where such a scan went after its last match it leaves the
+ * set it was in; a later scan that comes to the same place in the same set would find what
+ * that one found, which is nothing, and stops.
+ */
+struct GFNT_NfaRun {
+  const GFNT_Nfa * nfa;
+  const GFNT_Allocator * allocator;
+  const uint8_t * categories;
+  size_t length;
+  uint64_t * sets;           // nfa->words for each
+  int * accept;              // the token each accepts, or -1
+  int * next;                // DFA_CATEGORIES for each
+  size_t count;
+  size_t capacity;
   int * stack;
-  size_t best = 0;
-  int best_token = -1;
-  size_t pos;
-  size_t w = nfa->words;
+  int * trail;               // the set a failed scan was in before each character, plus one
+  bool oom;
+};
 
-  cur = calloc(2 * w, sizeof *cur);
-  stack = malloc((nfa->count + 1) * sizeof *stack);
-  if (!cur || !stack) {
-    free(cur);
-    free(stack);
-    return 0;
+void gfnt_nfa_run_free(GFNT_NfaRun * run) {
+  const GFNT_Allocator * a;
+
+  if (!run) {
+    return;
   }
-  next = cur + w;
-  nfa_closure(nfa, cur, stack, nfa->start);
-  for (pos = start;; pos++) {
-    size_t s;
-    int found = -1;
-    bool any = false;
+  a = run->allocator;
+  a->free_fn(a->ctx, run->sets);
+  a->free_fn(a->ctx, run->accept);
+  a->free_fn(a->ctx, run->next);
+  a->free_fn(a->ctx, run->stack);
+  a->free_fn(a->ctx, run->trail);
+  a->free_fn(a->ctx, run);
+}
 
-    // Does any state in the set accept? The first token wins a tie.
-    for (s = 0; s < nfa->count; s++) {
-      if ((cur[s >> 6] >> (s & 63)) & 1) {
-        any = true;
-        if (nfa->accept[s] >= 0 && (found < 0 || nfa->accept[s] < found)) {
-          found = nfa->accept[s];
-        }
+/** Room for one more set, and that room cleared. */
+static bool dfa_reserve(GFNT_NfaRun * run) {
+  const GFNT_Allocator * a = run->allocator;
+  const size_t w = run->nfa->words;
+
+  if (run->count == run->capacity) {
+    const size_t wanted = run->capacity ? run->capacity * 2 : 16;
+    uint64_t * sets = a->realloc_fn(a->ctx, run->sets, wanted * w * sizeof *sets);
+    int * accept;
+    int * next;
+
+    if (!sets) {
+      run->oom = true;
+      return false;
+    }
+    run->sets = sets;
+    accept = a->realloc_fn(a->ctx, run->accept, wanted * sizeof *accept);
+    if (!accept) {
+      run->oom = true;
+      return false;
+    }
+    run->accept = accept;
+    next = a->realloc_fn(a->ctx, run->next, wanted * DFA_CATEGORIES * sizeof *next);
+    if (!next) {
+      run->oom = true;
+      return false;
+    }
+    run->next = next;
+    run->capacity = wanted;
+  }
+  memset(&run->sets[run->count * w], 0, w * sizeof *run->sets);
+  return true;
+}
+
+/** The number of the set built in the room past the last one: an old one if it is not new. */
+static int dfa_intern(GFNT_NfaRun * run) {
+  const GFNT_Nfa * nfa = run->nfa;
+  const size_t w = nfa->words;
+  const uint64_t * made = &run->sets[run->count * w];
+  bool any = false;
+  int accept = -1;
+  size_t s;
+
+  for (s = 0; s < w; s++) {
+    any = any || made[s];
+  }
+  if (!any) {
+    return DFA_DEAD;
+  }
+  for (s = 0; s < run->count; s++) {
+    if (memcmp(&run->sets[s * w], made, w * sizeof *made) == 0) {
+      return (int)s;
+    }
+  }
+  // The first token wins a tie.
+  for (s = 0; s < nfa->count; s++) {
+    if (((made[s >> 6] >> (s & 63)) & 1) && nfa->accept[s] >= 0
+        && (accept < 0 || nfa->accept[s] < accept)) {
+      accept = nfa->accept[s];
+    }
+  }
+  run->accept[run->count] = accept;
+  for (s = 0; s < DFA_CATEGORIES; s++) {
+    run->next[run->count * DFA_CATEGORIES + s] = DFA_UNKNOWN;
+  }
+  return (int)run->count++;
+}
+
+/** The set after @p from on a character of @p category. */
+static int dfa_step(GFNT_NfaRun * run, int from, unsigned category) {
+  const GFNT_Nfa * nfa = run->nfa;
+  const size_t w = nfa->words;
+  const size_t slot = (size_t)from * DFA_CATEGORIES + category;
+  size_t s;
+  int to = run->next[slot];
+
+  if (to != DFA_UNKNOWN) {
+    return to;
+  }
+  if (!dfa_reserve(run)) {
+    return DFA_DEAD;
+  }
+  for (s = 0; s < nfa->count; s++) {
+    if (((run->sets[(size_t)from * w + (s >> 6)] >> (s & 63)) & 1) && nfa->label[s]
+        && ((nfa->label[s] >> category) & 1) && nfa->next1[s] >= 0) {
+      nfa_closure(nfa, &run->sets[run->count * w], run->stack, nfa->next1[s]);
+    }
+  }
+  to = dfa_intern(run);
+  run->next[slot] = to;
+  return to;
+}
+
+GFNT_NfaRun * gfnt_nfa_run_create(const GFNT_Nfa * nfa, const uint8_t * categories,
+    size_t length, const GFNT_Allocator * allocator) {
+  GFNT_NfaRun * run = allocator->calloc_fn(allocator->ctx, 1, sizeof *run);
+
+  if (!run) {
+    return NULL;
+  }
+  run->nfa = nfa;
+  run->allocator = allocator;
+  run->categories = categories;
+  run->length = length;
+  // A state is pushed by an edge, and has two.
+  run->stack = allocator->calloc_fn(allocator->ctx, 2 * nfa->count + 1, sizeof *run->stack);
+  run->trail = allocator->calloc_fn(allocator->ctx, length + 1, sizeof *run->trail);
+  if (!run->stack || !run->trail || !dfa_reserve(run)) {
+    gfnt_nfa_run_free(run);
+    return NULL;
+  }
+  nfa_closure(nfa, run->sets, run->stack, nfa->start);
+  dfa_intern(run);
+  return run;
+}
+
+size_t gfnt_nfa_run_match(GFNT_NfaRun * run, size_t start, int * token) {
+  size_t best = start;
+  int best_token = -1;
+  int state = 0;
+  size_t pos = start;
+  size_t i;
+
+  for (;;) {
+    if (pos > start) {
+      if (run->accept[state] >= 0) {
+        best = pos;
+        best_token = run->accept[state];
+      }
+      else if (run->trail[pos] == state + 1) {
+        break;
       }
     }
-    if (found >= 0 && pos > start) {
-      best = pos - start;
-      best_token = found;
-    }
-    if (!any || pos >= length) {
+    if (pos >= run->length) {
       break;
     }
-    memset(next, 0, w * sizeof *next);
-    for (s = 0; s < nfa->count; s++) {
-      if (((cur[s >> 6] >> (s & 63)) & 1) && nfa->label[s]
-          && ((nfa->label[s] >> categories[pos]) & 1)
-          && nfa->next1[s] >= 0) {
-        nfa_closure(nfa, next, stack, nfa->next1[s]);
-      }
+    state = dfa_step(run, state, run->categories[pos]);
+    if (state < 0) {
+      break;
     }
-    {
-      uint64_t * t = cur;
+    pos++;
+  }
+  // The way past the last match, again, now that it is known to lead to none.
+  state = 0;
+  for (i = start; i < pos && state >= 0; i++) {
+    state = dfa_step(run, state, run->categories[i]);
+    if (state >= 0 && i + 1 > best) {
+      run->trail[i + 1] = state + 1;
+    }
+  }
+  *token = best_token;
+  return best - start;
+}
 
-      cur = next;
-      next = t;
-    }
-  }
-  free(stack);
-  free(cur < next ? cur : next);
-  if (token) {
-    *token = best_token;
-  }
-  return best;
+bool gfnt_nfa_run_oom(const GFNT_NfaRun * run) {
+  return run->oom;
 }

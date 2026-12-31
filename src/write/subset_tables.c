@@ -158,6 +158,8 @@ static GFNT_Result kern_format2(const GFNT_Reader * r, size_t at, size_t header,
   uint8_t * rused = NULL;
   uint16_t * lnew = NULL;
   uint16_t * rnew = NULL;
+  uint16_t * column = NULL;     // the offsets in use, in order
+  size_t c;
   uint16_t * lval = NULL;
   uint16_t * rval = NULL;
   uint8_t * rin = NULL;
@@ -195,10 +197,11 @@ static GFNT_Result kern_format2(const GFNT_Reader * r, size_t at, size_t header,
   rused = a->calloc_fn(a->ctx, 65536, 1);
   lnew = a->calloc_fn(a->ctx, 65536, sizeof *lnew);
   rnew = a->calloc_fn(a->ctx, 65536, sizeof *rnew);
+  column = a->calloc_fn(a->ctx, 65536, sizeof *column);
   lval = a->calloc_fn(a->ctx, (size_t)maxnew + 1, sizeof *lval);
   rval = a->calloc_fn(a->ctx, (size_t)maxnew + 1, sizeof *rval);
   rin = a->calloc_fn(a->ctx, (size_t)maxnew + 1, 1);
-  if (!lused || !rused || !lnew || !rnew || !lval || !rval || !rin) {
+  if (!lused || !rused || !lnew || !rnew || !column || !lval || !rval || !rin) {
     result = gfnt_error_set(error, GFNT_ERR_OOM, tag, 0, GFNT_GLYPH_NONE, "rewriting kern");
     goto done;
   }
@@ -239,6 +242,7 @@ static GFNT_Result kern_format2(const GFNT_Reader * r, size_t at, size_t header,
       lnew[i] = (uint16_t)rows++;
     }
     if (rused[i]) {
+      column[cols] = (uint16_t)i;
       rnew[i] = (uint16_t)cols++;
     }
   }
@@ -294,12 +298,10 @@ static GFNT_Result kern_format2(const GFNT_Reader * r, size_t at, size_t header,
       if (!lused[i]) {
         continue;
       }
-      for (j = 0; j < 65536; ++j) {
+      for (c = 0; c < cols; ++c) {
         uint16_t value = 0;
 
-        if (!rused[j]) {
-          continue;
-        }
+        j = column[c];
         if (i + j + 2 > length || gfnt_reader_u16_at(r, at + i + j, &value) != GFNT_OK) {
           value = 0;   // Past the subtable: the shaper reads zero there.
         }
@@ -313,6 +315,7 @@ done:
   a->free_fn(a->ctx, rused);
   a->free_fn(a->ctx, lnew);
   a->free_fn(a->ctx, rnew);
+  a->free_fn(a->ctx, column);
   a->free_fn(a->ctx, lval);
   a->free_fn(a->ctx, rval);
   a->free_fn(a->ctx, rin);
@@ -510,6 +513,9 @@ static GFNT_Result kern_format1(const GFNT_Reader * r, size_t at, size_t header,
   return GFNT_OK;
 }
 
+/** Glyphs and offsets the subtables of one table may go over between them. */
+#define KERN_BUDGET ((size_t)1 << 28)
+
 GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
     const uint32_t * new_of_old, size_t count, GFNT_WBuf * out,
     const GFNT_Allocator * a, GFNT_Error * error) {
@@ -521,6 +527,8 @@ GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
   bool apple;
   size_t at;
   size_t written = 0;
+  size_t work = 0;
+  size_t all_pairs = 0;
   size_t t;
   GFNT_WBuf body;
   GFNT_Result result = GFNT_OK;
@@ -578,6 +586,18 @@ GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
     if (length < header) {
       break;
     }
+    // A length past the table's end is to the end of the table.
+    if (length > r.length - at) {
+      length = (uint32_t)(r.length - at);
+    }
+    // Each subtable is read for every glyph, and a class-based one builds tables of every
+    // offset, however few bytes it has.
+    work += count + (format == 2 ? (size_t)1 << 19 : 0);
+    if (work > KERN_BUDGET) {
+      result = gfnt_error_set(error, GFNT_ERR_LIMIT, tag, at, GFNT_GLYPH_NONE,
+          "a kern table with too many subtables");
+      goto done;
+    }
     if (format > 3) {
       result = gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, tag, at, GFNT_GLYPH_NONE,
           "a kern subtable of a form that cannot be renumbered");
@@ -604,6 +624,14 @@ GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
       if (gfnt_reader_u16_at(&r, at + header, &pairs) != GFNT_OK) {
         result = gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, at, GFNT_GLYPH_NONE,
             "a kern subtable cut short");
+        goto done;
+      }
+      // The count may pass the stated length, which has 16 bits and wraps in large tables. It may
+      // not pass what the table has room for, over all the subtables: they would share pairs.
+      all_pairs += pairs;
+      if (all_pairs > r.length / 6) {
+        result = gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, at, GFNT_GLYPH_NONE,
+            "kern subtables with more pairs than the table has room for");
         goto done;
       }
       gfnt_wbuf_u16(&body, 0);

@@ -39,6 +39,7 @@
 #ifndef GHOTI_IO_GFNT_NFA_H
 #define GHOTI_IO_GFNT_NFA_H
 
+#include <ghoti.io/font/allocator.h>
 #include <ghoti.io/font/macros.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -51,13 +52,14 @@ typedef struct GFNT_Nfa GFNT_Nfa;
 
 /** The expressions of one grammar, and what they are made of. */
 typedef struct GFNT_ReBuilder {
+  const GFNT_Allocator * allocator;
   struct GFNT_ReNode * nodes;
   size_t count;
   size_t capacity;
   bool oom;
 } GFNT_ReBuilder;
 
-void gfnt_re_init(GFNT_ReBuilder * b);
+void gfnt_re_init(GFNT_ReBuilder * b, const GFNT_Allocator * allocator);
 void gfnt_re_free(GFNT_ReBuilder * b);
 
 /** Nothing: matches the empty string. */
@@ -85,14 +87,27 @@ GFNT_Nfa * gfnt_nfa_compile(const GFNT_ReBuilder * b, const GFNT_Re * roots,
     size_t count);
 void gfnt_nfa_free(GFNT_Nfa * nfa);
 
+typedef struct GFNT_NfaRun GFNT_NfaRun;
+
+/**
+ * Begin matching over a run of characters. Matching all of a run from its beginning takes
+ * time in proportion to its length. Returns NULL on no memory.
+ *
+ * @param categories The category of each character of the run, under 64; borrowed.
+ */
+GFNT_NfaRun * gfnt_nfa_run_create(const GFNT_Nfa * nfa, const uint8_t * categories,
+    size_t length, const GFNT_Allocator * allocator);
+void gfnt_nfa_run_free(GFNT_NfaRun * run);
+
 /**
  * The longest match starting at @p start, and which expression made it.
  *
- * @param categories The category of each character of the run.
- * @param token Receives the first of the expressions that matched that long.
+ * @param token Receives the first of the expressions that matched that long, or -1.
  * @return How many characters, or 0 if none of the expressions matches even one.
  */
-size_t gfnt_nfa_match(const GFNT_Nfa * nfa, const uint8_t * categories,
-    size_t length, size_t start, int * token);
+size_t gfnt_nfa_run_match(GFNT_NfaRun * run, size_t start, int * token);
+
+/** Whether a match was cut short by a want of memory, and so may be wrong. */
+bool gfnt_nfa_run_oom(const GFNT_NfaRun * run);
 
 #endif

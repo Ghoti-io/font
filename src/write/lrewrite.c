@@ -111,7 +111,8 @@ size_t gfnt_lout_add(GFNT_LOut * o, const uint8_t * data, size_t len) {
   uint32_t h = fnv1a(data, len);
   size_t pos;
 
-  if (gfnt_lout_failed(o)) {
+  // Once an offset has not fitted, the table is lost and more of it is only memory.
+  if (gfnt_lout_failed(o) || o->overflow) {
     return 0;
   }
   if (o->table_cap) {
@@ -196,11 +197,11 @@ bool gfnt_rw_spend(GFNT_RW * rw, size_t amount) {
 }
 
 uint16_t gfnt_rw_u16(GFNT_RW * rw, size_t offset) {
-  return gfnt_lr_u16(rw->r, offset, &rw->bad);
+  return gfnt_rw_spend(rw, 1) ? gfnt_lr_u16(rw->r, offset, &rw->bad) : 0;
 }
 
 uint32_t gfnt_rw_u32(GFNT_RW * rw, size_t offset) {
-  return gfnt_lr_u32(rw->r, offset, &rw->bad);
+  return gfnt_rw_spend(rw, 1) ? gfnt_lr_u32(rw->r, offset, &rw->bad) : 0;
 }
 
 bool gfnt_rw_kept(const GFNT_RW * rw, uint32_t old_glyph) {

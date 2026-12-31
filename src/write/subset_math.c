@@ -387,7 +387,7 @@ static void build_kern_info(Mctx * c, size_t src, GFNT_WBuf * out) {
     gfnt_wbuf_u16(&o.b, 0);
     gfnt_wbuf_u16(&o.b, 0);
   }
-  for (i = 0; i < n && healthy(rw); ++i) {
+  for (i = 0; i < n && healthy(rw) && !o.overflow; ++i) {
     size_t rec;
 
     if (ents[i].index >= count) {
@@ -562,7 +562,7 @@ static void build_direction(Mctx * c, GFNT_LOut * o, size_t variants, uint16_t c
     return;
   }
   gfnt_wbuf_init(&piece, rw->a);
-  for (i = 0; i < n && healthy(rw); ++i) {
+  for (i = 0; i < n && healthy(rw) && !o->overflow; ++i) {
     uint16_t offset;
 
     if (ents[i].index >= count) {

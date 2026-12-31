@@ -1807,6 +1807,11 @@ agrees:
    below the baseline that is no descender (a cedilla, an ogonek, a hook, the tail of Ц or Џ: measured the same way)
    the descender zone is not used at all, and an edge it would capture keeps its stem's place.
 
+**What it will not fit.** Points, segments and edges are each compared with all the others, so a glyph costs the square of
+its points. One of more than 10,000 points, or with a point 2^17 font units or more from the origin, comes back as drawn,
+with `GFNT_HINT_STATUS_UNHINTED_PROGRAM_FAILED`. The letters the scripts are measured by share a budget as well (2^29,
+as the sum of the squares of their points); a letter past it is not measured, as if the face had none.
+
 **What it reproduces.** Against FreeType (`make check-oracle-autohint`): the zones and scale in 578 of 578 heights (ten
 faces, fifteen sizes to 64 ppem); a generated face of boxes and ellipses (`latin-boxes.ttf`) at eleven sizes point for
 point; the Latin letters of ten faces at six sizes **97% of 2,946 glyphs exactly and 99% of points** (98% of Noto Sans's and Noto Sans Bold's Latin letters), every advance and
@@ -2120,6 +2125,10 @@ knowing: a consonant the font has a `vatu` form for is below the base, in every 
 that is asked before `pstf` and `pref`; it is the font that says what a reph is formed from, so a syllable that begins with
 a halant can have one; a letter that `locl` or `ccmp` has ligated is no longer a consonant to find a base in, and stands
 with the consonant after it; and each glyph is given its features by where the sort has put it, not where it was typed.
+
+Shaping takes time in proportion to the run. The syllable grammars are matched by an automaton that does not read on
+from two characters over the same failed ending; dotted circles go in together; and a syllable of more than 1,024
+characters, which no writing has, keeps the order of its text, since reordering costs the square of a syllable's length.
 
 One difference is kept. A lookup listed both under a feature that works within a syllable (`init`, `pres`, `abvs`,
 `blws`, `psts`, `haln`) and under `rlig`, `calt` or `clig`, which work across syllables, could be run either way, and OpenType does not

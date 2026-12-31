@@ -71,7 +71,8 @@ bool gfnt_autofit_applies(const GFNT_Face * face);
  * @param glyph The glyph index.
  * @param allocator For the outline, or NULL for the face's.
  * @param out_outline Receives the outline, in ::GFNT_OUTLINE_PIXELS.
- * @param out_status Receives ::GFNT_HINT_STATUS_HINTED.
+ * @param out_status Receives ::GFNT_HINT_STATUS_HINTED, or ::GFNT_HINT_STATUS_UNHINTED_PROGRAM_FAILED for a glyph
+ *   of more points, or further from the origin, than is fitted: it is then as drawn.
  * @param out_advance Receives the advance in 26.6 pixels, or NULL.
  * @param error Receives a diagnostic, or NULL.
  * @return ::GFNT_OK or the failure to read the glyph or to allocate.

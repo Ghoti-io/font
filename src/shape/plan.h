@@ -265,6 +265,13 @@ void gfnt_arabic_masks_apply(const void * data, GFNT_ShapeCtx * ctx);
 void gfnt_arabic_masks_destroy(void * data, const GFNT_Allocator * allocator);
 
 /**
+ * The longest syllable that is reordered. A character that moves takes the ones it passes
+ * with it, so a syllable costs the square of its length, and a run can be one syllable.
+ * No writing has one a hundredth as long; past this it keeps the order of its text.
+ */
+#define GFNT_SYLLABLE_REORDERED 1024u
+
+/**
  * Insert a dotted circle at the start of every broken syllable, if the font has one.
  *
  * HarfBuzz's hb_syllabic_insert_dotted_circles(): the circle goes after a repha, in

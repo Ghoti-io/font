@@ -356,7 +356,7 @@ static uint8_t use_category(uint32_t u) {
 #define SET(m) gfnt_re_set(&b, (m))
 #define BIT(c) ((uint64_t)1 << (c))
 
-static GFNT_Nfa * use_grammar(void) {
+static GFNT_Nfa * use_grammar(const GFNT_Allocator * allocator) {
   GFNT_ReBuilder b;
   GFNT_Nfa * nfa;
   GFNT_Re h;
@@ -374,7 +374,7 @@ static GFNT_Nfa * use_grammar(void) {
   GFNT_Re any;
   GFNT_Re sym_tail;
 
-  gfnt_re_init(&b);
+  gfnt_re_init(&b, allocator);
   zwnj = OPT(SYM(UC_ZWNJ));
   h = SET(BIT(UC_H) | BIT(UC_HVM) | BIT(UC_SK) | BIT(UC_VMH));
   cons_mod = SEQ(SEQ(STAR(SYM(UC_CMABV)), STAR(SYM(UC_CMBLW))),
@@ -479,22 +479,29 @@ static bool use_conjunct_part(uint8_t category) {
       || category == UC_CMABV || category == UC_CMBLW;
 }
 
-/** Whether the first character after @p i that is not a joiner is a base. */
-static bool use_next_is_base(const GFNT_LBuffer * buf, size_t i) {
-  for (i++; i < buf->len; i++) {
-    if (buf->info[i].category != UC_ZWNJ && buf->info[i].category != UC_ZWJ) {
-      return buf->info[i].category == UC_B;
+/**
+ * Whether the first character after @p i that is not a joiner is a base. @p at is where that
+ * character was found for an earlier @p i, and is where it still is until @p i comes to it.
+ */
+static bool use_next_is_base(const GFNT_LBuffer * buf, size_t i, size_t * at) {
+  if (*at <= i) {
+    for (*at = i + 1; *at < buf->len; ++*at) {
+      if (buf->info[*at].category != UC_ZWNJ && buf->info[*at].category != UC_ZWJ) {
+        break;
+      }
     }
   }
-  return false;
+  return *at < buf->len && buf->info[*at].category == UC_B;
 }
 
 static void use_find_syllables(GFNT_ShapeCtx * ctx) {
   const GFNT_UseData * data = ctx->plan->shaper_data;
   GFNT_LBuffer * buf = ctx->buf;
   uint8_t * cats;
+  GFNT_NfaRun * matcher;
   size_t * where;
   size_t count = 0;
+  size_t after = 0;
   size_t pos = 0;
   unsigned serial = 1;
   size_t i;
@@ -526,7 +533,7 @@ static void use_find_syllables(GFNT_ShapeCtx * ctx) {
                     || cats[count - 1] == UC_SK)
                 && (c == UC_ZWNJ || count < 2
                     || !use_conjunct_part(cats[count - 2]))))
-        && use_next_is_base(buf, i)) {
+        && use_next_is_base(buf, i, &after)) {
       cats[count] = c == UC_ZWNJ ? UC_ZWNJ : UC_CGJ;
       where[count++] = i;
     }
@@ -536,9 +543,16 @@ static void use_find_syllables(GFNT_ShapeCtx * ctx) {
     }
     buf->info[i].syllable = 0;
   }
+  matcher = gfnt_nfa_run_create(data->grammar, cats, count, ctx->allocator);
+  if (!matcher) {
+    ctx->allocator->free_fn(ctx->allocator->ctx, cats);
+    ctx->allocator->free_fn(ctx->allocator->ctx, where);
+    ctx->oom = true;
+    return;
+  }
   while (pos < count) {
     int token = US_NON_CLUSTER;
-    size_t length = gfnt_nfa_match(data->grammar, cats, count, pos, &token);
+    size_t length = gfnt_nfa_run_match(matcher, pos, &token);
 
     if (!length) {
       length = 1;
@@ -558,6 +572,8 @@ static void use_find_syllables(GFNT_ShapeCtx * ctx) {
     }
     pos += length;
   }
+  ctx->oom = ctx->oom || gfnt_nfa_run_oom(matcher);
+  gfnt_nfa_run_free(matcher);
   // A ZWJ after a halant ended that syllable, and goes with the next one if it is
   // a whole one.
   for (i = 0; i + 1 < buf->len; i++) {
@@ -833,7 +849,9 @@ static void use_reorder(GFNT_ShapeCtx * ctx) {
     while (end < buf->len && buf->info[end].syllable == buf->info[start].syllable) {
       end++;
     }
-    use_reorder_syllable(buf, start, end);
+    if (end - start <= GFNT_SYLLABLE_REORDERED) {
+      use_reorder_syllable(buf, start, end);
+    }
     start = end;
   }
 }
@@ -904,7 +922,7 @@ static void * use_data_create(const GFNT_Plan * plan,
       return NULL;
     }
   }
-  data->grammar = use_grammar();
+  data->grammar = use_grammar(allocator);
   if (!data->grammar) {
     if (data->arabic) {
       gfnt_arabic_masks_destroy(data->arabic, allocator);

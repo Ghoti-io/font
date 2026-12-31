@@ -38,6 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../sfnt/sfnt.h"
+#include "../tables/tables.h"
 #include "write.h"
 
 typedef struct Rec {
@@ -183,6 +184,67 @@ static size_t utf8_of(const uint8_t * p, size_t n, char * out) {
   return o;
 }
 
+/** A Macintosh record as UTF-8; false when it is empty, too long, or in an encoding not read here. */
+static bool mac_style(const Rec * rec, char * out, size_t cap) {
+  uint8_t wide[256];
+  size_t i;
+
+  if (!rec->length || rec->length * 3 + 1 > cap || rec->length * 2 > sizeof wide) {
+    return false;
+  }
+  for (i = 0; i < rec->length; ++i) {
+    const uint32_t c = gfnt_name_mac_char(rec->encoding, rec->language, rec->text[i]);
+
+    if (!c) {
+      return false;
+    }
+    wide[2 * i] = (uint8_t)(c >> 8);
+    wide[2 * i + 1] = (uint8_t)c;
+  }
+  utf8_of(wide, 2 * rec->length, out);
+  return true;
+}
+
+static bool is_ascii(const char * s) {
+  for (; *s; ++s) {
+    if ((unsigned char)*s >= 0x80) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Where a string of the source went, by its offset in the source's storage. */
+typedef struct Placed {
+  uint32_t at;       ///< Its offset in the new storage, plus one.
+  uint32_t length;
+} Placed;
+
+/**
+ * Put @p length bytes at @p text in the new storage, or find them there: records of a font often
+ * share a string, and a translated font may have no room for one copy each. @p from is the
+ * string's offset in the source's storage, or SIZE_MAX for one made here.
+ *
+ * @return false when the storage is past what a 16-bit offset reaches.
+ */
+static bool place(GFNT_WBuf * strings, Placed * placed, size_t from, const uint8_t * text,
+    size_t length, uint32_t * at) {
+  if (from <= 0xFFFF && placed[from].at && length <= placed[from].length) {
+    *at = placed[from].at - 1;
+    return true;
+  }
+  if (strings->length + length > 0xFFFFu) {
+    return false;
+  }
+  *at = (uint32_t)strings->length;
+  gfnt_wbuf_bytes(strings, text, length);
+  if (from <= 0xFFFF) {
+    placed[from].at = *at + 1;
+    placed[from].length = (uint32_t)length;
+  }
+  return true;
+}
+
 /** The source's style name: ID 17 else 2, Windows English first, then any Windows, then Macintosh. */
 static void style_of(const Rec * recs, size_t n, char * out, size_t cap) {
   static const uint16_t ids[2] = {17, 2};
@@ -209,9 +271,7 @@ static void style_of(const Rec * recs, size_t n, char * out, size_t cap) {
       return;
     }
     for (i = 0; i < n && !best; ++i) {
-      if (recs[i].id == ids[k] && recs[i].platform == 1 && recs[i].length && recs[i].length < cap) {
-        memcpy(out, recs[i].text, recs[i].length);
-        out[recs[i].length] = '\0';
+      if (recs[i].id == ids[k] && recs[i].platform == 1 && mac_style(&recs[i], out, cap)) {
         return;
       }
     }
@@ -250,7 +310,7 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
   bool had16 = false;
   bool had21 = false;
   bool had_mac = false;
-  bool ascii = true;
+  Placed * placed = NULL;
   char style[256];
   char ps_family[128];
   char ps_style[128];
@@ -287,9 +347,6 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
     t = NULL;
     count = 0;
     storage = 0;
-  }
-  for (i = 0; family[i]; ++i) {
-    ascii = ascii && (unsigned char)family[i] < 0x80;
   }
   cap = (size_t)count + 16;
   recs = a->calloc_fn(a->ctx, cap, sizeof *recs);
@@ -404,7 +461,7 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
       recs[nrecs].owned = u16;
       ++nrecs;
       // Macintosh Roman agrees with ASCII, so a font that had Macintosh names keeps them.
-      if (had_mac && ascii) {
+      if (had_mac && is_ascii(fresh[i].text)) {
         const size_t len = strlen(fresh[i].text);
         uint8_t * mac = a->calloc_fn(a->ctx, len + 1, 1);
 
@@ -426,18 +483,38 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
   }
   qsort(recs, nrecs, sizeof *recs, by_key);
   if (format == 1 && t && storage > 6 + (size_t)count * 12) {
-    langtags = be16(t + 6 + (size_t)count * 12);
+    const size_t at = 6 + (size_t)count * 12;
+
+    if (at + 2 <= n_bytes) {
+      langtags = be16(t + at);
+      // Tags that run past the table name nothing.
+      if (4 * langtags > n_bytes - at - 2) {
+        langtags = 0;
+      }
+    }
+  }
+  placed = a->calloc_fn(a->ctx, 0x10000, sizeof *placed);
+  if (!placed) {
+    result = gfnt_error_set(error, GFNT_ERR_OOM, tag, 0, GFNT_GLYPH_NONE, "renaming");
+    goto done;
   }
   // Header, records, (format 1: the language tag records), then the strings.
   {
     size_t header = 6 + nrecs * 12 + (format == 1 ? 2 + langtags * 4 : 0);
-    size_t base = out->length;
 
+    if (header > 0xFFFFu) {
+      result = gfnt_error_set(error, GFNT_ERR_LIMIT, tag, 0, GFNT_GLYPH_NONE,
+          "a name table with too many records for a 16-bit offset to its strings");
+      goto done;
+    }
     gfnt_wbuf_u16(out, format);
     gfnt_wbuf_u16(out, (uint32_t)nrecs);
     gfnt_wbuf_u16(out, (uint32_t)header);
     for (i = 0; i < nrecs; ++i) {
-      if (strings.length + recs[i].length > 0xFFFFu) {
+      uint32_t at = 0;
+
+      if (!place(&strings, placed, recs[i].owned ? SIZE_MAX : (size_t)(recs[i].text - t) - storage,
+              recs[i].text, recs[i].length, &at)) {
         result = gfnt_error_set(error, GFNT_ERR_LIMIT, tag, 0, GFNT_GLYPH_NONE,
             "a name table whose strings do not fit 16-bit offsets");
         goto done;
@@ -447,8 +524,7 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
       gfnt_wbuf_u16(out, recs[i].language);
       gfnt_wbuf_u16(out, recs[i].id);
       gfnt_wbuf_u16(out, (uint32_t)recs[i].length);
-      gfnt_wbuf_u16(out, (uint32_t)strings.length);
-      gfnt_wbuf_bytes(&strings, recs[i].text, recs[i].length);
+      gfnt_wbuf_u16(out, at);
     }
     if (format == 1) {
       gfnt_wbuf_u16(out, (uint32_t)langtags);
@@ -457,18 +533,18 @@ GFNT_Result gfnt_subset_name(const GFNT_Face * face, const char * family,
         size_t len = be16(lt);
         size_t off = storage + be16(lt + 2);
 
-        if (off + len > n_bytes || strings.length + len > 0xFFFFu) {
+        uint32_t at = 0;
+
+        if (off + len > n_bytes || !place(&strings, placed, off - storage, t + off, len, &at)) {
           gfnt_wbuf_u16(out, 0);
           gfnt_wbuf_u16(out, 0);
           continue;
         }
         gfnt_wbuf_u16(out, (uint32_t)len);
-        gfnt_wbuf_u16(out, (uint32_t)strings.length);
-        gfnt_wbuf_bytes(&strings, t + off, len);
+        gfnt_wbuf_u16(out, at);
       }
     }
     gfnt_wbuf_append(out, &strings);
-    (void)base;
   }
   if (out->oom || strings.oom) {
     result = gfnt_error_set(error, GFNT_ERR_OOM, tag, 0, GFNT_GLYPH_NONE, "renaming");
@@ -485,6 +561,7 @@ done:
     a->free_fn(a->ctx, recs[i].owned);
   }
   a->free_fn(a->ctx, recs);
+  a->free_fn(a->ctx, placed);
   gfnt_wbuf_free(&strings);
   return result;
 }

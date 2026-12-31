@@ -154,14 +154,14 @@ static uint8_t myanmar_category(uint32_t u) {
 #define OPT(x) gfnt_re_opt(&b, (x))
 #define SET(m) gfnt_re_set(&b, (m))
 
-static GFNT_Nfa * myanmar_grammar(void) {
+static GFNT_Nfa * myanmar_grammar(const GFNT_Allocator * allocator) {
   GFNT_ReBuilder b;
   GFNT_Nfa * nfa;
   GFNT_Re j, k, c, medial_group, main_vowel_group, post_vowel_group;
   GFNT_Re pwo_tone_group, complex_tail, syllable_tail, any;
   GFNT_Re roots[MS_COUNT];
 
-  gfnt_re_init(&b);
+  gfnt_re_init(&b, allocator);
   j = SET(BIT(MC_ZWJ) | BIT(MC_ZWNJ));
   k = SEQ(SEQ(SYM(MC_RA), SYM(MC_AS)), SYM(MC_H));
   c = SET(BIT(MC_C) | BIT(MC_RA));
@@ -204,6 +204,7 @@ static void myanmar_find_syllables(GFNT_ShapeCtx * ctx) {
   const MyanmarData * data = ctx->plan->shaper_data;
   GFNT_LBuffer * buf = ctx->buf;
   uint8_t * cats;
+  GFNT_NfaRun * matcher;
   size_t pos = 0;
   unsigned serial = 1;
   size_t i;
@@ -219,9 +220,15 @@ static void myanmar_find_syllables(GFNT_ShapeCtx * ctx) {
   for (i = 0; i < buf->len; i++) {
     cats[i] = buf->info[i].category;
   }
+  matcher = gfnt_nfa_run_create(data->grammar, cats, buf->len, ctx->allocator);
+  if (!matcher) {
+    ctx->allocator->free_fn(ctx->allocator->ctx, cats);
+    ctx->oom = true;
+    return;
+  }
   while (pos < buf->len) {
     int token = MS_NON_MYANMAR;
-    size_t length = gfnt_nfa_match(data->grammar, cats, buf->len, pos, &token);
+    size_t length = gfnt_nfa_run_match(matcher, pos, &token);
 
     // A joiner by itself is not a broken syllable.
     if (!length || (token == MS_BROKEN && length == 1
@@ -238,6 +245,8 @@ static void myanmar_find_syllables(GFNT_ShapeCtx * ctx) {
     }
     pos += length;
   }
+  ctx->oom = ctx->oom || gfnt_nfa_run_oom(matcher);
+  gfnt_nfa_run_free(matcher);
   ctx->allocator->free_fn(ctx->allocator->ctx, cats);
 }
 
@@ -408,7 +417,7 @@ static void myanmar_reorder(GFNT_ShapeCtx * ctx) {
     {
       unsigned type = buf->info[start].syllable & 0x0F;
 
-      if (type == MS_CONSONANT || type == MS_BROKEN) {
+      if ((type == MS_CONSONANT || type == MS_BROKEN) && end - start <= GFNT_SYLLABLE_REORDERED) {
         myanmar_reorder_syllable(ctx, start, end);
       }
     }
@@ -454,7 +463,7 @@ static void * myanmar_data_create(const GFNT_Plan * plan,
   if (!data) {
     return NULL;
   }
-  data->grammar = myanmar_grammar();
+  data->grammar = myanmar_grammar(allocator);
   if (!data->grammar) {
     allocator->free_fn(allocator->ctx, data);
     return NULL;

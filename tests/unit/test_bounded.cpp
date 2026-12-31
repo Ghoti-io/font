@@ -98,7 +98,8 @@ struct Font {
 
   /** A subset for `A`, and for every glyph when @p all. */
   GFNT_Result subset(Bytes * out = nullptr, bool all = false,
-      const GFNT_Allocator * allocator = nullptr) {
+      const GFNT_Allocator * allocator = nullptr, const char * family = nullptr,
+      bool retain = false) {
     GFNT_SubsetOptions options;
     GFNT_Blob * made = nullptr;
     const uint32_t a = 'A';
@@ -108,6 +109,8 @@ struct Font {
     gfnt_subset_options_init(&options);
     options.codepoints = &a;
     options.codepoint_count = 1;
+    options.family_name = family;
+    options.retain_gids = retain;
     if (all) {
       gfnt_face_num_glyphs(face, &count, nullptr);
       for (uint32_t g = 0; g < count; ++g) {
@@ -407,6 +410,216 @@ TEST(Bounded, AnInstanceThatCannotReadItsNameForMemoryFails) {
   }
 }
 
+/** @p table of the font in @p file, or nothing. */
+Bytes table_of(const Bytes & file, const char (&name)[5]) {
+  Font font(file);
+  const uint8_t * bytes = nullptr;
+  size_t length = 0;
+  if (gfnt_face_table_data(font.face, tag(name), &bytes, &length) != GFNT_OK) {
+    return {};
+  }
+  return Bytes(bytes, bytes + length);
+}
+
+uint32_t be16(const Bytes & b, size_t at) {
+  return (uint32_t)b.at(at) << 8 | b.at(at + 1);
+}
+
+/** {platform, language, id, string} for each record of a `name`. */
+struct Name {
+  uint32_t platform;
+  uint32_t id;
+  std::string text;
+};
+
+std::vector<Name> names_of(const Bytes & t) {
+  std::vector<Name> out;
+  for (size_t i = 0; i < be16(t, 2); ++i) {
+    const size_t r = 6 + 12 * i;
+    const size_t at = be16(t, 4) + be16(t, r + 10);
+    out.push_back({be16(t, r), be16(t, r + 6),
+        std::string(t.begin() + (ptrdiff_t)at, t.begin() + (ptrdiff_t)(at + be16(t, r + 8)))});
+  }
+  return out;
+}
+
+TEST(Bounded, LanguageTagsPastTheNameTableAreNotRead) {
+  Bytes name;
+  put(name, {1, 1, 20, 3, 1, 0x409, 2, 0, 0, 0xFFFF});
+  Font font(empty_glyphs(3, {{tag("name"), name}}));
+  Bytes out;
+  ASSERT_EQ(font.subset(&out, false, nullptr, "New"), GFNT_OK) << font.error.message;
+  const Bytes made = table_of(out, "name");
+  // No tags, and the strings after the count of them.
+  EXPECT_EQ(be16(made, 6 + 12 * be16(made, 2)), 0u);
+  EXPECT_EQ(be16(made, 4), 8 + 12 * be16(made, 2));
+}
+
+TEST(Bounded, RenamingKeepsStringsSharedAndCountsRecords) {
+  Bytes shared;
+  put(shared, {0, 300, 6 + 12 * 300});
+  for (int i = 0; i < 300; ++i) {
+    put(shared, {3, 1, 0x409, 256 + i, 300, 0});
+  }
+  shared.resize(shared.size() + 300, 'a');
+  Font font(empty_glyphs(3, {{tag("name"), shared}}));
+  Bytes out;
+  ASSERT_EQ(font.subset(&out, false, nullptr, "New"), GFNT_OK) << font.error.message;
+  const Bytes made = table_of(out, "name");
+  EXPECT_LT(made.size(), shared.size() + 200);
+  size_t kept = 0;
+  for (const Name & n : names_of(made)) {
+    kept += n.id >= 256 && n.text == std::string(300, 'a');
+  }
+  EXPECT_EQ(kept, 300u);
+
+  Bytes many;
+  put(many, {0, 5460, 0});
+  for (int i = 0; i < 5460; ++i) {
+    put(many, {3, 1, 0x409, 256 + i, 0, 0});
+  }
+  Font records(empty_glyphs(3, {{tag("name"), many}}));
+  EXPECT_EQ(records.subset(nullptr, false, nullptr, "New"), GFNT_ERR_LIMIT);
+}
+
+TEST(Bounded, AStyleNameThatIsNotAsciiIsWrittenInItsEncoding) {
+  Bytes mac;
+  put(mac, {0, 1, 18, 1, 0, 0, 2, 7, 0});
+  for (int c : std::vector<int>{'K', 'r', 0x8A, 'f', 't', 'i', 'g'}) {
+    mac.push_back((uint8_t)c);
+  }
+  Font font(empty_glyphs(3, {{tag("name"), mac}}));
+  Bytes out;
+  ASSERT_EQ(font.subset(&out, false, nullptr, "New"), GFNT_OK) << font.error.message;
+  bool full = false;
+  for (const Name & n : names_of(table_of(out, "name"))) {
+    full = full || (n.platform == 3 && n.id == 4
+        && n.text == std::string("\0N\0e\0w\0 \0K\0r\0\xE4\0f\0t\0i\0g", 22));
+  }
+  EXPECT_TRUE(full);
+
+  // A Windows style with an accent, in a font that has Macintosh names: none is written wrong.
+  Bytes both;
+  put(both, {0, 2, 30, 1, 0, 0, 1, 1, 1, 3, 1, 0x409, 2, 4, 0});
+  put(both, {0xE9, 'a'});
+  Font mixed(empty_glyphs(3, {{tag("name"), both}}));
+  ASSERT_EQ(mixed.subset(&out, false, nullptr, "New"), GFNT_OK) << mixed.error.message;
+  size_t macs = 0;
+  for (const Name & n : names_of(table_of(out, "name"))) {
+    if (n.platform == 1) {
+      ++macs;
+      for (char c : n.text) {
+        EXPECT_GT(c, 0) << n.id;
+      }
+    }
+  }
+  EXPECT_GT(macs, 0u);
+}
+
+TEST(Bounded, AKernSubtableEndsWithItsTable) {
+  Bytes kern;
+  put_u32(kern, 0x00010000);
+  put_u32(kern, 1);
+  put_u32(kern, 0x7000000);          // the length of a state machine of 14 bytes
+  put(kern, {1, 0});
+  put(kern, {4, 10, 10, 10});
+  put(kern, {0, 0, 0});
+  Font font(empty_glyphs(3, {{tag("kern"), kern}}));
+  Bytes out;
+  if (font.subset(&out) == GFNT_OK) {
+    EXPECT_LT(out.size(), 2000u);
+  }
+}
+
+TEST(Bounded, KernSubtablesThatShareTheirPairsAreRefused) {
+  const int tables = 20000;
+  Bytes kern;
+  put_u32(kern, 0x00010000);
+  put_u32(kern, tables);
+  for (int i = 0; i < tables; ++i) {
+    put_u32(kern, 10);
+    put(kern, {0, 0, 3000});
+  }
+  kern.resize(kern.size() + 6 * 3002);
+  Font font(empty_glyphs(3, {{tag("kern"), kern}}));
+  EXPECT_EQ(font.subset(), GFNT_ERR_CORRUPT) << font.error.message;
+}
+
+TEST(Bounded, GlyphsThatShareVariationDataAreRefused) {
+  const int count = 6000;            // offsets 0, L, 0, L, ... and only the even glyphs kept
+  const uint32_t shared = 100000;
+  Bytes gvar;
+  put(gvar, {1, 0, 1, 0});
+  put_u32(gvar, 20);
+  put(gvar, {count, 1});
+  put_u32(gvar, 20 + 4 * (count + 1));
+  for (int i = 0; i <= count; ++i) {
+    put_u32(gvar, i % 2 ? shared : 0);
+  }
+  gvar.resize(gvar.size() + shared);
+  Bytes fvar;
+  put_u32(fvar, 0x00010000);
+  put(fvar, {16, 2, 1, 20, 0, 8});
+  put_u32(fvar, tag("wght"));
+  put_u32(fvar, 100 << 16);
+  put_u32(fvar, 400 << 16);
+  put_u32(fvar, 900 << 16);
+  put(fvar, {0, 256});
+  Font font(empty_glyphs(count, {{tag("fvar"), fvar}, {tag("gvar"), gvar}}));
+  GFNT_SubsetOptions options;
+  GFNT_Blob * made = nullptr;
+  std::vector<uint32_t> even;
+  for (uint32_t g = 0; g < (uint32_t)count; g += 2) {
+    even.push_back(g);
+  }
+  gfnt_subset_options_init(&options);
+  options.glyphs = even.data();
+  options.glyph_count = even.size();
+  EXPECT_EQ(gfnt_subset(font.face, &options, nullptr, nullptr, &made, &font.error),
+      GFNT_ERR_CORRUPT) << font.error.message;
+  gfnt_blob_destroy(made);
+}
+
+TEST(Bounded, AnSvgDocumentThatRecordsShareIsWrittenOnce) {
+  const int records = 100;
+  const std::string document = "<svg>" + std::string(100000, ' ') + "</svg>";
+  Bytes svg;
+  put_u16(svg, 0);
+  put_u32(svg, 10);
+  put_u32(svg, 0);
+  put_u16(svg, records);
+  for (int i = 0; i < records; ++i) {
+    put(svg, {i, i});
+    put_u32(svg, 2 + 12 * records);
+    put_u32(svg, (uint32_t)document.size());
+  }
+  svg.insert(svg.end(), document.begin(), document.end());
+  Font font(empty_glyphs(records, {{tag("SVG "), svg}}));
+  Bytes out;
+  ASSERT_EQ(font.subset(&out, true, nullptr, nullptr, true), GFNT_OK) << font.error.message;
+  EXPECT_EQ(table_of(out, "SVG "), svg);
+}
+
+TEST(Bounded, GdefListsThatOverlapStopAtTheirBudget) {
+  // 10,000 ligatures share one list of 32,000 carets, and those one caret.
+  const int ligatures = 10000;
+  const int carets = 32000;
+  Bytes gdef;
+  put(gdef, {1, 0, 0, 0, 12, 0});
+  put(gdef, {4 + 2 * ligatures, ligatures});
+  for (int i = 0; i < ligatures; ++i) {
+    put_u16(gdef, (uint16_t)(4 + 2 * ligatures + 10));
+  }
+  put(gdef, {2, 1, 1, ligatures, 0});
+  put(gdef, {carets});
+  for (int i = 0; i < carets; ++i) {
+    put_u16(gdef, (uint16_t)(2 + 2 * carets));
+  }
+  put(gdef, {1, 500});
+  Font font(empty_glyphs(ligatures + 1, {{tag("GDEF"), gdef}}));
+  EXPECT_EQ(font.subset(nullptr, true), GFNT_ERR_LIMIT) << font.error.message;
+}
+
 /* --- hinting --------------------------------------------------------------- */
 
 struct Hinted {
@@ -477,6 +690,38 @@ TEST(Bounded, TheProgramsOfACompositeShareABudget) {
       sixteen_times(body));
   EXPECT_EQ(hinted.result, GFNT_OK);
   EXPECT_NE(hinted.status, GFNT_HINT_STATUS_HINTED);
+}
+
+TEST(Bounded, AGlyphOfTooManyPointsIsDrawnAsItIs) {
+  // Every point is near every other, which had each look past all of them.
+  for (int count : {9000, 40000}) {
+    std::vector<GlyfPoint> points;
+    for (int i = 0; i < count; ++i) {
+      points.push_back({(int16_t)(i % 5), (int16_t)(i % 3), true});
+    }
+    Bytes glyf;
+    Bytes loca;
+    bool is_long;
+    build_glyf_and_loca({{}, build_glyf_glyph({points})}, &glyf, &loca, &is_long);
+    Font font(build_sfnt(0x00010000, {{tag("glyf"), glyf},
+        {tag("head"), build_head(1000, is_long)}, {tag("hhea"), build_hhea(800, -200, 0, 1)},
+        {tag("hmtx"), build_hmtx({{500, 0}}, {0})}, {tag("loca"), loca},
+        {tag("maxp"), build_maxp(2)}}));
+    GFNT_HintContext * context = nullptr;
+    GFNT_Outline * outline = nullptr;
+    GFNT_HintStatus status{};
+    GFNT_F26Dot6 advance = 0;
+    ASSERT_EQ(gfnt_hint_context_create(font.face, 16, GFNT_HINT_VERSION_40, GFNT_HINT_MODE_AUTO,
+        nullptr, &context, &font.error), GFNT_OK) << font.error.message;
+    ASSERT_EQ(gfnt_face_hinted_outline(font.face, context, 1, nullptr, &outline, &status,
+        &advance, &font.error), GFNT_OK) << font.error.message;
+    EXPECT_EQ(status, count == 9000 ? GFNT_HINT_STATUS_HINTED
+        : GFNT_HINT_STATUS_UNHINTED_PROGRAM_FAILED);
+    EXPECT_EQ(gfnt_outline_point_count(outline), (size_t)count);
+    EXPECT_EQ(advance, 512);
+    gfnt_outline_destroy(outline);
+    gfnt_hint_context_destroy(context);
+  }
 }
 
 /* --- finding fonts --------------------------------------------------------- */
@@ -656,6 +901,144 @@ TEST(Bounded, KerningPassesOverWhatItSkips) {
   EXPECT_EQ(glyphs[2].x_advance, 503 - 40);
   EXPECT_EQ(glyphs[4].x_advance, 504 - 40);
   EXPECT_EQ(glyphs[6].x_advance, 503 - 40);
+}
+
+/** A font of a few letters and U+25CC, and @p gsub if it is not empty. */
+Bytes script_font(std::vector<uint32_t> letters, const Bytes & gsub = {}) {
+  std::vector<Group12> map;
+  std::vector<std::pair<uint16_t, int16_t>> advances{{500, 0}};
+  letters.push_back(0x25CC);
+  std::sort(letters.begin(), letters.end());
+  for (uint32_t c : letters) {
+    map.push_back({c, c, (uint32_t)advances.size()});
+    advances.push_back({500, 0});
+  }
+  std::vector<Table> tables{{tag("cmap"), build_cmap({{3, 10, build_cmap_format12(map)}})},
+      {tag("glyf"), Bytes(4, 0)}, {tag("head"), build_head(1000, 0)},
+      {tag("hhea"), build_hhea(800, -200, 0, (uint16_t)advances.size())},
+      {tag("hmtx"), build_hmtx(advances)}, {tag("loca"), Bytes(2 * advances.size() + 2, 0)},
+      {tag("maxp"), build_maxp((uint16_t)advances.size())}};
+  if (!gsub.empty()) {
+    tables.insert(tables.begin(), {tag("GSUB"), gsub});
+  }
+  return build_sfnt(0x00010000, tables);
+}
+
+TEST(Bounded, ALongRunOfSyllablesTakesTimeInProportion) {
+  struct { std::vector<uint32_t> first; std::vector<uint32_t> repeated; size_t glyphs; } cases[] = {
+    {{}, {0x13437}, 1},              // a hieroglyph control that begins a match and ends none
+    {{}, {0x1B3C, 0x1B44}, 4},       // a dotted circle for each
+    {{}, {0x17B6}, 2},
+    {{0x1B13, 0x1B44}, {0x200C}, 1}, // joiners after a virama
+    {{0xD9A}, {0xDD9}, 1},           // vowels that each move to the front
+    {{0x1000}, {0x1031}, 1},
+    {{0x915}, {0x93E, 0x93F}, 2},
+  };
+  const size_t count = 100000;
+  for (const auto & c : cases) {
+    std::vector<uint32_t> letters = c.first;
+    letters.insert(letters.end(), c.repeated.begin(), c.repeated.end());
+    letters.erase(std::remove(letters.begin(), letters.end(), 0x200Cu), letters.end());
+    Font font(script_font(letters));
+    std::vector<uint32_t> text = c.first;
+    for (size_t i = 0; i < count; ++i) {
+      text.insert(text.end(), c.repeated.begin(), c.repeated.end());
+    }
+    const size_t made = font.shape(text).size();
+    EXPECT_GE(made + 2, c.glyphs * count) << std::hex << c.repeated[0];
+    EXPECT_LE(made, c.glyphs * count + 2) << std::hex << c.repeated[0];
+  }
+}
+
+TEST(Bounded, ADottedCircleStandsInEachBrokenSyllable) {
+  // Glyphs: 1 ka, 2 vowel sign i, 3 virama, 4 the circle.
+  Font font(script_font({0x915, 0x93F, 0x94D}));
+  std::vector<uint32_t> glyphs;
+  std::vector<uint32_t> clusters;
+  for (const auto & g : font.shape({0x93F, 0x915, 0x94D, 0x93F, 0x94D})) {
+    glyphs.push_back(g.glyph);
+    clusters.push_back(g.cluster);
+  }
+  // The sign alone, then ka with its virama, then a sign with none to carry it.
+  EXPECT_EQ(glyphs, (std::vector<uint32_t>{2, 4, 1, 3, 2, 4, 3}));
+  EXPECT_EQ(clusters, (std::vector<uint32_t>{0, 0, 1, 1, 1, 1, 1}));
+}
+
+TEST(Bounded, AskingWhetherALookupAppliesHasABudget) {
+  // `blwf`, whose lookup names one subtable 30,000 times and that one ligature as often.
+  const int count = 30000;
+  Bytes t;
+  put_u32(t, 0x00010000);
+  put(t, {10, 30, 44});
+  put(t, {1});
+  put_u32(t, tag("deva"));
+  put(t, {8, 4, 0, 0, 0xFFFF, 1, 0});
+  t.resize(30);
+  put(t, {1});
+  put_u32(t, tag("blwf"));
+  put(t, {8, 0, 1, 0});
+  put(t, {1, 4});
+  put(t, {4, 0, count});
+  for (int i = 0; i < count; ++i) {
+    put_u16(t, (uint16_t)(6 + 2 * count));
+  }
+  // A ligature substitution on the virama, glyph 2, whose ligatures all want glyph 9.
+  put(t, {1, 8, 1, 14, 1, 1, 2, count});
+  for (int i = 0; i < count; ++i) {
+    put_u16(t, (uint16_t)(2 + 2 * count));
+  }
+  put(t, {1, 2, 9});
+  Font font(script_font({0x915, 0x94D}, t));
+  EXPECT_EQ(font.shape(std::vector<uint32_t>(20, 0x915)).size(), 20u);
+}
+
+TEST(Bounded, ShapingThatRunsOutOfMemorySaysSo) {
+  // Arabic with no GSUB, whose ligatures are made; Sinhala, whose syllables are matched; Burmese
+  // and Khmer of many kinds of character, whose matching meets many states; and a run of signs
+  // that each want a dotted circle.
+  std::vector<std::vector<uint32_t>> texts{{0x644, 0x627, 0x644, 0x627}, {0xD9A, 0xDD9, 0xD9A, 0xDD9}};
+  std::vector<uint32_t> burmese;
+  std::vector<uint32_t> khmer;
+  for (uint32_t c : {0x1004, 0x103A, 0x1039, 0x1000, 0x1039, 0x1001, 0x103B, 0x103C, 0x103D, 0x103E,
+           0x1031, 0x102D, 0x102F, 0x102C, 0x103A, 0x1036, 0x1037, 0x1038, 0x1000, 0x103A, 0x103B,
+           0x1000, 0x1031, 0x1036, 0x1037, 0x1000, 0x102C, 0x1038, 0x1000, 0xFE00, 0x1039, 0x1000,
+           0x1000, 0x1063, 0x103A, 0x1000, 0x103E, 0x102D, 0x1032, 0x1036}) {
+    burmese.push_back(c);
+  }
+  for (uint32_t c : {0x1780, 0x17D2, 0x1781, 0x17D2, 0x179A, 0x17C1, 0x17B7, 0x17BB, 0x17B6, 0x17C6,
+           0x17C7, 0x1780, 0x17CC, 0x17D2, 0x1780, 0x17C9, 0x200D, 0x17B7, 0x17D2, 0x1780, 0x1780,
+           0x200C, 0x17C9, 0x17B6}) {
+    khmer.push_back(c);
+  }
+  texts.push_back(burmese);
+  texts.push_back(khmer);
+  texts.push_back(std::vector<uint32_t>(400, 0x93E));
+  for (size_t k = 0; k < texts.size(); ++k) {
+    std::vector<uint32_t> letters = texts[k];
+    if (k == 0) {
+      letters = {0x627, 0x644, 0xFE8D, 0xFE8E, 0xFEDD, 0xFEDF, 0xFEE0, 0xFEFB, 0xFEFC};
+    }
+    std::sort(letters.begin(), letters.end());
+    letters.erase(std::unique(letters.begin(), letters.end()), letters.end());
+    const Bytes input = script_font(letters);
+    size_t requests = 1;
+    for (size_t i = 0; i <= requests; ++i) {
+      // The first round refuses nothing and counts.
+      FailingAllocator one(i == 0 ? (size_t)-1 : i - 1);
+      Font font(input);
+      GFNT_ShapeOptions options{};
+      GFNT_ShapedRun run{};
+      options.direction = k == 0 ? GFNT_DIRECTION_RTL : GFNT_DIRECTION_LTR;
+      EXPECT_EQ(gfnt_face_shape(font.face, texts[k].data(), texts[k].size(), &options, one.get(),
+          &run, nullptr), i == 0 ? GFNT_OK : GFNT_ERR_OOM) << k << " " << i;
+      gfnt_shaped_run_free(&run);
+      EXPECT_EQ(one.live(), 0u) << k << " " << i;
+      if (i == 0) {
+        requests = one.requests();
+        EXPECT_GT(requests, 10u);
+      }
+    }
+  }
 }
 
 /* --- drawing --------------------------------------------------------------- */

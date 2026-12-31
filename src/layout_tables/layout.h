@@ -357,6 +357,9 @@ bool gfnt_lbuf_replace_glyph(GFNT_LBuffer * b, uint32_t glyph);
 /** Put @p count copies of @p info at index @p at, between lookups (the run has no output half). */
 bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info,
     size_t count);
+/** Insert @p info[i] before the entry now at @p at[i], for each of them; @p at rises, or stays level. */
+bool gfnt_lbuf_insert_each(GFNT_LBuffer * b, const size_t * at, const GFNT_LInfo * info,
+    size_t count);
 bool gfnt_lbuf_output_glyph(GFNT_LBuffer * b, uint32_t glyph);
 bool gfnt_lbuf_skip_glyph(GFNT_LBuffer * b);
 bool gfnt_lbuf_delete_glyph(GFNT_LBuffer * b);

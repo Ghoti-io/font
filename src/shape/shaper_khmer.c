@@ -124,13 +124,13 @@ static uint8_t khmer_category(uint32_t u) {
 #define PLUS(x) gfnt_re_plus(&b, (x))
 #define SET(m) gfnt_re_set(&b, (m))
 
-static GFNT_Nfa * khmer_grammar(void) {
+static GFNT_Nfa * khmer_grammar(const GFNT_Allocator * allocator) {
   GFNT_ReBuilder b;
   GFNT_Nfa * nfa;
   GFNT_Re c, cf, cn, first_cn, coeng_c, joiner, xgroup, ygroup, matra_group, tail, coeng_cn, any;
   GFNT_Re roots[KS_COUNT];
 
-  gfnt_re_init(&b);
+  gfnt_re_init(&b, allocator);
   c = SET(BIT(KC_C) | BIT(KC_RA) | BIT(KC_V));
   cf = SET(BIT(KC_C) | BIT(KC_RA) | BIT(KC_V) | BIT(KC_DIGIT));
   joiner = SET(BIT(KC_ZWJ) | BIT(KC_ZWNJ));
@@ -178,6 +178,7 @@ static void khmer_find_syllables(GFNT_ShapeCtx * ctx) {
   const KhmerData * data = ctx->plan->shaper_data;
   GFNT_LBuffer * buf = ctx->buf;
   uint8_t * cats;
+  GFNT_NfaRun * matcher;
   size_t pos = 0;
   unsigned serial = 1;
   size_t i;
@@ -193,9 +194,15 @@ static void khmer_find_syllables(GFNT_ShapeCtx * ctx) {
   for (i = 0; i < buf->len; i++) {
     cats[i] = buf->info[i].category;
   }
+  matcher = gfnt_nfa_run_create(data->grammar, cats, buf->len, ctx->allocator);
+  if (!matcher) {
+    ctx->allocator->free_fn(ctx->allocator->ctx, cats);
+    ctx->oom = true;
+    return;
+  }
   while (pos < buf->len) {
     int token = KS_NON_KHMER;
-    size_t length = gfnt_nfa_match(data->grammar, cats, buf->len, pos, &token);
+    size_t length = gfnt_nfa_run_match(matcher, pos, &token);
 
     if (!length) {
       length = 1;
@@ -210,6 +217,8 @@ static void khmer_find_syllables(GFNT_ShapeCtx * ctx) {
     }
     pos += length;
   }
+  ctx->oom = ctx->oom || gfnt_nfa_run_oom(matcher);
+  gfnt_nfa_run_free(matcher);
   ctx->allocator->free_fn(ctx->allocator->ctx, cats);
 }
 
@@ -297,7 +306,7 @@ static void khmer_reorder(GFNT_ShapeCtx * ctx) {
     {
       unsigned type = buf->info[start].syllable & 0x0F;
 
-      if (type == KS_CONSONANT || type == KS_BROKEN) {
+      if ((type == KS_CONSONANT || type == KS_BROKEN) && end - start <= GFNT_SYLLABLE_REORDERED) {
         khmer_reorder_syllable(ctx, data, start, end);
       }
     }
@@ -356,7 +365,7 @@ static void * khmer_data_create(const GFNT_Plan * plan,
   for (i = 0; i < KF_BASIC; i++) {
     data->mask[i] = gfnt_plan_found_mask(plan, basic[i]);
   }
-  data->grammar = khmer_grammar();
+  data->grammar = khmer_grammar(allocator);
   if (!data->grammar) {
     allocator->free_fn(allocator->ctx, data);
     return NULL;

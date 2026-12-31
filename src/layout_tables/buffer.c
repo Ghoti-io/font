@@ -164,6 +164,27 @@ bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info,
   return true;
 }
 
+bool gfnt_lbuf_insert_each(GFNT_LBuffer * b, const size_t * at, const GFNT_LInfo * info,
+    size_t count) {
+  size_t end = b->len;
+  size_t i = count;
+
+  if (!gfnt_lbuf_enlarge(b, b->len + count)) {
+    return false;
+  }
+  // From the last: what follows each place moves once, by the number of entries before it.
+  while (i--) {
+    memmove(&b->info[at[i] + i + 1], &b->info[at[i]], (end - at[i]) * sizeof b->info[0]);
+    memmove(&b->pos[at[i] + i + 1], &b->pos[at[i]], (end - at[i]) * sizeof b->pos[0]);
+    b->info[at[i] + i] = info[i];
+    memset(&b->pos[at[i] + i], 0, sizeof b->pos[0]);
+    end = at[i];
+  }
+  b->len += count;
+  b->out_info = b->info;
+  return true;
+}
+
 /** Make room to write @p num_out entries while consuming @p num_in. */
 static bool gfnt_lbuf_make_room_for(GFNT_LBuffer * b, size_t num_in,
     size_t num_out) {

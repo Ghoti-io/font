@@ -264,6 +264,16 @@ static size_t gfnt_name_utf8(uint32_t codepoint, char * out) {
   return 4;
 }
 
+uint32_t gfnt_name_mac_char(uint16_t encoding, uint16_t language, uint8_t byte) {
+  const int32_t table = gfnt_name_mac_cjk(encoding) >= 0
+      ? GFNT_MAC_TABLE_NONE : gfnt_name_mac_table(encoding, language);
+
+  if (table == GFNT_MAC_TABLE_NONE) {
+    return 0;
+  }
+  return byte < 0x80 ? byte : gfnt_mac_high[table][byte - 0x80];
+}
+
 bool gfnt_name_mac_roman_byte(uint32_t codepoint, uint8_t * out_byte) {
   // The first table is Roman; make_vectors.py puts it there.
   const uint16_t * high = gfnt_mac_high[0];

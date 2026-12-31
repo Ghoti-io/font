@@ -119,6 +119,9 @@ GFNT_Result gfnt_table_cached(const GFNT_Face * face, GFNT_Cached * state,
 /** The Macintosh Roman byte of a character; false when that encoding has none. */
 bool gfnt_name_mac_roman_byte(uint32_t codepoint, uint8_t * out_byte);
 
+/** The character of a byte of a single-byte Macintosh name, or 0 for an encoding with no table here. */
+uint32_t gfnt_name_mac_char(uint16_t encoding, uint16_t language, uint8_t byte);
+
 /** Release a ::GFNT_PostNames. */
 void gfnt_post_names_release(const GFNT_Allocator * allocator, void * table);
 

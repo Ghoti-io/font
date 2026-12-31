@@ -346,7 +346,7 @@ static void indic_set_properties(GFNT_LInfo * info) {
 #define REP(x, lo, hi) gfnt_re_rep(&b, (x), (lo), (hi))
 #define BIT(c) ((uint64_t)1 << (c))
 
-static GFNT_Nfa * indic_grammar(void) {
+static GFNT_Nfa * indic_grammar(const GFNT_Allocator * allocator) {
   GFNT_ReBuilder b;
   GFNT_Nfa * nfa;
   GFNT_Re c, n, z, reph, cn, forced_rakar, symbol, matra_group, syllable_tail;
@@ -354,7 +354,7 @@ static GFNT_Nfa * indic_grammar(void) {
   GFNT_Re halant_or_matra_group, rest, repha_or_cs;
   GFNT_Re roots[IS_COUNT];
 
-  gfnt_re_init(&b);
+  gfnt_re_init(&b, allocator);
   c = SET(BIT(IC_C) | BIT(IC_RA));
   n = SEQ(OPT(SEQ(OPT(SYM(IC_ZWNJ)), SYM(IC_RS))),
       OPT(SEQ(SYM(IC_N), OPT(SYM(IC_N)))));
@@ -397,6 +397,7 @@ static void indic_find_syllables(GFNT_ShapeCtx * ctx) {
   const IndicData * data = ctx->plan->shaper_data;
   GFNT_LBuffer * buf = ctx->buf;
   uint8_t * cats;
+  GFNT_NfaRun * matcher;
   size_t pos = 0;
   unsigned serial = 1;
   size_t i;
@@ -429,9 +430,15 @@ static void indic_find_syllables(GFNT_ShapeCtx * ctx) {
       cats[i] = IC_GRAMMAR_MA;
     }
   }
+  matcher = gfnt_nfa_run_create(data->grammar, cats, buf->len, ctx->allocator);
+  if (!matcher) {
+    ctx->allocator->free_fn(ctx->allocator->ctx, cats);
+    ctx->oom = true;
+    return;
+  }
   while (pos < buf->len) {
     int token = IS_NON_INDIC;
-    size_t length = gfnt_nfa_match(data->grammar, cats, buf->len, pos, &token);
+    size_t length = gfnt_nfa_run_match(matcher, pos, &token);
 
     if (!length) {
       length = 1;
@@ -446,6 +453,8 @@ static void indic_find_syllables(GFNT_ShapeCtx * ctx) {
     }
     pos += length;
   }
+  ctx->oom = ctx->oom || gfnt_nfa_run_oom(matcher);
+  gfnt_nfa_run_free(matcher);
   ctx->allocator->free_fn(ctx->allocator->ctx, cats);
 }
 
@@ -546,16 +555,25 @@ static void indic_update_consonant_positions(GFNT_ShapeCtx * ctx,
     const IndicData * data) {
   GFNT_LBuffer * buf = ctx->buf;
   uint32_t virama;
+  // What was found for a glyph is found again for each of its occurrences.
+  struct { uint32_t glyph; int position; } known[64];
   size_t i;
 
+  memset(known, 0, sizeof known);
   if (data->config->base_pos != BASE_LAST
       || !indic_virama_glyph(ctx, data, &virama)) {
     return;
   }
   for (i = 0; i < buf->len; i++) {
     if (buf->info[i].position == IP_BASE_C) {
-      buf->info[i].position = (uint8_t)indic_consonant_position(ctx, data,
-          buf->info[i].glyph, virama);
+      const uint32_t glyph = buf->info[i].glyph;
+      const size_t slot = glyph % (sizeof known / sizeof known[0]);
+
+      if (!known[slot].position || known[slot].glyph != glyph) {
+        known[slot].glyph = glyph;
+        known[slot].position = 1 + indic_consonant_position(ctx, data, glyph, virama);
+      }
+      buf->info[i].position = (uint8_t)(known[slot].position - 1);
     }
   }
 }
@@ -1031,7 +1049,9 @@ static void indic_initial_reordering(GFNT_ShapeCtx * ctx) {
         && buf->info[end].syllable == buf->info[start].syllable) {
       end++;
     }
-    indic_reorder_syllable(ctx, data, start, end);
+    if (end - start <= GFNT_SYLLABLE_REORDERED) {
+      indic_reorder_syllable(ctx, data, start, end);
+    }
     start = end;
   }
 }
@@ -1435,7 +1455,7 @@ static void * indic_data_create(const GFNT_Plan * plan,
     data->mask[i] = indic_features[i].global ? 0
         : gfnt_plan_found_mask(plan, indic_tag(indic_features[i].tag));
   }
-  data->grammar = indic_grammar();
+  data->grammar = indic_grammar(allocator);
   if (!data->grammar) {
     allocator->free_fn(allocator->ctx, data);
     return NULL;

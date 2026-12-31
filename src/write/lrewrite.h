@@ -124,7 +124,7 @@ void gfnt_lout_link32(GFNT_LOut * o, size_t field, size_t origin, size_t pos);
 void gfnt_lout_child16(GFNT_LOut * o, size_t field, size_t origin, const GFNT_WBuf * child);
 
 /**
- * Charge @p amount - bytes built, or entries read - to the table's budget. Offsets that
+ * Charge @p amount - bytes built, or values read, which gfnt_rw_u16() does itself - to the table's budget. Offsets that
  * name one structure many times each cost its whole size, so what a table asks for is not
  * bounded by its length. false, with `overflow` and `whole` set, once the budget is gone.
  */

@@ -100,6 +100,7 @@ GFNT_Result gfnt_subset_gvar(const GFNT_Face * face, const uint32_t * old_of_new
     GFNT_WBuf data;
     uint32_t * offs = out->allocator->calloc_fn(out->allocator->ctx, new_count + 1, sizeof *offs);
     GFNT_Result result = GFNT_OK;
+    size_t copied = 0;
 
     gfnt_wbuf_init(&data, out->allocator);
     if (!offs) {
@@ -121,9 +122,17 @@ GFNT_Result gfnt_subset_gvar(const GFNT_Face * face, const uint32_t * old_of_new
           a = (size_t)be16(t + offsets_at + g * 2) * 2;
           b = (size_t)be16(t + offsets_at + g * 2 + 2) * 2;
         }
-        if (b < a || data_at + b > n) {
+        if (b < a || b > n - data_at) {
           result = gfnt_error_set(error, GFNT_ERR_CORRUPT, T_GVAR, 0, g,
               "a glyph's variation data runs past the table");
+          break;
+        }
+        // Offsets that rise share nothing, so what is copied, but for the padding, is no more
+        // than there is. Offsets that go back can name the same bytes for every glyph.
+        copied += b - a;
+        if (copied > n - data_at) {
+          result = gfnt_error_set(error, GFNT_ERR_CORRUPT, T_GVAR, 0, g,
+              "glyphs whose variation data overlaps");
           break;
         }
         gfnt_wbuf_bytes(&data, t + data_at + a, b - a);

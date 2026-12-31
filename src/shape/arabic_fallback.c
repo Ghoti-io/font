@@ -47,6 +47,7 @@ typedef struct GFNT_AfLigature {
 
 /** A growing byte string. */
 typedef struct GFNT_AfBytes {
+  const GFNT_Allocator * allocator;
   uint8_t * data;
   size_t len;
   size_t capacity;
@@ -66,7 +67,7 @@ static void gfnt_af_put(GFNT_AfBytes * b, uint32_t value, int width) {
     while (wanted < b->len + (size_t)width) {
       wanted *= 2;
     }
-    grown = realloc(b->data, wanted);
+    grown = b->allocator->realloc_fn(b->allocator->ctx, b->data, wanted);
     if (!grown) {
       b->oom = true;
       return;
@@ -273,6 +274,7 @@ static int gfnt_af_ligature_compare(const void * left, const void * right) {
 static bool gfnt_af_ligatures(GFNT_AfBytes * out, const GFNT_Face * face,
     uint16_t forms[GFNT_AF_LETTERS][GFNT_AF_ROLES], bool marks) {
   static const uint32_t ranges[][2] = {{0xFB50, 0xFDFF}, {0xFE70, 0xFEFF}};
+  const GFNT_Allocator * memory = out->allocator;
   GFNT_AfLigature * ligs = NULL;
   size_t count = 0;
   size_t capacity = 0;
@@ -333,10 +335,12 @@ static bool gfnt_af_ligatures(GFNT_AfBytes * out, const GFNT_Face * face,
         if (lig.glyph && lig.comps[0] && lig.comps[1]) {
           if (count == capacity) {
             size_t wanted = capacity ? capacity * 2 : 64;
-            GFNT_AfLigature * grown = realloc(ligs, wanted * sizeof *ligs);
+            GFNT_AfLigature * grown = memory->realloc_fn(memory->ctx, ligs,
+                wanted * sizeof *ligs);
 
             if (!grown) {
-              free(ligs);
+              out->oom = true;
+              memory->free_fn(memory->ctx, ligs);
               return false;
             }
             ligs = grown;
@@ -379,10 +383,12 @@ static bool gfnt_af_ligatures(GFNT_AfBytes * out, const GFNT_Face * face,
       }
       if (count == capacity) {
         size_t wanted = capacity ? capacity * 2 : 64;
-        GFNT_AfLigature * grown = realloc(ligs, wanted * sizeof *ligs);
+        GFNT_AfLigature * grown = memory->realloc_fn(memory->ctx, ligs,
+                wanted * sizeof *ligs);
 
         if (!grown) {
-          free(ligs);
+          out->oom = true;
+          memory->free_fn(memory->ctx, ligs);
           return false;
         }
         ligs = grown;
@@ -392,7 +398,7 @@ static bool gfnt_af_ligatures(GFNT_AfBytes * out, const GFNT_Face * face,
     }
   }
   if (!count) {
-    free(ligs);
+    memory->free_fn(memory->ctx, ligs);
     return false;
   }
   qsort(ligs, count, sizeof *ligs, gfnt_af_ligature_compare);
@@ -464,13 +470,14 @@ static bool gfnt_af_ligatures(GFNT_AfBytes * out, const GFNT_Face * face,
       }
     }
   }
-  free(ligs);
+  memory->free_fn(memory->ctx, ligs);
   return ok && !out->oom;
 }
 
 void gfnt_arabic_fallback_shape(GFNT_ShapeCtx * ctx,
     const uint32_t masks[GFNT_AR_FALLBACK_LOOKUPS]) {
   uint16_t (*forms)[GFNT_AF_ROLES];
+  const GFNT_Allocator * a = ctx->allocator;
   GFNT_AfBytes lookups = {0};
   size_t offsets[GFNT_AR_FALLBACK_LOOKUPS];
   uint32_t lookup_mask[GFNT_AR_FALLBACK_LOOKUPS];
@@ -481,7 +488,9 @@ void gfnt_arabic_fallback_shape(GFNT_ShapeCtx * ctx,
   GFNT_LApply c;
   size_t list_at;
 
-  forms = malloc(sizeof *forms * GFNT_AF_LETTERS);
+  lookups.allocator = a;
+  table.allocator = a;
+  forms = a->calloc_fn(a->ctx, GFNT_AF_LETTERS, sizeof *forms);
   if (!forms) {
     ctx->oom = true;
     return;
@@ -502,14 +511,14 @@ void gfnt_arabic_fallback_shape(GFNT_ShapeCtx * ctx,
       n++;
     }
   }
-  free(forms);
+  a->free_fn(a->ctx, forms);
   if (lookups.oom) {
-    free(lookups.data);
+    a->free_fn(a->ctx, lookups.data);
     ctx->oom = true;
     return;
   }
   if (!n) {
-    free(lookups.data);
+    a->free_fn(a->ctx, lookups.data);
     return;
   }
   // A `GSUB` table: the header, a lookup list, and the lookups.
@@ -527,16 +536,16 @@ void gfnt_arabic_fallback_shape(GFNT_ShapeCtx * ctx,
     gfnt_af_put(&table, lookups.data[i], 1);
   }
   (void)list_at;
-  free(lookups.data);
+  a->free_fn(a->ctx, lookups.data);
   if (table.oom) {
-    free(table.data);
+    a->free_fn(a->ctx, table.data);
     ctx->oom = true;
     return;
   }
   memset(&lt, 0, sizeof lt);
   if (gfnt_reader_init(&lt.table, table.data, table.len, GFNT_TAG_GSUB, NULL)
       != GFNT_OK) {
-    free(table.data);
+    a->free_fn(a->ctx, table.data);
     return;
   }
   lt.tag = GFNT_TAG_GSUB;
@@ -560,5 +569,5 @@ void gfnt_arabic_fallback_shape(GFNT_ShapeCtx * ctx,
       break;
     }
   }
-  free(table.data);
+  a->free_fn(a->ctx, table.data);
 }

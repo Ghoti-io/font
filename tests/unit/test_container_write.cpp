@@ -210,6 +210,28 @@ TEST(Type1Write, ABinaryPfaIsWrittenWithoutItsTrailerDecipheredIntoNoise) {
   }
 }
 
+TEST(Type1Write, EexecIsAWordAndNotItsLetters) {
+  // A comment, a string and a name that hold the letters, before the real one.
+  std::string pfa = read_fixture("type1.pfa");
+  const size_t at = pfa.find("/FontInfo");
+  ASSERT_NE(at, std::string::npos);
+  Loaded source(pfa);
+  ASSERT_EQ(source.result, GFNT_OK);
+  pfa.insert(at, "% before eexec there is text\n/Said (an eexec \\) eexec) def\n/noeexec 1 def\n");
+  Loaded said(pfa);
+  ASSERT_EQ(said.result, GFNT_OK) << said.error.message;
+  expect_same_glyphs(said.face, source.face, "a header that says eexec");
+  for (GFNT_Type1Format format : {GFNT_TYPE1_FORMAT_PFA, GFNT_TYPE1_FORMAT_PFB}) {
+    GFNT_Blob * out = nullptr;
+    GFNT_Error error{};
+    ASSERT_EQ(gfnt_write_type1(said.face, format, nullptr, nullptr, &out, &error), GFNT_OK)
+        << error.message;
+    Loaded back(bytes_of(out));
+    ASSERT_EQ(back.result, GFNT_OK) << back.error.message;
+    expect_same_glyphs(back.face, source.face, "written again");
+  }
+}
+
 TEST(Type1Write, OnlyAType1FaceIsWrittenAsType1) {
   Loaded ttf(read_fixture("basic.ttf"));
   ASSERT_EQ(ttf.result, GFNT_OK);

@@ -34,6 +34,7 @@
 #include <ghoti.io/font/outline.h>
 #include <ghoti.io/font/raster.h>
 #include <ghoti.io/font/scene.h>
+#include <ghoti.io/font/write.h>
 
 #include <gtest/gtest.h>
 
@@ -554,6 +555,23 @@ struct Program {
     return out;
   }
 };
+
+TEST(Type1, AProgramThatDoesNotReadBackIsNotWritten) {
+  // The writer ends the private portion at its last `closefile`; in this one the glyphs are after it.
+  Program program;
+  program.private_part += "% closefile\n";
+  FromBytes font(program.pfb());
+  ASSERT_EQ(font.result, GFNT_OK);
+  for (GFNT_Type1Format format : {GFNT_TYPE1_FORMAT_PFA, GFNT_TYPE1_FORMAT_PFB}) {
+    GFNT_Blob * out = nullptr;
+    GFNT_Error error{};
+    EXPECT_EQ(gfnt_write_type1(font.face, format, nullptr, nullptr, &out, &error),
+        GFNT_ERR_CORRUPT);
+    EXPECT_EQ(out, nullptr);
+    names(error, "does not read the same");
+    gfnt_blob_destroy(out);
+  }
+}
 
 TEST(Type1, ThePrivateDictionarysHintParametersAreReadAbsoluteAndDefaulted) {
   Program program;

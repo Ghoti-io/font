@@ -93,6 +93,10 @@ GFNT_Result gfnt_write_type1(const GFNT_Face * face, GFNT_Type1Format format,
   GFNT_Limits defaults;
   GFNT_Result result;
   size_t plain_length;
+  GFNT_Blob * blob = NULL;
+  GFNT_Face * again = NULL;
+  size_t glyphs = 0;
+  size_t glyphs_again = 0;
   unsigned attempt;
   size_t i;
 
@@ -228,7 +232,28 @@ GFNT_Result gfnt_write_type1(const GFNT_Face * face, GFNT_Type1Format format,
     goto done;
   }
   result = gfnt_blob_create_memory(out.data, out.length, GFNT_BLOB_COPY, limits,
-      allocator, out_blob, error);
+      allocator, &blob, error);
+  // What is written is not all that was read: the text after `closefile` goes, and
+  // in a damaged program a glyph or an encoding may have been found there.
+  if (result == GFNT_OK) {
+    result = gfnt_face_load(blob, 0, limits, allocator, &again, error);
+  }
+  if (result == GFNT_OK) {
+    result = gfnt_face_num_glyphs(face, &glyphs, error);
+  }
+  if (result == GFNT_OK) {
+    result = gfnt_face_num_glyphs(again, &glyphs_again, error);
+  }
+  if (result == GFNT_OK && glyphs == glyphs_again) {
+    *out_blob = blob;
+    blob = NULL;
+  }
+  else if (result != GFNT_ERR_OOM && result != GFNT_ERR_LIMIT) {
+    result = gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_TYPE1, 0,
+        GFNT_GLYPH_NONE, "a damaged program that does not read the same once it is written");
+  }
+  gfnt_face_free(again);
+  gfnt_blob_destroy(blob);
 
 done:
   allocator->free_fn(allocator->ctx, plain);

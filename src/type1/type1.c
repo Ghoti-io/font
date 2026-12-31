@@ -211,6 +211,50 @@ static GFNT_Result gfnt_type1_split_pfb(const uint8_t * in, size_t length,
 }
 
 /**
+ * Where `eexec` ends in a PostScript program, or 0.
+ *
+ * It is the word by itself and outside a comment or a string: a header may say
+ * it in a comment, and a name may hold its letters. In a program where that finds
+ * none - damage can open a string that never closes - the first place the
+ * letters stand will do.
+ */
+static size_t gfnt_type1_eexec_end(const uint8_t * in, size_t length) {
+  static const char marker[] = "eexec";
+  const size_t marker_length = sizeof marker - 1;
+  size_t depth = 0;
+  size_t at;
+
+  for (at = 0; at < length; ++at) {
+    if (in[at] == '%' && depth == 0) {
+      while (at < length && in[at] != '\r' && in[at] != '\n') {
+        ++at;
+      }
+    }
+    else if (in[at] == '(') {
+      ++depth;
+    }
+    else if (in[at] == ')') {
+      depth -= depth > 0;
+    }
+    else if (in[at] == '\\' && depth > 0) {
+      ++at;
+    }
+    else if (depth == 0 && at + marker_length <= length
+        && memcmp(in + at, marker, marker_length) == 0
+        && (at == 0 || gfnt_type1_space(in[at - 1]))
+        && (at + marker_length == length || gfnt_type1_space(in[at + marker_length]))) {
+      return at + marker_length;
+    }
+  }
+  for (at = 0; at + marker_length <= length; ++at) {
+    if (memcmp(in + at, marker, marker_length) == 0) {
+      return at + marker_length;
+    }
+  }
+  return 0;
+}
+
+/**
  * Split a PostScript program at `eexec`: text before, ciphertext after.
  *
  * The ciphertext is ASCII-hex when the four bytes after `eexec` are all hex
@@ -221,24 +265,13 @@ static GFNT_Result gfnt_type1_split_pfb(const uint8_t * in, size_t length,
  */
 static GFNT_Result gfnt_type1_split_ps(const uint8_t * in, size_t length,
     GFNT_Buffer * clear, GFNT_Buffer * cipher, GFNT_Error * error) {
-  static const char marker[] = "eexec";
-  const size_t marker_length = sizeof marker - 1;
   size_t limit = length < GFNT_TYPE1_EEXEC_SEARCH
       ? length : GFNT_TYPE1_EEXEC_SEARCH;
   size_t at;
-  size_t start = 0;
-  bool found = false;
+  size_t start = gfnt_type1_eexec_end(in, limit);
   int hex_digits = 0;
 
-  for (at = 0; at + marker_length <= limit; ++at) {
-    if (memcmp(in + at, marker, marker_length) != 0) {
-      continue;
-    }
-    found = true;
-    start = at + marker_length;
-    break;
-  }
-  if (!found) {
+  if (start == 0) {
     return gfnt_error_set(error, GFNT_ERR_FORMAT, GFNT_TAG_TYPE1, 0,
         GFNT_GLYPH_NONE,
         "a PostScript program with no eexec in its first 64 KB, so not a Type 1 "

@@ -24,7 +24,8 @@ source face's, byte for byte (the writer changes nothing about a table).
 
 `written` is for WOFF 2 files this library wrote (`font-convert`): for each font,
 `<scratch>/<key>.woff2` is read by fontTools and `<scratch>/<key>.woff2.ours` holds
-what this library reads back out of it, and both are compared with the font itself.
+what this library reads back out of it, and both are compared with the font itself,
+less its `DSIG`, which must not be there.
 
 `read` and `judge` are for WOFF 2 files somebody else wrote: `read` records whether
 fontTools accepts each and, if it does, the tables it reads out; `judge` compares
@@ -337,6 +338,10 @@ def written(scratch, fonts):
                 continue
             theirs = TTFont(target)
             via_fonttools = {t: theirs.reader[t] for t in theirs.reader.tables}
+            # A signature is over the bytes the transform changes, so WOFF 2 has it left out.
+            if "DSIG" in via_fonttools:
+                problems.append("%s: a DSIG was written" % path)
+            original.reader.tables.pop("DSIG", None)
             ours_dir = target + ".ours"
             ours = tables_of(ours_dir) if os.path.isdir(ours_dir) else None
             if ours is None:

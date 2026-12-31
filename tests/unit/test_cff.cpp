@@ -2321,6 +2321,31 @@ TEST(Cff, AnEncodingFormatNobodyDefinesIsRefusedAndTheExpertOneNamed) {
 
 }
 
+TEST(Cff, ALookupNamesNoGlyphPastTheFacesCount) {
+  // Four charstrings in a face whose maxp counts two glyphs.
+  CffSpec spec;
+  spec.charstrings = {square(), square(), square(), square()};
+  spec.charset = {0, 0, 1, 0, 2, 0, 3};
+  spec.encoding = {0, 3, 0x41, 0x42, 0x43};
+  Font coded(build_cff(spec), 2);
+  spec.encoding.clear();
+  spec.cid = true;
+  Font keyed(build_cff(spec), 2);
+  GFNT_Error error{};
+  uint32_t glyph = GFNT_GLYPH_NONE;
+
+  ASSERT_EQ(coded.result, GFNT_OK) << coded.error.message;
+  ASSERT_EQ(keyed.result, GFNT_OK) << keyed.error.message;
+  ASSERT_EQ(gfnt_face_glyph_for_code(coded.face, 0x41, &glyph, &error), GFNT_OK) << error.message;
+  EXPECT_EQ(glyph, 1u);
+  ASSERT_EQ(gfnt_face_glyph_for_code(coded.face, 0x43, &glyph, &error), GFNT_OK) << error.message;
+  EXPECT_EQ(glyph, 0u);
+  ASSERT_EQ(gfnt_face_glyph_for_cid(keyed.face, 1, &glyph, &error), GFNT_OK) << error.message;
+  EXPECT_EQ(glyph, 1u);
+  ASSERT_EQ(gfnt_face_glyph_for_cid(keyed.face, 3, &glyph, &error), GFNT_OK) << error.message;
+  EXPECT_EQ(glyph, 0u);
+}
+
 TEST(Cff, TheExpertEncodingIsATable) {
   // Predefined encoding 1 (Technical Note #5176, Appendix B): 32 is `space` (SID 1),
   // 33 `exclamsmall` (SID 229), 65 `asuperior` (SID 253), and 0 to 31 are unassigned.

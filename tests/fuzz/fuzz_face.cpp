@@ -176,13 +176,13 @@ void ask_face(const GFNT_Face * face, const GFNT_Variation * v, size_t glyphs) {
 
   for (int code = 0; code < 256; code++) {
     if (gfnt_face_glyph_for_code(face, static_cast<uint8_t>(code), &glyph, nullptr) == GFNT_OK) {
-      require(glyph < glyphs);
+      require(glyph == 0 || glyph < glyphs);
     }
   }
   gfnt_face_is_cid_keyed(face, &cid, nullptr);
   for (uint32_t i = 0; i < 40; i++) {
     if (gfnt_face_glyph_for_cid(face, i < 32 ? i : (i - 31) * 8191u, &glyph, nullptr) == GFNT_OK) {
-      require(glyph < glyphs);
+      require(glyph == 0 || glyph < glyphs);
     }
   }
   for (int i = 0; i <= GFNT_MATH_CONSTANT_COUNT; i++) {

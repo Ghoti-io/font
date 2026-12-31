@@ -753,6 +753,19 @@ TEST(Crafted, ABitmapFontOfExtremeMetricsIsMeasuredWithoutOverflow) {
   EXPECT_EQ(strike.ascent, INT32_MAX);
 }
 
+TEST(Crafted, ABdfCharacterEndedTwiceIsRefused) {
+  // The second ENDCHAR has the first character's one row and a box of four
+  // bytes by four rows.
+  Font font(text("STARTFONT 2.1\nFONT x\nSIZE 1 75 75\n"
+      "FONTBOUNDINGBOX 32 4 0 0\nSTARTCHAR a\nENCODING 97\n"
+      "SWIDTH 0 0\nDWIDTH 1 0\nBBX 8 4 0 0\nBITMAP\n80\n80\n80\n80\nENDCHAR\n"
+      "BBX 32 4 0 0\nENDCHAR\nENDFONT\n"));
+
+  EXPECT_EQ(font.result, GFNT_ERR_CORRUPT);
+  EXPECT_NE(std::string(font.error.message).find("ENDCHAR outside"), std::string::npos)
+      << font.error.message;
+}
+
 } // namespace
 
 int main(int argc, char ** argv) {

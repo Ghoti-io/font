@@ -549,14 +549,14 @@ static void gfnt_gvar_interpolate_fixed(size_t p1, size_t p2, size_t ref1, size_
     ref1 = ref2;
     ref2 = swap;
   }
-  org1 = (int64_t)coord[ref1] << 16;
-  org2 = (int64_t)coord[ref2] << 16;
+  org1 = (int64_t)coord[ref1] * 65536;
+  org2 = (int64_t)coord[ref2] * 65536;
   delta1 = delta[ref1];
   delta2 = delta[ref2];
   cur1 = org1 + delta1;
   cur2 = org2 + delta2;
   for (size_t i = p1; i <= p2; ++i) {
-    int64_t org = (int64_t)coord[i] << 16;
+    int64_t org = (int64_t)coord[i] * 65536;
     int64_t x = org;
 
     if (org1 == org2) {

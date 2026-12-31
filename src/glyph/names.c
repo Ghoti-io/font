@@ -217,6 +217,23 @@ GFNT_Result gfnt_face_glyph_names_dump(const GFNT_Face * face, FILE * out) {
   return GFNT_OK;
 }
 
+/**
+ * A glyph the CFF table named, or 0 when the face has no such glyph.
+ *
+ * `maxp` may count fewer glyphs than the CFF has charstrings, and an encoding
+ * may name more of them than there are.
+ */
+static GFNT_Result gfnt_glyph_in_face(const GFNT_Face * face, uint32_t glyph,
+    uint32_t * out_glyph, GFNT_Error * error) {
+  size_t glyphs = 0;
+  GFNT_Result result = gfnt_face_num_glyphs(face, &glyphs, error);
+
+  if (result == GFNT_OK) {
+    *out_glyph = glyph < glyphs ? glyph : 0;
+  }
+  return result;
+}
+
 GFNT_Result gfnt_face_glyph_for_code(const GFNT_Face * face, uint8_t code,
     uint32_t * out_glyph, GFNT_Error * error) {
   const GFNT_Cff * cff = NULL;
@@ -260,8 +277,8 @@ GFNT_Result gfnt_face_glyph_for_code(const GFNT_Face * face, uint8_t code,
   else if (result != GFNT_OK) {
     return result;
   }
-  *out_glyph = glyph < cff->charstrings.count ? glyph : 0;
-  return GFNT_OK;
+  return gfnt_glyph_in_face(face, glyph < cff->charstrings.count ? glyph : 0,
+      out_glyph, error);
 }
 
 GFNT_Result gfnt_face_is_cid_keyed(const GFNT_Face * face, bool * out_cid_keyed,
@@ -288,6 +305,7 @@ GFNT_Result gfnt_face_is_cid_keyed(const GFNT_Face * face, bool * out_cid_keyed,
 GFNT_Result gfnt_face_glyph_for_cid(const GFNT_Face * face, uint32_t cid,
     uint32_t * out_glyph, GFNT_Error * error) {
   bool keyed = false;
+  uint32_t glyph = 0;
   GFNT_Result result;
 
   if (!out_glyph) {
@@ -302,5 +320,9 @@ GFNT_Result gfnt_face_glyph_for_cid(const GFNT_Face * face, uint32_t cid,
     return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, 0, 0, GFNT_GLYPH_NONE,
         "a font that is not CID-keyed has no CIDs");
   }
-  return gfnt_cff_glyph_for_cid(face, cid, out_glyph, error);
+  result = gfnt_cff_glyph_for_cid(face, cid, &glyph, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  return gfnt_glyph_in_face(face, glyph, out_glyph, error);
 }

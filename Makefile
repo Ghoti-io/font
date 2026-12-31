@@ -2301,7 +2301,9 @@ FUZZ_CC_OK := $(shell which $(FUZZ_CC) 2>/dev/null)
 # deliberately absent: this line carries -w, so the fuzz tree reports nothing
 # and is not a warning gate. Matching the assumption is the point; matching
 # the diagnostics is not.
-FUZZ_SAN := -fsanitize=address,$(UBSAN_CHECKS) -fno-omit-frame-pointer -g -O1 -fstrict-aliasing
+# -fno-sanitize-recover, as in ASAN_UBSAN_FLAGS: without it a finding of UBSan's
+# is a line in the log of a run that passes.
+FUZZ_SAN := -fsanitize=address,$(UBSAN_CHECKS) -fno-sanitize-recover=$(UBSAN_CHECKS) -fno-omit-frame-pointer -g -O1 -fstrict-aliasing
 FUZZ_LIB_FLAGS := $(FUZZ_SAN) -fsanitize=fuzzer-no-link
 FUZZ_BIN_FLAGS := $(FUZZ_SAN) -fsanitize=fuzzer
 FUZZ_DIR := $(BUILD_DIR)/fuzz

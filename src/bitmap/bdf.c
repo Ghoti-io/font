@@ -250,6 +250,12 @@ static GFNT_Result gfnt_bdf_end_char(GFNT_BdfState * state, size_t offset,
   GFNT_Result result;
   uint32_t glyph = (uint32_t)gfnt_bitmap_build_count(state->build);
 
+  if (!state->in_char) {
+    // The rows and the box are the last character's, and a BBX since then has
+    // changed the box without the rows.
+    return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_BDF, offset,
+        GFNT_GLYPH_NONE, "an ENDCHAR outside a character");
+  }
   if (!state->have_bbx) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_BDF, offset, glyph,
         "a character with no BBX, so no box to draw it in");

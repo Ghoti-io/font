@@ -234,7 +234,9 @@ static GFNT_Result write_simple(Instance * s, uint32_t glyph, const uint8_t * da
     original[i] = o->points[i].x / GFNT_F26DOT6_ONE;
     original[n + i] = o->points[i].y / GFNT_F26DOT6_ONE;
   }
-  memcpy(ends, o->contours, nc * sizeof *ends);
+  if (nc) {
+    memcpy(ends, o->contours, nc * sizeof *ends);
+  }
   if (s->variation && gfnt_face_has_table(s->face, T('g', 'v', 'a', 'r')) && n) {
     points.count = n;
     points.x = original;

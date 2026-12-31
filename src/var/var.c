@@ -558,13 +558,14 @@ static int32_t gfnt_axis_normalise14(const GFNT_Axis * axis, int32_t value) {
  * to 16.16 first and narrowing afterwards rounds twice and lands a unit off.
  */
 static int32_t gfnt_avar_map(const GFNT_Avar * avar, size_t axis, int32_t value) {
-  const GFNT_AvarPair * pairs = avar->pairs + avar->first[axis];
+  const GFNT_AvarPair * pairs;
   size_t count = avar->count[axis];
   size_t i;
 
   if (count == 0) {
     return value;
   }
+  pairs = avar->pairs + avar->first[axis];
   if (value <= (int32_t)pairs[0].from) {
     // Before the first pair, or on it: the map's own offset carries on, which is
     // what fontTools does and what a map that covers -1..1 never reaches.

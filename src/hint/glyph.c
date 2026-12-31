@@ -165,7 +165,7 @@ static int32_t gfnt_hint_fixed_units(int32_t v) {
 /* A position in font units with a 16.16 delta, to 26.6 pixels: the sum is scaled and not
    its rounded parts, as the reference does for a variable font's moved points. */
 static int32_t gfnt_hint_scaled_fixed(const GFNT_HintContext * ctx, int32_t units, int32_t delta16) {
-  int64_t u16 = ((int64_t)units << 16) + delta16;
+  int64_t u16 = (int64_t)units * 65536 + delta16;
   int64_t v = (u16 * ctx->scale + ((int64_t)1 << 31) + ((int64_t)GFNT_HINT_VARIATION_BIAS << 16)) >> 32;
 
   return v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : (int32_t)v;

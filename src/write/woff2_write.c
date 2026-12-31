@@ -457,7 +457,7 @@ static GFNT_Result transform_glyf(const GFNT_Allocator * a, const W2Table * glyf
     bool overlap;
     size_t length = offsets[i + 1] - offsets[i];
 
-    if (!encode_glyph(glyf->data + offsets[i], length, &s, px, py, on, ends,
+    if (!encode_glyph(length ? glyf->data + offsets[i] : NULL, length, &s, px, py, on, ends,
             &explicit_box, &overlap, &xmin[i])) {
       goto done;
     }

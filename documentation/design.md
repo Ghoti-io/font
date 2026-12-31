@@ -1557,7 +1557,10 @@ storage and state, so one context serves every glyph on any number of threads.
 Font programs are untrusted: every access is checked, every loop is bounded by an
 instruction budget (counted across skipped regions and loop calls too), a jump
 must land on an instruction, and a program that fails stops with a named fault
-and leaves the glyph unhinted, never the face.
+and leaves the glyph unhinted, never the face. An instruction that moves many points
+(`IUP`, `SHC`, `SHZ`, `FLIPRGON`, `MINDEX`) is charged for them, and all the programs
+of one composite, with the arrays each run copies, share four times the budget of a
+single program; past that the remaining components are left unhinted.
 
 **It is held to FreeType 2.14.3, point for point.** `make check-oracle-hint` hints
 corpus fonts at several sizes in both interpreter versions and compares every
@@ -2506,6 +2509,14 @@ reverse chaining and extension lookups are exact; context and chaining rules are
 tested against the set, except class-based ones, which are taken to match when
 their first glyph is covered. It over-approximates, never under (§12.6 measures
 how far).
+
+**A subset is bounded by work, not only by size.** Offsets may share a structure,
+and a rewrite that follows each of them writes it once per reference, so a font of
+a few kilobytes can ask for gigabytes. The closures over `GSUB` and `MATH`, the
+layout rewrite and the `COLR` rewrite each count what they read and end in
+`GFNT_ERR_LIMIT`; a color line that several paints share is written once; and an
+item variation store that states far more rows than its bytes hold is
+`GFNT_ERR_CORRUPT`.
 
 The set is not closed over what a **shaper** would add to a run: a composed
 form (Bengali U+09DF for U+09AF U+09BC), a part of a split vowel (Khmer

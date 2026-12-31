@@ -14,7 +14,7 @@
 
 #include <ghoti.io/font/libver.h>
 
-// CONVENTIONS.md section 5: GFNT_RESULT_COUNT closes the enum so that a test
+// GFNT_RESULT_COUNT closes the enum so that a test
 // can check the string table is complete. A new result that arrives without a
 // string falls into the default arm and is caught here.
 TEST(Result, EveryCodeHasItsOwnString) {
@@ -76,7 +76,7 @@ TEST(Version, LibraryAgreesWithHeader) {
 
 TEST(Version, PackingIsOneBytePerComponent) {
   // libcurl's LIBCURL_VERSION_NUM layout: 1.2.3 reads as 0x010203, so a
-  // plain < compares two versions correctly. CONVENTIONS.md section 4.
+  // plain < compares two versions correctly.
   EXPECT_EQ(GFNT_MAKE_VERSION(1, 2, 3), 0x010203u);
   EXPECT_LT(GFNT_MAKE_VERSION(1, 9, 9), GFNT_MAKE_VERSION(2, 0, 0));
 }

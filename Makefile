@@ -780,7 +780,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: fuzz fuzz-clean fuzz-sfnt fuzz-cmap fuzz-glyf fuzz-raster
 .PHONY: fuzz-gvar fuzz-variation fuzz-run-gvar fuzz-run-variation
 .PHONY: fuzz-cff2 fuzz-run-cff2 fuzz-metvar fuzz-run-metvar fuzz-vartables fuzz-run-vartables
-.PHONY: fuzz-shape fuzz-run-shape fuzz-subset fuzz-run-subset fuzz-fontset fuzz-run-fontset fuzz-svg fuzz-run-svg
+.PHONY: fuzz-shape fuzz-run-shape fuzz-subset fuzz-run-subset fuzz-fontset fuzz-run-fontset fuzz-scan fuzz-run-scan fuzz-svg fuzz-run-svg
 .PHONY: fuzz-cff fuzz-charstring
 .PHONY: fuzz-run-sfnt fuzz-run-cmap fuzz-run-glyf fuzz-run-raster
 .PHONY: fuzz-run-cff fuzz-run-charstring fuzz-run-type1
@@ -2444,9 +2444,12 @@ $(eval $(call fuzz-rule,fuzz_instance,instance))
 # strike images - loaded in the ordinary way or as a damaged font, and hands it to every writer.
 $(eval $(call fuzz-rule,fuzz_face,face))
 $(eval $(call fuzz-rule,fuzz_afm,afm))
+# fuzz_scan takes an X11 index and a font file, writes both to a directory of its own, and scans it: `fonts.dir` and
+# `fonts.alias`, the record made of a font, matching, and the fallback that opens the faces again.
+$(eval $(call fuzz-rule,fuzz_scan,scan))
 
 FUZZERS := sfnt cmap glyf raster cff cff2 charstring type1 bitmap gvar variation metvar vartables shape subset fontset svg scene \
-	hint instance face afm
+	hint instance face afm scan
 
 fuzz: ## Build and run every fuzzer for $(FUZZ_TIME) seconds each
 fuzz: $(addprefix fuzz-run-,$(FUZZERS))

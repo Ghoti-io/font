@@ -185,7 +185,8 @@ typedef struct GFNT_FontRecord {
   /**
    * The named instances of a variable face, in `fvar` order, and how many. Matching ranges over
    * the axes and does not read them; they are for a font picker or a consumer that names styles
-   * the way fontconfig does (one per instance, none for the default). NULL and 0 for a static face.
+   * the way fontconfig does (one per instance, none for the default). NULL and 0 for a static face, and for one
+   * whose instances have more than a mebibyte of names between them, which a scan leaves out.
    */
   const GFNT_FontInstance * instances;
   size_t instance_count;

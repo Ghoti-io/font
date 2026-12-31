@@ -1004,6 +1004,16 @@ def main():
     body += lstr("sans-serif") + lstr("Alpha")
     write(corpus / "fontset/two-faces.seed", 0, body)
     write(corpus / "fontset/empty.seed", 0, struct.pack("<II", 0, 0))
+
+    # fuzz_scan: the length of an X11 index, the index, and a font file.
+    def scan(options, index, font):
+        raw = index.encode()
+        data = (root / "tests/data/fonts" / font).read_bytes() if font else b""
+        write(corpus / f"scan/{len(raw)}-{font or 'none'}.seed", options, struct.pack(">H", len(raw)) + raw + data)
+    scan(0, 'sans "latin boxes"\nfixed sans\n! a comment\n', "latin-boxes.ttf")
+    scan(1, "1\na.ttf -misc-fixed-medium-r-normal--13-120-75-75-c-70-iso10646-1\n", "latin-boxes.ttf")
+    scan(2, "a b\nb a\n", "variable-cff2.otf")
+    scan(0, "FILE_NAMES_ALIASES\n", None)
     charstring_and_cff_seeds()
     return 0
 

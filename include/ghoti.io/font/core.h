@@ -48,7 +48,7 @@ extern "C" {
 /**
  * @brief Result code for font library operations.
  *
- * The fixed vocabulary of CONVENTIONS.md section 5. Zero is success and
+ * A fixed vocabulary. Zero is success and
  * GFNT_RESULT_COUNT closes the enum so that a test can check the string table
  * is complete.
  *

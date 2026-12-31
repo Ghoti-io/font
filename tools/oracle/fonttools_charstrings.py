@@ -125,7 +125,7 @@ def program_lines(charstring):
         if isinstance(token, bytes):
             # Always right after its hintmask or cntrmask.
             if lines:
-                lines[-1] += " mask " + " ".join("%02X" % b for b in token)
+                lines[-1] += "".join([" mask"] + [" %02X" % b for b in token])
             continue
         if isinstance(token, str):
             lines.append(" ".join([token] + pending))

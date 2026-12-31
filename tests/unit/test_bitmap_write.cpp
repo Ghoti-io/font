@@ -297,6 +297,39 @@ TEST(BitmapWrite, RefusesWhatItCannotWrite) {
       nullptr, &out, nullptr), GFNT_ERR_LIMIT);
 }
 
+TEST(BitmapWrite, APsfCellIsHeldToTheLimits) {
+  // Two small pictures and an advance of 5000: no glyph is over the limit, and their cell is.
+  std::string bdf = "STARTFONT 2.1\nFONT x\nSIZE 16 75 75\nFONTBOUNDINGBOX 8 16 0 0\n"
+      "STARTPROPERTIES 2\nFONT_ASCENT 16\nFONT_DESCENT 0\nENDPROPERTIES\nCHARS 2\n";
+  for (int code : {65, 66}) {
+    bdf += "STARTCHAR c" + std::to_string(code) + "\nENCODING " + std::to_string(code)
+        + "\nSWIDTH 500 0\nDWIDTH 5000 0\nBBX 8 1 0 0\nBITMAP\nFF\nENDCHAR\n";
+  }
+  bdf += "ENDFONT\n";
+  Loaded source(bdf);
+  ASSERT_EQ(source.result, GFNT_OK) << source.error.message;
+  GFNT_Blob * out = nullptr;
+  EXPECT_EQ(gfnt_write_bitmap_font(source.face, 0, GFNT_BITMAP_FORMAT_PSF2, nullptr, nullptr,
+      &out, nullptr), GFNT_ERR_LIMIT);
+  EXPECT_EQ(out, nullptr);
+  gfnt_blob_destroy(out);
+  out = nullptr;
+
+  GFNT_Limits limits;
+  gfnt_limits_default(&limits);
+  limits.max_ppem = 5000;
+  EXPECT_EQ(gfnt_write_bitmap_font(source.face, 0, GFNT_BITMAP_FORMAT_PSF2, &limits, nullptr,
+      &out, nullptr), GFNT_OK);
+  gfnt_blob_destroy(out);
+  out = nullptr;
+  limits.max_blob_bytes = 15000;  // the two cells take 20,000
+  GFNT_Error error{};
+  EXPECT_EQ(gfnt_write_bitmap_font(source.face, 0, GFNT_BITMAP_FORMAT_PSF2, &limits, nullptr,
+      &out, &error), GFNT_ERR_LIMIT);
+  EXPECT_NE(std::string(error.message).find("cells that take"), std::string::npos) << error.message;
+  gfnt_blob_destroy(out);
+}
+
 TEST(BitmapWrite, AnAllocationFailureAnywhereIsReported) {
   Loaded source(read_fixture("bitmap.pcf"));
   ASSERT_EQ(source.result, GFNT_OK);

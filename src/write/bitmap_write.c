@@ -65,6 +65,7 @@ typedef struct Model {
   uint32_t * codes;       ///< The pairs' codepoints by glyph, ascending within one.
   bool states_encoding;
   uint32_t px;            ///< Pixel size for BDF's SIZE and PCF's PIXEL_SIZE.
+  const GFNT_Limits * limits;
 } Model;
 
 static GFNT_Result fail(const Model * m, GFNT_Result code, const char * message) {
@@ -734,8 +735,15 @@ static GFNT_Result write_psf(const Model * m, GFNT_WBuf * b, bool version2) {
     }
     glyphs = glyphs <= 256u ? 256u : 512u;
   }
+  // Every glyph is padded to one cell, which can be larger than any of them.
+  if (width > m->limits->max_ppem || height > m->limits->max_ppem) {
+    return fail(m, GFNT_ERR_LIMIT, "a cell wider or taller than GFNT_Limits::max_ppem");
+  }
   stride = (width + 7u) / 8u;
   cell_bytes = stride * height;
+  if (cell_bytes > m->limits->max_blob_bytes / glyphs) {
+    return fail(m, GFNT_ERR_LIMIT, "cells that take more than GFNT_Limits::max_blob_bytes");
+  }
   cells = m->allocator->calloc_fn(m->allocator->ctx, glyphs * cell_bytes, 1);
   if (!cells) {
     return fail(m, GFNT_ERR_OOM, "allocating the cells");
@@ -883,6 +891,7 @@ GFNT_Result gfnt_write_bitmap_font(const GFNT_Face * face, size_t strike,
   }
   memset(&m, 0, sizeof m);
   m.allocator = allocator;
+  m.limits = limits;
   m.error = error;
   gfnt_wbuf_init(&b, allocator);
   result = model_build(&m, face, strike);

@@ -16,7 +16,7 @@ PROJECT := font
 # a violation to include what a dependency's header already includes). This
 # library links shape-cpu, the one place the shape family allows a dependency
 # in this direction (AD-1).
-EDGES_ALLOWED := cutil|compress|unicode|image|color|math|shape-geometry|shape-scene|shape-cpu
+EDGES_ALLOWED := cutil|security|compress|unicode|image|color|math|shape-geometry|shape-scene|shape-cpu
 
 # no, for every library: nothing is exempt from check-libm (AD-22).
 LIBM_EXEMPT := no
@@ -434,6 +434,18 @@ endif
 endif
 INCLUDE += $(COMPRESS_CFLAGS)
 
+# ghoti.io-security, for the SHA-256 a scene's font key is made from. compress
+# needs it already, so naming it adds nothing to install or to link.
+SECURITY_PC ?= ghoti.io-security-0
+SECURITY_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(SECURITY_PC) 2>/dev/null)
+SECURITY_LIBS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs $(SECURITY_PC) 2>/dev/null)
+ifeq ($(strip $(SECURITY_CFLAGS)),)
+ifndef SKIP_DEP_CHECK
+$(error ghoti.io-security was not found by pkg-config. Build and install the suite into a local prefix (the suite repository's install.sh does it, in dependency order), then pass the same PREFIX here - or point PKG_CONFIG_PATH at the directory holding its .pc file. There is deliberately no sibling-checkout fallback, for the reason the cutil error above gives.)
+endif
+endif
+INCLUDE += $(SECURITY_CFLAGS)
+
 # ghoti.io-unicode, for what a shaper asks of a codepoint and cannot ask of a
 # font: its combining class, its canonical decomposition and composition, its
 # joining type and group, its Indic categories. Resolved exactly as cutil and
@@ -523,7 +535,7 @@ INCLUDE += $(SHAPE_SCENE_CFLAGS)
 # reached the recipes and not the stamps would leave objects scoring the previous
 # build's flags.
 
-DEP_LIBS := $(CUTIL_LIBS) $(COMPRESS_LIBS) $(UNICODE_LIBS) $(IMAGE_LIBS) $(MATH_LIBS) $(SHAPE_CPU_LIBS) $(SHAPE_SCENE_LIBS) $(SHAPE_GEOMETRY_LIBS)
+DEP_LIBS := $(CUTIL_LIBS) $(SECURITY_LIBS) $(COMPRESS_LIBS) $(UNICODE_LIBS) $(IMAGE_LIBS) $(MATH_LIBS) $(SHAPE_CPU_LIBS) $(SHAPE_SCENE_LIBS) $(SHAPE_GEOMETRY_LIBS)
 
 # Automatically collect all .c source files under the src directory.
 SOURCES := $(shell find src -type f -name '*.c')
@@ -2468,7 +2480,7 @@ LDCONF_INSTALL_PATH ?= /etc/ld.so.conf.d
 # What goes in the .pc Requires: field. Built from the same variables the
 # compile uses, so a dependency on another branch cannot be named one way for
 # the build and another way for consumers.
-PC_REQUIRES := $(CUTIL_PC) $(COMPRESS_PC) $(UNICODE_PC) $(IMAGE_PC) $(MATH_PC) $(SHAPE_GEOMETRY_PC) $(SHAPE_SCENE_PC) $(SHAPE_CPU_PC)
+PC_REQUIRES := $(CUTIL_PC) $(SECURITY_PC) $(COMPRESS_PC) $(UNICODE_PC) $(IMAGE_PC) $(MATH_PC) $(SHAPE_GEOMETRY_PC) $(SHAPE_SCENE_PC) $(SHAPE_CPU_PC)
 
 # Where this project's own .pc file is installed.
 PKGCONFIG_INSTALL_PATH ?= $(PC_INSTALL_PATH)

@@ -36,6 +36,7 @@
 #include <ghoti.io/font/raster.h>
 #include <ghoti.io/font/scene.h>
 #include <ghoti.io/image/raster.h>
+#include <ghoti.io/security/sha256.h>
 #include <ghoti.io/shape-cpu/render.h>
 #include <ghoti.io/shape-geometry/device.h>
 #include <ghoti.io/shape-geometry/map.h>
@@ -769,6 +770,37 @@ TEST(Scene, TheHintContextCacheIsBoundedAndLeastRecentlyUsed) {
   EXPECT_EQ(font.stats().contexts_made, st.contexts_made + 2);
 }
 
+// ... unless they are large: what a binding keeps is bounded in bytes, not only in number.
+TEST(Scene, ALargeOutlineIsNotKept) {
+  using namespace gfnttest;
+  for (int count : {500, 5000}) {
+    std::vector<GlyfPoint> points;
+    for (int i = 0; i < count; ++i) {
+      points.push_back({(int16_t)(i % 2 ? 600 : 100), (int16_t)(i % 700), true});
+    }
+    Bytes glyf;
+    Bytes loca;
+    bool is_long;
+    build_glyf_and_loca({{}, build_glyf_glyph({points})}, &glyf, &loca, &is_long);
+    Font font(build_sfnt(0x00010000, {{GFNT_TAG('g', 'l', 'y', 'f'), glyf}, {GFNT_TAG('h', 'e', 'a', 'd'), build_head(1000, is_long)},
+        {GFNT_TAG('h', 'h', 'e', 'a'), build_hhea(800, -200, 0, 1)}, {GFNT_TAG('h', 'm', 't', 'x'), build_hmtx({{500, 0}}, {0})},
+        {GFNT_TAG('l', 'o', 'c', 'a'), loca}, {GFNT_TAG('m', 'a', 'x', 'p'), build_maxp(2)}}));
+    Store s;
+    const GSHSCENE_Resource * face = s.face(font);
+    auto draw = [&](uint32_t ppem) {
+      const GSHSCENE_Resource * run = s.run(face, ppem, GSHSCENE_HINT_AUTO, {{1, 2.0, 2.0 * ppem, nullptr}});
+      render(s.fill(run, nullptr), 3 * ppem, 3 * ppem);
+    };
+    // Enough sizes that the first one's context is gone.
+    for (uint32_t i = 0; i <= GFNT_SCENE_HINT_CONTEXTS; ++i) {
+      draw(10 + i);
+    }
+    const auto made = font.stats().contexts_made;
+    draw(10);
+    EXPECT_EQ(font.stats().contexts_made - made, count == 500 ? 0u : 1u) << count;
+  }
+}
+
 // A binding keeps the outlines it has hinted. What it answers from them is what a
 // binding that has hinted nothing answers: at another fraction of a pixel, and
 // after more glyphs and sizes than it keeps have been drawn in between.
@@ -887,6 +919,14 @@ TEST(Scene, TheOpsAnswerAsTheSeamSays) {
   ASSERT_EQ(gshscene_resource_face(face, &content), GSHSCENE_OK);
   EXPECT_EQ(content.font_key, gfnt_scene_font_key(font.scene));
   EXPECT_NE(content.font_key, 0u);
+  // A hash no font can be made to match, or one font could stand for another in a store.
+  unsigned char digest[GSEC_SHA256_DIGEST_LEN];
+  uint64_t expected = 0;
+  ASSERT_EQ(gsec_sha256(bytes.data(), bytes.size(), digest), GSEC_OK);
+  for (int i = 0; i < 8; ++i) {
+    expected = expected << 8 | digest[i];
+  }
+  EXPECT_EQ(content.font_key, expected);
   Font other(file_bytes("outline-simple.ttf"));
   EXPECT_NE(gfnt_scene_font_key(other.scene), content.font_key) << "the key is the bytes'";
   Font same(bytes);

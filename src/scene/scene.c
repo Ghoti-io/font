@@ -44,6 +44,7 @@
 #include <ghoti.io/font/name.h>
 #include <ghoti.io/font/outline.h>
 #include <ghoti.io/font/variation.h>
+#include <ghoti.io/security/sha256.h>
 #include <ghoti.io/shape-geometry/device.h>
 #include <ghoti.io/shape-geometry/path.h>
 #include <ghoti.io/shape-scene/resource.h>
@@ -98,6 +99,10 @@ typedef struct GFNT_SceneSlot {
 
 /** How many hinted outlines a binding keeps, a power of two. */
 #define GFNT_SCENE_OUTLINES 1024u
+
+/** The largest outline a binding keeps, in bytes, so that all of them come to 32 MiB at most: some 3,600 points,
+ * where a letter has a hundred. */
+#define GFNT_SCENE_OUTLINE_BYTES 32768u
 
 /** A hinted outline kept: a page draws one glyph of one size many times over,
  * and the hinter's answer is the same each time. */
@@ -228,7 +233,7 @@ GFNT_Result gfnt_scene_font_create(const GFNT_Face * face,
   size_t axes = 0;
   size_t glyphs = 0;
   GFNT_Reader reader;
-  uint64_t hash = GFNT_SCENE_FNV_BASIS;
+  unsigned char digest[GSEC_SHA256_DIGEST_LEN];
   GFNT_Result r;
 
   gfnt_error_clear(error);
@@ -274,8 +279,11 @@ GFNT_Result gfnt_scene_font_create(const GFNT_Face * face,
   if (gfnt_face_has_color_layers(face)) {
     font->flags |= GSHSCENE_FACE_COLOR;
   }
-  // The key is the font's bytes, as loaded: equal keys are equal fonts. They
-  // are reached through the checked reader, as every byte of a font is.
+  // The key is the font's bytes, as loaded: equal keys are equal fonts, and a
+  // store gives faces of one key one resource. So the hash is one that a font
+  // cannot be made to match: with one that it can, a font from anywhere could
+  // take the place of another. The bytes are reached through the checked
+  // reader, as every byte of a font is.
   r = gfnt_reader_init_blob(&reader, face->blob, 0, NULL);
   if (r == GFNT_OK) {
     font->size = gfnt_reader_remaining(&reader);
@@ -285,10 +293,15 @@ GFNT_Result gfnt_scene_font_create(const GFNT_Face * face,
     gfnt_scene_font_release(font);
     return gfnt_error_set(error, r, 0, 0, GFNT_GLYPH_NONE, "the face's bytes cannot be read");
   }
-  for (size_t i = 0; i < font->size; ++i) {
-    hash = (hash ^ font->bytes[i]) * GFNT_SCENE_FNV_PRIME;
+  if (gsec_sha256(font->bytes, font->size, digest) != GSEC_OK) {
+    gfnt_scene_font_release(font);
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, 0, 0, GFNT_GLYPH_NONE,
+        "the face's bytes cannot be hashed");
   }
-  font->key = hash ? hash : 1u;
+  for (size_t i = 0; i < 8; ++i) {
+    font->key = font->key << 8 | digest[i];
+  }
+  font->key = font->key ? font->key : 1u;
   r = gfnt_scene_name(font, GFNT_NAME_TYPOGRAPHIC_FAMILY, &font->family);
   if (r == GFNT_OK && !font->family) {
     r = gfnt_scene_name(font, GFNT_NAME_FAMILY, &font->family);
@@ -698,6 +711,12 @@ static GFNT_Result gfnt_scene_unhinted(const GFNT_SceneBinding * b,
   return GFNT_OK;
 }
 
+/** What an outline holds in memory. */
+static size_t gfnt_scene_outline_bytes(const GFNT_Outline * o) {
+  return o->point_capacity * (sizeof *o->points + sizeof *o->tags)
+      + o->contour_capacity * sizeof *o->contours;
+}
+
 /** The entry a request's outline is kept in. */
 static size_t gfnt_scene_kept_slot(const GSHSCENE_Glyph_Request * rq) {
   uint64_t h = GFNT_SCENE_FNV_BASIS;
@@ -809,7 +828,8 @@ static GSHSCENE_Result gfnt_scene_glyph_device_path(void * ctx,
           gfnt_outline_destroy(pixels);
           return answered;
         }
-        if (GCU_MUTEX_LOCK(b->lock) == 0) {
+        if (gfnt_scene_outline_bytes(pixels) <= GFNT_SCENE_OUTLINE_BYTES
+            && GCU_MUTEX_LOCK(b->lock) == 0) {
           if (!b->kept) {
             // Without memory for the table, nothing is kept.
             b->kept = font->allocator->calloc_fn(font->allocator->ctx,

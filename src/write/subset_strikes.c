@@ -166,10 +166,18 @@ static GFNT_Result carry_bitmaps(const GFNT_Face * face, GFNT_Tag index_tag,
     const GFNT_EblcStrike * strike = &list->strikes[s];
     GFNT_EblcSubtable * subtables = NULL;
     size_t subtable_count = 0;
+    uint32_t * owners = NULL;
     Run run;
 
     memset(&run, 0, sizeof run);
     result = gfnt_eblc_strike_index(face, strike, &subtables, &subtable_count, error);
+    if (result == GFNT_OK) {
+      owners = gfnt_eblc_owners(subtables, subtable_count, allocator);
+      if (!owners) {
+        result = gfnt_error_set(error, GFNT_ERR_OOM, index_tag, 0, GFNT_GLYPH_NONE,
+            "no memory for a strike's index");
+      }
+    }
     for (size_t n = 0; n < new_count && result == GFNT_OK; ++n) {
       uint32_t old = old_of_new[n];
       const GFNT_EblcSubtable * sub;
@@ -185,7 +193,7 @@ static GFNT_Result carry_bitmaps(const GFNT_Face * face, GFNT_Tag index_tag,
           || old < strike->start_glyph || old > strike->end_glyph) {
         continue;
       }
-      sub = gfnt_eblc_subtable_for(subtables, subtable_count, old);
+      sub = owners[old] ? &subtables[owners[old] - 1u] : NULL;
       if (!sub) {
         continue;
       }
@@ -268,6 +276,7 @@ static GFNT_Result carry_bitmaps(const GFNT_Face * face, GFNT_Tag index_tag,
     }
     // The index was allocated by the face, not by the caller's allocator.
     face->allocator->free_fn(face->allocator->ctx, subtables);
+    allocator->free_fn(allocator->ctx, owners);
     if (result == GFNT_OK && strikes[s].any) {
       ++any_strike;
     }

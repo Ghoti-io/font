@@ -54,6 +54,11 @@
 #include <ghoti.io/font/write.h>
 
 #include "failing_allocator.h"
+
+extern "C" {
+#include "../../src/bitmap/eblc.h"
+}
+
 #include "sfnt_builder.h"
 #include "test_helpers.h"
 
@@ -1136,6 +1141,43 @@ TEST(Bounded, ALargeStrikeIsWrittenWithEveryEncoding) {
     EXPECT_EQ(code, 50000u);
     EXPECT_EQ(glyph, 49999u);
   }
+}
+
+TEST(Bounded, EachGlyphOfAStrikeBelongsToTheFirstSubtableThatCoversIt) {
+  // Ranges that overlap every way, from a fixed sequence.
+  uint32_t state = 1;
+  auto next = [&](uint32_t below) {
+    state = state * 1103515245u + 12345u;
+    return (state >> 8) % below;
+  };
+  for (int round = 0; round < 40; ++round) {
+    std::vector<GFNT_EblcSubtable> subtables(1 + next(60));
+    for (auto & s : subtables) {
+      const uint32_t first = next(65536);
+      s = {};
+      s.first_glyph = (uint16_t)first;
+      s.last_glyph = (uint16_t)std::min(65535u, first + next(round % 2 ? 20000 : 300));
+    }
+    uint32_t * owners = gfnt_eblc_owners(subtables.data(), subtables.size(),
+        gfnt_allocator_default());
+    ASSERT_NE(owners, nullptr);
+    for (uint32_t g = 0; g < 65536; ++g) {
+      const GFNT_EblcSubtable * s = gfnt_eblc_subtable_for(subtables.data(), subtables.size(), g);
+      ASSERT_EQ(owners[g], s ? (uint32_t)(s - subtables.data()) + 1 : 0u) << round << " " << g;
+    }
+    gfnt_allocator_default()->free_fn(gfnt_allocator_default()->ctx, owners);
+  }
+  // As many as a face may have, each covering everything.
+  std::vector<GFNT_EblcSubtable> all(65535);
+  for (auto & s : all) {
+    s = {};
+    s.last_glyph = 65535;
+  }
+  uint32_t * owners = gfnt_eblc_owners(all.data(), all.size(), gfnt_allocator_default());
+  ASSERT_NE(owners, nullptr);
+  EXPECT_EQ(owners[0], 1u);
+  EXPECT_EQ(owners[65535], 1u);
+  gfnt_allocator_default()->free_fn(gfnt_allocator_default()->ctx, owners);
 }
 
 TEST(Bounded, APsfStatesNoCodepointItsTableCannot) {

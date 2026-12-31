@@ -136,8 +136,8 @@ typedef struct GFNT_SceneStats {
 /**
  * @brief Prepare @p face to be bound to scenes.
  *
- * Hashes the bytes the face was loaded from (FNV-1a 64, never zero: the face
- * resources' `font_key`) and reads its names.
+ * Hashes the bytes the face was loaded from (the first eight bytes of their
+ * SHA-256, big-endian, never zero: the face resources' `font_key`) and reads its names.
  *
  * @param face The face; it must outlive the scene font and every face resource
  *   bound to it.

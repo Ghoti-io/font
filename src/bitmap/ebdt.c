@@ -363,6 +363,40 @@ GFNT_Result gfnt_eblc_locate_glyph(const GFNT_Face * face,
   return GFNT_OK;
 }
 
+uint32_t * gfnt_eblc_owners(const GFNT_EblcSubtable * subtables, size_t count,
+    const GFNT_Allocator * allocator) {
+  uint32_t * owners = allocator->calloc_fn(allocator->ctx, GFNT_EBLC_OWNERS, sizeof *owners);
+  // next[g] leads to the first glyph from g on with no owner, so that ranges that overlap are
+  // stepped over and not walked: a table may state tens of thousands that cover everything.
+  uint32_t * next = allocator->calloc_fn(allocator->ctx, GFNT_EBLC_OWNERS + 1u, sizeof *next);
+
+  if (!owners || !next) {
+    allocator->free_fn(allocator->ctx, owners);
+    allocator->free_fn(allocator->ctx, next);
+    return NULL;
+  }
+  for (uint32_t g = 0; g <= GFNT_EBLC_OWNERS; ++g) {
+    next[g] = g;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    uint32_t g = subtables[i].first_glyph;
+
+    for (;;) {
+      while (next[g] != g) {
+        next[g] = next[next[g]];
+        g = next[g];
+      }
+      if (g > subtables[i].last_glyph) {
+        break;
+      }
+      owners[g] = (uint32_t)i + 1u;
+      next[g] = g + 1u;
+    }
+  }
+  allocator->free_fn(allocator->ctx, next);
+  return owners;
+}
+
 /** The subtable covering @p glyph, or NULL. */
 const GFNT_EblcSubtable * gfnt_eblc_subtable_for(
     const GFNT_EblcSubtable * subtables, size_t count, uint32_t glyph) {
@@ -385,7 +419,7 @@ typedef struct GFNT_EbdtRead {
   const GFNT_Face * face;
   const GFNT_EblcStrike * strike;
   const GFNT_EblcSubtable * subtables;
-  size_t subtable_count;
+  const uint32_t * owners;      ///< From ::gfnt_eblc_owners().
   const GFNT_Reader * data;     ///< `EBDT` from its start, including the version.
   GFNT_BitmapBuild * build;
   size_t * placed;              ///< Components drawn so far, over the whole strike.
@@ -537,8 +571,8 @@ static GFNT_Result gfnt_ebdt_paint(const GFNT_EbdtRead * read, uint32_t glyph,
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_EBDT, 0, glyph,
         "an EBDT composite whose component is outside the strike's glyph range");
   }
-  subtable = gfnt_eblc_subtable_for(read->subtables, read->subtable_count,
-      glyph);
+  subtable = glyph < GFNT_EBLC_OWNERS && read->owners[glyph]
+      ? &read->subtables[read->owners[glyph] - 1u] : NULL;
   if (!subtable) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_EBDT, 0, glyph,
         "an EBDT composite whose component no index subtable covers");
@@ -739,9 +773,10 @@ static GFNT_Result gfnt_ebdt_read_glyph(const GFNT_EbdtRead * read,
       GFNT_ORDER_MSB_FIRST, 1, &record, NULL, 0, error);
 }
 
-GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
+/** ::gfnt_ebdt_read_strike(), given which subtable covers each glyph. */
+static GFNT_Result gfnt_ebdt_read_owned(const GFNT_Face * face,
     const GFNT_EblcStrike * strike, const GFNT_EblcSubtable * subtables,
-    size_t subtable_count, GFNT_BitmapBuild * build, GFNT_Error * error) {
+    const uint32_t * owners, GFNT_BitmapBuild * build, GFNT_Error * error) {
   GFNT_Reader data;
   GFNT_EbdtRead read;
   GFNT_Result result;
@@ -778,7 +813,7 @@ GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
   read.face = face;
   read.strike = strike;
   read.subtables = subtables;
-  read.subtable_count = subtable_count;
+  read.owners = owners;
   read.data = &data;
   read.build = build;
   read.placed = &placed;
@@ -804,8 +839,7 @@ GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
       }
       continue;
     }
-    subtable = gfnt_eblc_subtable_for(subtables, subtable_count,
-        (uint32_t)glyph);
+    subtable = owners[glyph] ? &subtables[owners[glyph] - 1u] : NULL;
     if (!subtable) {
       result = gfnt_bitmap_build_absent(build, error);
       if (result != GFNT_OK) {
@@ -867,4 +901,19 @@ GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
     *error = glyph_error;
   }
   return GFNT_OK;
+}
+
+GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
+    const GFNT_EblcStrike * strike, const GFNT_EblcSubtable * subtables,
+    size_t subtable_count, GFNT_BitmapBuild * build, GFNT_Error * error) {
+  uint32_t * owners = gfnt_eblc_owners(subtables, subtable_count, face->allocator);
+  GFNT_Result result;
+
+  if (!owners) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_EBDT, 0, GFNT_GLYPH_NONE,
+        "no memory for a strike's index");
+  }
+  result = gfnt_ebdt_read_owned(face, strike, subtables, owners, build, error);
+  face->allocator->free_fn(face->allocator->ctx, owners);
+  return result;
 }

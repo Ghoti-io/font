@@ -323,9 +323,21 @@ GFNT_Result gfnt_eblc_locate_glyph(const GFNT_Face * face,
     const GFNT_EblcSubtable * subtable, uint32_t glyph, size_t * out_offset,
     size_t * out_length, bool * out_found, GFNT_Error * error);
 
-/** The subtable covering @p glyph, or NULL. */
+/** The subtable covering @p glyph, or NULL. For one glyph; ::gfnt_eblc_owners() is for all of them. */
 const GFNT_EblcSubtable * gfnt_eblc_subtable_for(
     const GFNT_EblcSubtable * subtables, size_t count, uint32_t glyph);
+
+/** The entries of what ::gfnt_eblc_owners() makes: one for each glyph id an `EBLC` can state. */
+#define GFNT_EBLC_OWNERS 65536u
+
+/**
+ * Which subtable covers each glyph: its number plus one, or 0 for none. Where several cover a
+ * glyph it is the first, as in ::gfnt_eblc_subtable_for().
+ *
+ * @return ::GFNT_EBLC_OWNERS entries from @p allocator, or NULL on no memory.
+ */
+uint32_t * gfnt_eblc_owners(const GFNT_EblcSubtable * subtables, size_t count,
+    const GFNT_Allocator * allocator);
 
 /** Write an `EBLC` as text, one line per strike, for the differentials. */
 GFNT_Result gfnt_eblc_dump(const GFNT_Eblc * eblc, FILE * out);

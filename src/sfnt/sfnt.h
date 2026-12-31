@@ -97,6 +97,12 @@ typedef struct GFNT_GlyphCount {
   bool disagreement; ///< Whether some table implied fewer than `maxp`.
 } GFNT_GlyphCount;
 
+/** Where each of `post` 2.0's own names begins, memoised in the face. */
+typedef struct GFNT_PostNames {
+  uint32_t * offsets; ///< Of each Pascal string's length byte, in the table.
+  size_t count;       ///< How many begin inside it.
+} GFNT_PostNames;
+
 /**
  * One font from a blob.
  *
@@ -189,6 +195,10 @@ struct GFNT_Face {
   GFNT_Gvar gvar;
   GFNT_Cached name_cmap_state;      ///< The characters the glyph names give, built on first use.
   GFNT_NameCmap name_cmap;
+  GFNT_Cached post_names_state;     ///< Where `post` 2.0's names are, on first use.
+  GFNT_PostNames post_names;
+  GFNT_Cached cff_charset_state;    ///< `CFF `'s own charset, walked on first use.
+  GFNT_CffCharset cff_charset;
 };
 
 /** Whether the face's `unicode-range` (GFNT_FaceDescriptors::ranges) has @p codepoint. */

@@ -60,6 +60,7 @@
 #include <ghoti.io/unicode/char.h>
 #include <stdint.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "plan.h"
 
 /* What happens to one character. */
@@ -632,10 +633,10 @@ GFNT_Result gfnt_shape_synthesize(const GFNT_Face * face,
       sg->x_offset = scaled(sg->x_offset, scale);
       sg->y_offset = scaled(sg->y_offset, scale);
       if (vertical) {
-        sg->x_offset += shift;
+        sg->x_offset = gfnt_add_clamp32(sg->x_offset, shift);
       }
       else {
-        sg->y_offset += shift;
+        sg->y_offset = gfnt_add_clamp32(sg->y_offset, shift);
       }
       sg->synthetic |= GFNT_SYNTHETIC_POSITION;
     }
@@ -768,7 +769,7 @@ GFNT_Result gfnt_shape_combine(const GFNT_Face * face,
           g--;
         }
         if (g > 0) {
-          run.glyphs[g - 1].x_advance -= excess;
+          run.glyphs[g - 1].x_advance = gfnt_add_clamp32(run.glyphs[g - 1].x_advance, -(int64_t)excess);
         }
       }
       run.combine_scale = scale;

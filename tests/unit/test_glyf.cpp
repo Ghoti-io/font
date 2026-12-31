@@ -37,6 +37,7 @@
 #include <ghoti.io/font/glyph.h>
 #include <ghoti.io/font/metrics.h>
 #include <ghoti.io/font/outline.h>
+#include <ghoti.io/font/write.h>
 
 namespace {
 
@@ -81,6 +82,22 @@ struct Loaded {
   Loaded(const Loaded &) = delete;
   Loaded & operator=(const Loaded &) = delete;
 };
+
+/** Every glyph of @p face written as a font of its own, or null. */
+GFNT_Blob * subset_of(const GFNT_Face * face, size_t glyphs) {
+  std::vector<uint32_t> ids;
+  GFNT_SubsetOptions options;
+  GFNT_Blob * out = nullptr;
+
+  for (size_t glyph = 0; glyph < glyphs; ++glyph) {
+    ids.push_back(static_cast<uint32_t>(glyph));
+  }
+  gfnt_subset_options_init(&options);
+  options.glyphs = ids.data();
+  options.glyph_count = ids.size();
+  gfnt_subset(face, &options, nullptr, nullptr, &out, nullptr);
+  return out;
+}
 
 /**
  * A note that applies to every path below. These fixtures state a left side
@@ -846,6 +863,17 @@ TEST(Glyf, ADamagedFontLoadsAsOtherReadersTakeIt) {
     Loaded whole_glyph(whole, glyph);
     ASSERT_EQ(damaged_glyph.result, whole_glyph.result) << glyph;
   }
+
+  // A font written from it is sound: the ordinary load reads all of it.
+  GFNT_Blob * out = subset_of(face, glyphs);
+  GFNT_Face * again = nullptr;
+  uint16_t units = 0;
+  ASSERT_NE(out, nullptr);
+  ASSERT_EQ(gfnt_face_load(out, 0, nullptr, nullptr, &again, &error), GFNT_OK);
+  EXPECT_EQ(gfnt_face_units_per_em(again, &units, &error), GFNT_OK)
+      << (error.message ? error.message : "");
+  gfnt_face_free(again);
+  gfnt_blob_destroy(out);
   gfnt_face_free(face);
   gfnt_blob_destroy(blob);
 }
@@ -862,6 +890,83 @@ TEST(Glyf, AnUnorderedLocaIsReadWhereAsked) {
     Loaded loaded(font, glyph);
     EXPECT_EQ(loaded.result, GFNT_OK) << "glyph " << glyph;
   }
+}
+
+// It ends there for a writer too. Taking the rest of `glyf` with every such
+// glyph made a subset grow with their number times the size of the table. This
+// font stores its glyphs last to first, with bytes after them no glyph uses.
+TEST(Glyf, AnUnorderedGlyphIsWrittenAtItsOwnLength) {
+  Font font("outline-simple.ttf");
+  size_t glyphs = 0;
+  ASSERT_EQ(gfnt_face_num_glyphs(font, &glyphs, nullptr), GFNT_OK);
+
+  std::map<GFNT_Tag, std::vector<uint8_t>> tables;
+  for (size_t i = 0; i < gfnt_face_table_count(font); ++i) {
+    GFNT_Tag tag = 0;
+    const uint8_t * data = nullptr;
+    size_t length = 0;
+    ASSERT_EQ(gfnt_face_table_tag_at(font, i, &tag), GFNT_OK);
+    ASSERT_EQ(gfnt_face_table_data(font, tag, &data, &length), GFNT_OK);
+    tables[tag].assign(data, data + length);
+  }
+  const std::vector<uint8_t> glyf = tables[GFNT_TAG('g', 'l', 'y', 'f')];
+  const std::vector<uint8_t> loca = tables[GFNT_TAG('l', 'o', 'c', 'a')];
+  std::vector<uint8_t> & head = tables[GFNT_TAG('h', 'e', 'a', 'd')];
+  ASSERT_EQ(head[51], 0) << "the fixture's loca is the short one";
+  const auto at = [&](size_t i) { return (size_t)(loca[2 * i] << 8 | loca[2 * i + 1]) * 2; };
+  std::vector<uint8_t> turned(4, 0);
+  std::vector<uint32_t> starts(glyphs + 1, 0);
+  for (size_t i = glyphs; i-- > 0;) {
+    starts[i] = at(i) == at(i + 1) ? starts[i + 1] : static_cast<uint32_t>(turned.size());
+    turned.insert(turned.end(), glyf.begin() + at(i), glyf.begin() + at(i + 1));
+  }
+  turned.resize(turned.size() + 10000, 0);
+  tables[GFNT_TAG('g', 'l', 'y', 'f')] = turned;
+  std::vector<uint8_t> & offsets = tables[GFNT_TAG('l', 'o', 'c', 'a')];
+  offsets.clear();
+  for (uint32_t start : starts) {
+    gfnttest::put_u32(offsets, start);
+  }
+  gfnttest::patch_u16(head, 50, 1);
+  std::vector<gfnttest::Table> list;
+  for (const auto & [tag, data] : tables) {
+    list.push_back({tag, data});
+  }
+  const std::vector<uint8_t> bytes = gfnttest::build_sfnt(0x00010000u, list);
+
+  GFNT_Blob * blob = nullptr;
+  GFNT_Face * face = nullptr;
+  GFNT_Face * again = nullptr;
+  ASSERT_EQ(gfnt_blob_create_memory(bytes.data(), bytes.size(),
+      GFNT_BLOB_BORROWED, nullptr, nullptr, &blob, nullptr), GFNT_OK);
+  ASSERT_EQ(gfnt_face_load(blob, 0, nullptr, nullptr, &face, nullptr), GFNT_OK);
+  EXPECT_EQ(Loaded(face, 0).result, GFNT_ERR_CORRUPT);
+  gfnt_face_read_unordered_loca(face);
+
+  GFNT_Blob * out = subset_of(face, glyphs);
+  ASSERT_NE(out, nullptr);
+  ASSERT_EQ(gfnt_face_load(out, 0, nullptr, nullptr, &again, nullptr), GFNT_OK);
+  const uint8_t * data = nullptr;
+  size_t written = 0;
+  ASSERT_EQ(gfnt_face_table_data(again, GFNT_TAG('g', 'l', 'y', 'f'), &data, &written), GFNT_OK);
+  EXPECT_LE(written, glyf.size() + 4 * glyphs);
+  for (uint32_t glyph = 0; glyph < glyphs; ++glyph) {
+    Loaded before(font, glyph);
+    Loaded after(again, glyph);
+    ASSERT_EQ(after.result, before.result) << glyph;
+    ASSERT_EQ(gfnt_outline_point_count(after.outline), gfnt_outline_point_count(before.outline)) << glyph;
+    for (size_t i = 0; i < gfnt_outline_point_count(before.outline); ++i) {
+      GFNT_Point a{}, b{};
+      GFNT_PointTag tag;
+      gfnt_outline_point_at(before.outline, i, &a, &tag);
+      gfnt_outline_point_at(after.outline, i, &b, &tag);
+      EXPECT_TRUE(a.x == b.x && a.y == b.y) << glyph << " point " << i;
+    }
+  }
+  gfnt_face_free(again);
+  gfnt_blob_destroy(out);
+  gfnt_face_free(face);
+  gfnt_blob_destroy(blob);
 }
 
 TEST(Glyf, AGlyphPastTheGlyphCountIsACallerError) {

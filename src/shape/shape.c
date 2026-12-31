@@ -29,6 +29,7 @@
 #include <ghoti.io/font/shape.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../layout_tables/layout.h"
 #include "../sfnt/sfnt.h"
 #include "../tables/tables.h"
@@ -328,8 +329,8 @@ static void gfnt_zero_mark_widths(GFNT_LBuffer * buf, bool adjust) {
   for (i = 0; i < buf->len; i++) {
     if (gfnt_l_is_mark(&buf->info[i])) {
       if (adjust) {
-        buf->pos[i].x_offset -= buf->pos[i].x_advance;
-        buf->pos[i].y_offset -= buf->pos[i].y_advance;
+        buf->pos[i].x_offset = gfnt_add_clamp32(buf->pos[i].x_offset, -(int64_t)buf->pos[i].x_advance);
+        buf->pos[i].y_offset = gfnt_add_clamp32(buf->pos[i].y_offset, -(int64_t)buf->pos[i].y_advance);
       }
       buf->pos[i].x_advance = 0;
       buf->pos[i].y_advance = 0;
@@ -423,7 +424,8 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   if (!allocator) {
     allocator = gfnt_allocator_default();
   }
-  if (count > GFNT_LAYOUT_MAX_LEN) {
+  if (count > GFNT_LAYOUT_MAX_LEN
+      || count > face->limits.max_run_bytes / sizeof *codepoints) {
     return gfnt_error_set(error, GFNT_ERR_LIMIT, 0, 0, GFNT_GLYPH_NONE,
         "a run longer than the shaper takes");
   }
@@ -555,6 +557,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
         "no memory for the glyph buffer");
     goto done;
   }
+  gfnt_lbuf_set_ops(&buf, face->limits.max_ops_per_glyph);
   for (i = 0; i < chars_len; i++) {
     buf.info[i] = chars[i];
     buf.info[i].mask = plan.global_mask;
@@ -718,8 +721,8 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
               && gfnt_vertical_origin_ascender(face, buf.info[i].glyph, options->variation, &origin_x, &origin_y))
           || gfnt_vertical_origin(face, buf.info[i].glyph, options->variation,
               &origin_x, &origin_y)) {
-        buf.pos[i].x_offset -= origin_x;
-        buf.pos[i].y_offset -= origin_y;
+        buf.pos[i].x_offset = gfnt_add_clamp32(buf.pos[i].x_offset, -(int64_t)origin_x);
+        buf.pos[i].y_offset = gfnt_add_clamp32(buf.pos[i].y_offset, -(int64_t)origin_y);
       }
     }
     else {

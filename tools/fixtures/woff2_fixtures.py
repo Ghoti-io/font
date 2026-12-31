@@ -27,6 +27,9 @@ the encoder here, and fontTools' decoder, before this library reads a byte.
   * `woff2-stored.woff2` - `basic.ttf` with every table in its null transform
     (including `glyf`, version 3), and a metadata block and a private block after
     the tables.
+  * `woff2-short-loca.woff2` - a `glyf` two bytes short of the longest a short
+    `loca` reaches, every glyph of it a multiple of two bytes long and not of
+    four, so that a reader that pads each to four has to pack them again.
 """
 
 import io
@@ -510,6 +513,28 @@ def build_woff2_stored(mf, out):
                        private=b"ghoti private data, not read")
     with open(out, "wb") as handle:
         handle.write(packed)
+
+
+def build_woff2_short_loca(mf, out):
+    count, size = 128, 1022
+    order = [".notdef"] + ["g%d" % i for i in range(1, count)]
+    triangle = [(0, 0), (10, 0), (10, 10)]
+    empty = len(_program(_polygon(triangle), b"").compile(None))
+    fb = mf.truetype("Woff2 Short Loca", [mf.subtable(4, 3, 1, {0x41: "g1"})],
+                     order=order,
+                     glyphs={n: _program(_polygon(triangle),
+                                         bytes([0x4F] * (size - empty)))
+                             for n in order},
+                     advances={n: 500 for n in order}, glyph_names=True)
+    buffer = io.BytesIO()
+    fb.save(buffer)
+    data = buffer.getvalue()
+    font, tables = sfnt_to_tables(data)
+    assert font["head"].indexToLocFormat == 0
+    glyf = next(t for t in tables if t.tag == "glyf")
+    assert len(glyf.original) == count * size <= 0x1FFFE < count * (size + 2)
+    with open(out, "wb") as handle:
+        handle.write(container(0x00010000, tables))
 
 
 def _fonttools_woff2(mf, out, transformed):

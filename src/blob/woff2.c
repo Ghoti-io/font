@@ -611,6 +611,7 @@ static GFNT_Result gfnt_w2_glyf(GFNT_W2 * w, GFNT_W2Entry * g,
   size_t bitmap_bytes;
   size_t i;
   uint32_t * offsets = NULL;
+  uint32_t * ends = NULL; // Where each glyph's own bytes stop.
   int32_t * px = NULL;
   int32_t * py = NULL;
   uint8_t * on = NULL;
@@ -680,11 +681,12 @@ static GFNT_Result gfnt_w2_glyf(GFNT_W2 * w, GFNT_W2Entry * g,
   }
 
   offsets = a->calloc_fn(a->ctx, (size_t)num_glyphs + 1, sizeof *offsets);
+  ends = a->calloc_fn(a->ctx, (size_t)num_glyphs + 1, sizeof *ends);
   g->xmin = a->calloc_fn(a->ctx, num_glyphs ? num_glyphs : 1, sizeof *g->xmin);
   px = a->calloc_fn(a->ctx, 65537, sizeof *px);
   py = a->calloc_fn(a->ctx, 65537, sizeof *py);
   on = a->calloc_fn(a->ctx, 65537, 1);
-  if (!offsets || !g->xmin || !px || !py || !on) {
+  if (!offsets || !ends || !g->xmin || !px || !py || !on) {
     result = gfnt_w2_fail(w, GFNT_ERR_OOM, g->tag, 0, "allocating a glyph rebuild");
     goto done;
   }
@@ -697,6 +699,7 @@ static GFNT_Result gfnt_w2_glyf(GFNT_W2 * w, GFNT_W2Entry * g,
     int32_t bbox[4] = {0, 0, 0, 0};
 
     offsets[i] = (uint32_t)glyf.length;
+    ends[i] = offsets[i];
     if (ncont.bad) {
       result = gfnt_w2_fail(w, GFNT_ERR_CORRUPT, g->tag, 0,
           "the contour-count stream ends before the last glyph");
@@ -923,6 +926,7 @@ static GFNT_Result gfnt_w2_glyf(GFNT_W2 * w, GFNT_W2Entry * g,
       }
       g->xmin[i] = (int16_t)bbox[0];
     }
+    ends[i] = (uint32_t)glyf.length;
     gfnt_wbuf_align(&glyf, 4);
     if (glyf.oom) {
       result = gfnt_w2_fail(w, GFNT_ERR_OOM, g->tag, 0, "growing the rebuilt glyf");
@@ -949,6 +953,24 @@ static GFNT_Result gfnt_w2_glyf(GFNT_W2 * w, GFNT_W2Entry * g,
       result = gfnt_w2_fail(w, GFNT_ERR_CORRUPT, loca->tag, 0,
           "loca's stated length does not match the glyph count and index format");
       goto done;
+    }
+    if (!index_format && glyf.length > 0x1FFFEu) {
+      // Four-byte padding is this writer's; the font may have fitted with the two
+      // a short loca needs, so it is packed that way before it is refused.
+      uint32_t to = 0;
+
+      for (i = 0; i < num_glyphs; ++i) {
+        const uint32_t size = ends[i] - offsets[i];
+
+        memmove(glyf.data + to, glyf.data + offsets[i], size);
+        offsets[i] = to;
+        to += size;
+        if (to & 1u) {
+          glyf.data[to++] = 0;
+        }
+      }
+      offsets[num_glyphs] = to;
+      glyf.length = to;
     }
     if (!index_format && glyf.length > 0x1FFFEu) {
       result = gfnt_w2_fail(w, GFNT_ERR_CORRUPT, loca->tag, 0,
@@ -991,6 +1013,7 @@ done:
   gfnt_wbuf_free(&xbuf);
   gfnt_wbuf_free(&ybuf);
   a->free_fn(a->ctx, offsets);
+  a->free_fn(a->ctx, ends);
   a->free_fn(a->ctx, px);
   a->free_fn(a->ctx, py);
   a->free_fn(a->ctx, on);

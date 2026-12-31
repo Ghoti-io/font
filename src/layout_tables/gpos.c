@@ -157,19 +157,19 @@ static bool gfnt_gpos_apply_value(GFNT_LApply * c, uint32_t format, size_t base,
     return false;
   }
   if (format & GFNT_VF_X_PLACEMENT) {
-    pos->x_offset += gfnt_ls16(c, values);
+    pos->x_offset = gfnt_add_clamp32(pos->x_offset, gfnt_ls16(c, values));
     values += 2;
     applied = true;
   }
   if (format & GFNT_VF_Y_PLACEMENT) {
-    pos->y_offset += gfnt_ls16(c, values);
+    pos->y_offset = gfnt_add_clamp32(pos->y_offset, gfnt_ls16(c, values));
     values += 2;
     applied = true;
   }
   if (format & GFNT_VF_X_ADVANCE) {
     // Only horizontal text moves the pen along x, as only vertical moves it along y.
     if (!c->vertical) {
-      pos->x_advance += gfnt_ls16(c, values);
+      pos->x_advance = gfnt_add_clamp32(pos->x_advance, gfnt_ls16(c, values));
       applied = true;
     }
     values += 2;
@@ -179,33 +179,37 @@ static bool gfnt_gpos_apply_value(GFNT_LApply * c, uint32_t format, size_t base,
     // read and dropped, as HarfBuzz does. A y advance grows downward and the
     // font's space grows upward, hence the negation.
     if (c->vertical) {
-      pos->y_advance -= gfnt_ls16(c, values);
+      pos->y_advance = gfnt_add_clamp32(pos->y_advance, -(int64_t)gfnt_ls16(c, values));
       applied = true;
     }
     values += 2;
   }
   if (format & GFNT_VF_DEVICES) {
     if (format & GFNT_VF_X_PLA_DEVICE) {
-      pos->x_offset += gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
-          gfnt_l_rel(base, gfnt_lu16(c, values))));
+      pos->x_offset = gfnt_add_clamp32(pos->x_offset,
+          gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
+              gfnt_l_rel(base, gfnt_lu16(c, values)))));
       values += 2;
     }
     if (format & GFNT_VF_Y_PLA_DEVICE) {
-      pos->y_offset += gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
-          gfnt_l_rel(base, gfnt_lu16(c, values))));
+      pos->y_offset = gfnt_add_clamp32(pos->y_offset,
+          gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
+              gfnt_l_rel(base, gfnt_lu16(c, values)))));
       values += 2;
     }
     if (format & GFNT_VF_X_ADV_DEVICE) {
       if (!c->vertical) {
-        pos->x_advance += gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
-            gfnt_l_rel(base, gfnt_lu16(c, values))));
+        pos->x_advance = gfnt_add_clamp32(pos->x_advance,
+            gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
+                gfnt_l_rel(base, gfnt_lu16(c, values)))));
       }
       values += 2;
     }
     if (format & GFNT_VF_Y_ADV_DEVICE) {
       if (c->vertical) {
-        pos->y_advance -= gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
-            gfnt_l_rel(base, gfnt_lu16(c, values))));
+        pos->y_advance = gfnt_add_clamp32(pos->y_advance,
+            -(int64_t)gfnt_gpos_round(c, gfnt_gpos_device_delta(c,
+                gfnt_l_rel(base, gfnt_lu16(c, values)))));
       }
       values += 2;
     }
@@ -369,31 +373,44 @@ static bool gfnt_gpos_pair(GFNT_LApply * c, size_t sub) {
   return false;
 }
 
-/** Undo the links of a cursive chain that is about to be re-parented. */
+/**
+ * Undo the links of a cursive chain that is about to be re-parented: each glyph
+ * comes to hang from the one that hung from it, at the opposite offset.
+ *
+ * A loop and not a recursion, since a chain is as long as the run.
+ */
 static void gfnt_gpos_reverse_cursive(GFNT_LPos * pos, size_t i,
     size_t new_parent, bool vertical) {
   int32_t chain = pos[i].attach_chain;
   uint8_t type = pos[i].attach_type;
-  size_t j;
+  int32_t offset = vertical ? pos[i].x_offset : pos[i].y_offset;
 
   if (!chain || !(type & GFNT_ATTACH_CURSIVE)) {
     return;
   }
   pos[i].attach_chain = 0;
-  j = (size_t)((int64_t)i + chain);
-  // Stop when the new parent is met on the old chain.
-  if (j == new_parent) {
-    return;
+  while (chain && (type & GFNT_ATTACH_CURSIVE)) {
+    size_t j = (size_t)((int64_t)i + chain);
+    GFNT_LPos next;
+
+    // Stop when the new parent is met on the old chain.
+    if (j == new_parent) {
+      return;
+    }
+    next = pos[j];
+    if (vertical) {
+      pos[j].x_offset = gfnt_saturate32(-(int64_t)offset);
+    }
+    else {
+      pos[j].y_offset = gfnt_saturate32(-(int64_t)offset);
+    }
+    pos[j].attach_chain = -chain;
+    pos[j].attach_type = type;
+    offset = vertical ? next.x_offset : next.y_offset;
+    chain = next.attach_chain;
+    type = next.attach_type;
+    i = j;
   }
-  gfnt_gpos_reverse_cursive(pos, j, new_parent, vertical);
-  if (vertical) {
-    pos[j].x_offset = -pos[i].x_offset;
-  }
-  else {
-    pos[j].y_offset = -pos[i].y_offset;
-  }
-  pos[j].attach_chain = -chain;
-  pos[j].attach_type = type;
 }
 
 static bool gfnt_gpos_cursive(GFNT_LApply * c, size_t sub) {
@@ -453,22 +470,28 @@ static bool gfnt_gpos_cursive(GFNT_LApply * c, size_t sub) {
   if (c->vertical) {
     // Vertical text is always shaped top to bottom: bottom to top is turned round
     // before and after.
-    b->pos[i].y_advance = gfnt_gpos_round(c, exit_y) + b->pos[i].y_offset;
-    d = gfnt_gpos_round(c, entry_y) + b->pos[j].y_offset;
-    b->pos[j].y_advance -= d;
-    b->pos[j].y_offset -= d;
+    b->pos[i].y_advance = gfnt_add_clamp32(b->pos[i].y_offset,
+        gfnt_gpos_round(c, exit_y));
+    d = gfnt_add_clamp32(b->pos[j].y_offset,
+        gfnt_gpos_round(c, entry_y));
+    b->pos[j].y_advance = gfnt_add_clamp32(b->pos[j].y_advance, -(int64_t)d);
+    b->pos[j].y_offset = gfnt_add_clamp32(b->pos[j].y_offset, -(int64_t)d);
   }
   else if (!c->rtl) {
-    b->pos[i].x_advance = gfnt_gpos_round(c, exit_x) + b->pos[i].x_offset;
-    d = gfnt_gpos_round(c, entry_x) + b->pos[j].x_offset;
-    b->pos[j].x_advance -= d;
-    b->pos[j].x_offset -= d;
+    b->pos[i].x_advance = gfnt_add_clamp32(b->pos[i].x_offset,
+        gfnt_gpos_round(c, exit_x));
+    d = gfnt_add_clamp32(b->pos[j].x_offset,
+        gfnt_gpos_round(c, entry_x));
+    b->pos[j].x_advance = gfnt_add_clamp32(b->pos[j].x_advance, -(int64_t)d);
+    b->pos[j].x_offset = gfnt_add_clamp32(b->pos[j].x_offset, -(int64_t)d);
   }
   else {
-    d = gfnt_gpos_round(c, exit_x) + b->pos[i].x_offset;
-    b->pos[i].x_advance -= d;
-    b->pos[i].x_offset -= d;
-    b->pos[j].x_advance = gfnt_gpos_round(c, entry_x) + b->pos[j].x_offset;
+    d = gfnt_add_clamp32(b->pos[i].x_offset,
+        gfnt_gpos_round(c, exit_x));
+    b->pos[i].x_advance = gfnt_add_clamp32(b->pos[i].x_advance, -(int64_t)d);
+    b->pos[i].x_offset = gfnt_add_clamp32(b->pos[i].x_offset, -(int64_t)d);
+    b->pos[j].x_advance = gfnt_add_clamp32(b->pos[j].x_offset,
+        gfnt_gpos_round(c, entry_x));
   }
   // The cross-direction adjustment: attach the child to the parent. Which of the
   // two glyphs is which depends on the lookup's right-to-left flag, because the
@@ -782,53 +805,79 @@ void gfnt_gpos_position_start(GFNT_LBuffer * b) {
   b->has_attachment = false;
 }
 
+/** Place glyph @p i, which hangs from @p j by @p type, once @p j is placed. */
+static void gfnt_gpos_place(GFNT_LPos * pos, size_t i, size_t j, uint8_t type,
+    bool rtl, bool vertical) {
+  size_t k;
+
+  if (type & GFNT_ATTACH_CURSIVE) {
+    if (vertical) {
+      pos[i].x_offset = gfnt_add_clamp32(pos[i].x_offset, pos[j].x_offset);
+    }
+    else {
+      pos[i].y_offset = gfnt_add_clamp32(pos[i].y_offset, pos[j].y_offset);
+    }
+    return;
+  }
+  pos[i].x_offset = gfnt_add_clamp32(pos[i].x_offset, pos[j].x_offset);
+  pos[i].y_offset = gfnt_add_clamp32(pos[i].y_offset, pos[j].y_offset);
+  if (j < i && !rtl) {
+    for (k = j; k < i; k++) {
+      pos[i].x_offset = gfnt_add_clamp32(pos[i].x_offset, -(int64_t)pos[k].x_advance);
+      pos[i].y_offset = gfnt_add_clamp32(pos[i].y_offset, -(int64_t)pos[k].y_advance);
+    }
+  }
+  else if (j < i) {
+    for (k = j + 1; k < i + 1; k++) {
+      pos[i].x_offset = gfnt_add_clamp32(pos[i].x_offset, pos[k].x_advance);
+      pos[i].y_offset = gfnt_add_clamp32(pos[i].y_offset, pos[k].y_advance);
+    }
+  }
+}
+
+/** A glyph on the chain gfnt_gpos_propagate() is walking; set nowhere else. */
+#define GFNT_ATTACH_WALKING 0x80u
+
 /**
  * Make an attachment's offset absolute: add the offset of the glyph it hangs
  * from, and take away the advances between the two, since the offset was
  * measured from the base's origin and the pen has moved on.
+ *
+ * What a glyph hangs from is placed first, and a cursive chain is as long as the
+ * run, so the way back is kept in the chain itself and not on the stack: walking
+ * out, each glyph's link is turned to point at the glyph it was reached from.
  */
 static void gfnt_gpos_propagate(GFNT_LPos * pos, size_t len, size_t i,
     bool rtl, bool vertical) {
   int32_t chain = pos[i].attach_chain;
-  uint8_t type = pos[i].attach_type;
-  size_t j;
-  size_t k;
 
-  if (!chain) {
-    return;
-  }
   pos[i].attach_chain = 0;
-  if (chain < 0 && (size_t)(-(int64_t)chain) > i) {
-    return;
+  while (chain) {
+    int64_t at = (int64_t)i + chain;
+    int32_t next;
+
+    if (at < 0 || at >= (int64_t)len) {
+      break;
+    }
+    if (pos[at].attach_type & GFNT_ATTACH_WALKING) {
+      // A chain that comes back to itself: the glyph is placed from where the
+      // other now is.
+      gfnt_gpos_place(pos, i, (size_t)at, pos[i].attach_type, rtl, vertical);
+      break;
+    }
+    pos[i].attach_type |= GFNT_ATTACH_WALKING;
+    next = pos[at].attach_chain;
+    pos[at].attach_chain = -chain;
+    i = (size_t)at;
+    chain = next;
   }
-  j = (size_t)((int64_t)i + chain);
-  if (j >= len) {
-    return;
-  }
-  gfnt_gpos_propagate(pos, len, j, rtl, vertical);
-  if (type & GFNT_ATTACH_CURSIVE) {
-    if (vertical) {
-      pos[i].x_offset += pos[j].x_offset;
-    }
-    else {
-      pos[i].y_offset += pos[j].y_offset;
-    }
-  }
-  else {
-    pos[i].x_offset += pos[j].x_offset;
-    pos[i].y_offset += pos[j].y_offset;
-    if (j < i && !rtl) {
-      for (k = j; k < i; k++) {
-        pos[i].x_offset -= pos[k].x_advance;
-        pos[i].y_offset -= pos[k].y_advance;
-      }
-    }
-    else if (j < i) {
-      for (k = j + 1; k < i + 1; k++) {
-        pos[i].x_offset += pos[k].x_advance;
-        pos[i].y_offset += pos[k].y_advance;
-      }
-    }
+  while (pos[i].attach_chain) {
+    size_t child = (size_t)((int64_t)i + pos[i].attach_chain);
+
+    pos[i].attach_chain = 0;
+    pos[child].attach_type &= (uint8_t)~GFNT_ATTACH_WALKING;
+    gfnt_gpos_place(pos, child, i, pos[child].attach_type, rtl, vertical);
+    i = child;
   }
 }
 

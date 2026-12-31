@@ -36,6 +36,7 @@
 
 #include <string.h>
 #include "layout.h"
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 
 #define GFNT_TAG_kern GFNT_TAG('k', 'e', 'r', 'n')
@@ -299,12 +300,12 @@ static bool gfnt_kern_format1(const GFNT_Reader * r, size_t machine, size_t end,
             *across = KERN_DETACHED;
           }
           else if (*across != KERN_DETACHED) {
-            *across += v;
+            *across = gfnt_add_clamp32(*across, v);
           }
         }
         else if (b->info[g].mask & kern_mask) {
-          b->pos[g].x_advance += v;
-          b->pos[g].x_offset += v;
+          b->pos[g].x_advance = gfnt_add_clamp32(b->pos[g].x_advance, v);
+          b->pos[g].x_offset = gfnt_add_clamp32(b->pos[g].x_offset, v);
         }
       }
       (void)values;
@@ -473,9 +474,9 @@ static void gfnt_kern_run(const GFNT_Reader * r, GFNT_LApply * c, GFNT_LBuffer *
 
           gfnt_lbuf_unsafe_range(b, i, j);
 
-          b->pos[i].x_advance += kern1;
-          b->pos[j].x_advance += kern2;
-          b->pos[j].x_offset += kern2;
+          b->pos[i].x_advance = gfnt_add_clamp32(b->pos[i].x_advance, kern1);
+          b->pos[j].x_advance = gfnt_add_clamp32(b->pos[j].x_advance, kern2);
+          b->pos[j].x_offset = gfnt_add_clamp32(b->pos[j].x_offset, kern2);
         }
         idx = j;
       }

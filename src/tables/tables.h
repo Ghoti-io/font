@@ -116,6 +116,12 @@ GFNT_Result gfnt_table_cached(const GFNT_Face * face, GFNT_Cached * state,
     void * storage, void * scratch, size_t size, GFNT_TableParse parse,
     void * context, GFNT_TableRelease release, GFNT_Error * error);
 
+/** The Macintosh Roman byte of a character; false when that encoding has none. */
+bool gfnt_name_mac_roman_byte(uint32_t codepoint, uint8_t * out_byte);
+
+/** Release a ::GFNT_PostNames. */
+void gfnt_post_names_release(const GFNT_Allocator * allocator, void * table);
+
 /** The `head` parser, for ::gfnt_table_cached(). */
 GFNT_Result gfnt_head_parse(const GFNT_Face * face, void * out,
     void * context,

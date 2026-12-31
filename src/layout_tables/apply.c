@@ -29,6 +29,7 @@
 
 #include <string.h>
 #include "layout.h"
+#include "../sfnt/sfnt.h"
 
 /* --- the skipping iterator --------------------------------------------- */
 
@@ -459,6 +460,9 @@ bool gfnt_l_context_apply(GFNT_LApply * c, size_t subtable) {
     for (i = 0; i < rules && !c->fault.bad; i++) {
       size_t rule = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
 
+      if (!gfnt_l_spend_rule(c)) {
+        return false;
+      }
       if (rule && gfnt_l_context_rule(c, rule, matcher)) {
         return true;
       }
@@ -607,6 +611,9 @@ bool gfnt_l_chain_context_apply(GFNT_LApply * c, size_t subtable) {
     for (i = 0; i < rules && !c->fault.bad; i++) {
       size_t rule = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
 
+      if (!gfnt_l_spend_rule(c)) {
+        return false;
+      }
       if (rule && gfnt_l_chain_rule(c, rule, &m, false)) {
         return true;
       }
@@ -646,6 +653,10 @@ bool gfnt_l_apply_subtables(GFNT_LApply * c, size_t lookup_offset) {
         gfnt_lu16(c, lookup_offset + 6 + 2 * (size_t)i));
     bool applied;
 
+    if (!gfnt_l_spend_rule(c)) {
+      return false;
+    }
+
     if (!subtable) {
       continue;
     }
@@ -656,6 +667,40 @@ bool gfnt_l_apply_subtables(GFNT_LApply * c, size_t lookup_offset) {
     }
   }
   return false;
+}
+
+/**
+ * Whether the subtables of an extension lookup all wrap one type, which the
+ * specification requires. A lookup that mixes them does nothing: its direction
+ * and how it moves the cursor are the type's, and a reverse subtable in a lookup
+ * that runs forward never moves the cursor at all.
+ */
+static bool gfnt_l_extension_is_uniform(GFNT_LApply * c, size_t offset,
+    uint16_t type, uint16_t count) {
+  uint16_t wrapped = 0;
+  uint16_t i;
+
+  if (type != (c->is_gpos ? 9 : 7)) {
+    return true;
+  }
+  for (i = 0; i < count && !c->fault.bad; i++) {
+    size_t subtable = gfnt_l_rel(offset,
+        gfnt_lu16(c, offset + 6 + 2 * (size_t)i));
+    uint16_t each;
+
+    if (!gfnt_l_spend_rule(c)) {
+      return false;
+    }
+    if (!subtable) {
+      continue;
+    }
+    each = gfnt_lu16(c, subtable + 2);
+    if (wrapped && each != wrapped) {
+      return false;
+    }
+    wrapped = each;
+  }
+  return true;
 }
 
 /** Load a lookup's flags and mark filtering set into the context. */
@@ -673,6 +718,9 @@ static bool gfnt_l_enter_lookup(GFNT_LApply * c, uint32_t lookup_index,
   props = flag;
   if (flag & GFNT_LF_USE_MARK_FILTERING_SET) {
     props |= (uint32_t)gfnt_lu16(c, offset + 6 + 2 * (size_t)count) << 16;
+  }
+  if (!gfnt_l_extension_is_uniform(c, offset, type, count)) {
+    return false;
   }
   c->lookup_props = props;
   c->lookup_index = lookup_index;
@@ -711,7 +759,9 @@ void gfnt_l_apply_lookup_to_buffer(GFNT_LApply * c, uint32_t lookup_index) {
       reverse = first && gfnt_lu16(c, first + 2) == 8;
     }
   }
-  c->nesting_left = GFNT_LAYOUT_MAX_NESTING;
+  c->nesting_max = c->face->limits.max_lookup_depth < GFNT_LAYOUT_MAX_NESTING
+      ? (uint32_t)c->face->limits.max_lookup_depth : GFNT_LAYOUT_MAX_NESTING;
+  c->nesting_left = c->nesting_max;
   if (!reverse) {
     if (!c->is_gpos) {
       gfnt_lbuf_clear_output(b);

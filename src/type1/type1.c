@@ -39,6 +39,7 @@
 #include "../sfnt/sfnt.h"
 #include "../tables/tables.h"
 #include "../core/buffer.h"
+#include "latin1_encoding.h"
 #include "type1.h"
 
 /** `eexec`'s key, and the four plaintext bytes it throws away. */
@@ -248,7 +249,10 @@ static GFNT_Result gfnt_type1_split_ps(const uint8_t * in, size_t length,
         GFNT_GLYPH_NONE, "copying a Type 1 program's cleartext");
   }
   // The single end-of-line after `eexec` is part of the token, not of the data.
-  while (start < length && gfnt_type1_space(in[start])) {
+  // Only blank, tab and the two line ends: a NUL or a form feed is white space to
+  // PostScript and may be the first byte of the ciphertext.
+  while (start < length && (in[start] == ' ' || in[start] == '\t'
+          || in[start] == '\r' || in[start] == '\n')) {
     start += 1;
   }
 
@@ -262,6 +266,7 @@ static GFNT_Result gfnt_type1_split_ps(const uint8_t * in, size_t length,
     size_t end = length;
     size_t zeros = 0;
     size_t zero_start = length;
+    size_t digits = 0;       // before the run of zeros, spaces not counted
 
     // Where the hex *ends* has to be found before any of it is decoded, because
     // what follows it is 512 ASCII zeros - and a zero is a hex digit. "Decode
@@ -290,16 +295,20 @@ static GFNT_Result gfnt_type1_split_ps(const uint8_t * in, size_t length,
         }
         zeros += 1;
         if (zeros >= 16) {
-          end = zero_start;
+          // Data whose last byte ends in 0 runs straight into the trailer, and
+          // its last digit is then the first of the run: two digits to a byte
+          // says whose it is.
+          end = zero_start + (digits & 1u);
           break;
         }
         continue;
       }
-      zeros = 0;
       if (gfnt_type1_hex(byte) < 0) {
         end = at;
         break;
       }
+      digits += zeros + 1u;
+      zeros = 0;
     }
 
     for (at = start; at < end; ++at) {
@@ -495,32 +504,37 @@ static bool gfnt_type1_delimiter(uint8_t byte) {
       || byte == '<' || byte == '>' || byte == '%';
 }
 
-/** `mantissa x 10^scale` in 16.16, saturated. */
-static int64_t gfnt_type1_fixed(int64_t mantissa, int scale) {
-  int64_t value = mantissa;
+/**
+ * A radix number, `8#101`: a base from 2 to 36, `#`, and digits of that base.
+ * False, and nothing written, for text that is not one.
+ */
+static bool gfnt_type1_radix(const uint8_t * text, size_t length,
+    int64_t * out) {
+  int64_t value = 0;
+  int base = 0;
+  size_t at = 0;
 
-  if (scale >= 0) {
-    int step;
-
-    for (step = 0; step < scale && step < 18; ++step) {
-      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
-    }
-    value = (int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE;
+  while (at < length && at < 2 && text[at] >= '0' && text[at] <= '9') {
+    base = base * 10 + (text[at] - '0');
+    at += 1;
   }
-  else {
-    int64_t divisor = 1;
-    int step;
-
-    for (step = 0; step < -scale && step < 18; ++step) {
-      divisor *= 10;
-    }
-    // Rounded half away from zero, which is section 5.2's one rule: the same
-    // arithmetic the CFF DICT real uses, because these are the same numbers
-    // written in a different alphabet.
-    value = ((int64_t)gfnt_saturate32(value) * GFNT_F16DOT16_ONE * 2 + divisor)
-        / (divisor * 2);
+  if (base < 2 || base > 36 || at + 1 >= length || text[at] != '#') {
+    return false;
   }
-  return value;
+  for (at += 1; at < length; ++at) {
+    const uint8_t byte = text[at];
+    int digit = byte >= '0' && byte <= '9' ? byte - '0'
+        : byte >= 'a' && byte <= 'z' ? byte - 'a' + 10
+        : byte >= 'A' && byte <= 'Z' ? byte - 'A' + 10 : 36;
+
+    if (digit >= base) {
+      return false;
+    }
+    // Past thirty-two bits it is no number PostScript has.
+    value = value > UINT32_MAX ? value : value * base + digit;
+  }
+  *out = value;
+  return true;
 }
 
 /** A number's text as 16.16, and as a whole number when it is one. */
@@ -531,6 +545,7 @@ static void gfnt_type1_number(const uint8_t * text, size_t length,
   int fraction_digits = 0;
   int exponent = 0;
   int exponent_sign = 1;
+  int dropped = 0;
   bool negative = false;
   bool saw_point = false;
   bool in_exponent = false;
@@ -541,6 +556,15 @@ static void gfnt_type1_number(const uint8_t * text, size_t length,
   if (at < length && (text[at] == '-' || text[at] == '+')) {
     negative = text[at] == '-';
     at += 1;
+  }
+  if (gfnt_type1_radix(text + at, length - at, &mantissa)) {
+    token->is_integer = true;
+    token->integer = negative ? -mantissa : mantissa;
+    value = gfnt_decimal_fixed(mantissa, 0);
+    token->real = (GFNT_F16Dot16)gfnt_saturate32(negative ? -value : value);
+    value = gfnt_decimal_fixed(mantissa, 3);
+    token->fine = gfnt_saturate32(negative ? -value : value);
+    return;
   }
   for (; at < length; ++at) {
     const uint8_t byte = text[at];
@@ -555,10 +579,14 @@ static void gfnt_type1_number(const uint8_t * text, size_t length,
       // number in a font program that needs more is not a coordinate.
       else if (digits < 18) {
         mantissa = mantissa * 10 + (byte - '0');
-        digits += 1;
-        if (saw_point) {
+        // A zero before the first digit is a place and not precision.
+        digits += mantissa != 0;
+        if (saw_point && fraction_digits < 100000) {
           fraction_digits += 1;
         }
+      }
+      else if (!saw_point && dropped < 1000) {
+        dropped += 1;
       }
       continue;
     }
@@ -569,10 +597,10 @@ static void gfnt_type1_number(const uint8_t * text, size_t length,
 
   token->is_integer = !saw_point && !in_exponent;
   token->integer = negative ? -mantissa : mantissa;
-  scale = exponent_sign * exponent - fraction_digits;
-  value = gfnt_type1_fixed(mantissa, scale);
+  scale = exponent_sign * exponent + dropped - fraction_digits;
+  value = gfnt_decimal_fixed(mantissa, scale);
   token->real = (GFNT_F16Dot16)gfnt_saturate32(negative ? -value : value);
-  value = gfnt_type1_fixed(mantissa, scale + 3);
+  value = gfnt_decimal_fixed(mantissa, scale + 3);
   token->fine = gfnt_saturate32(negative ? -value : value);
 }
 
@@ -807,7 +835,10 @@ static GFNT_Result gfnt_type1_binary(GFNT_Type1Parse * state, int64_t length,
   return GFNT_OK;
 }
 
-/** `/Encoding`: `StandardEncoding`, or `dup <code> /<name> put` repeated. */
+/**
+ * `/Encoding`: `StandardEncoding`, `ISOLatin1Encoding`, an array written out, or
+ * `dup <code> /<name> put` repeated.
+ */
 static GFNT_Result gfnt_type1_encoding(GFNT_Type1Parse * state,
     GFNT_Error * error) {
   GFNT_Type1Scan * scan = &state->scan;
@@ -820,6 +851,25 @@ static GFNT_Result gfnt_type1_encoding(GFNT_Type1Parse * state,
   if (token.kind == GFNT_T1_KEYWORD
       && gfnt_type1_is(scan, &token, "StandardEncoding")) {
     state->type1->encoding_is_standard = true;
+    return GFNT_OK;
+  }
+  if (token.kind == GFNT_T1_KEYWORD
+      && gfnt_type1_is(scan, &token, "ISOLatin1Encoding")) {
+    state->type1->encoding_is_latin1 = true;
+    return GFNT_OK;
+  }
+  // `[ /.notdef /A ... ]`, the array written out: each name is the next code's.
+  if (token.kind == GFNT_T1_OPEN_ARRAY) {
+    size_t code = 0;
+
+    while (gfnt_type1_token(scan, &token)
+        && token.kind != GFNT_T1_CLOSE_ARRAY) {
+      if (token.kind == GFNT_T1_NAME && code < 256) {
+        state->pending[code].offset = token.offset;
+        state->pending[code].length = token.length;
+        code += 1;
+      }
+    }
     return GFNT_OK;
   }
   // Otherwise an array being filled in, and the entries are what matter. The
@@ -1383,8 +1433,10 @@ GFNT_Result gfnt_type1_parse(const GFNT_Face * face, void * out,
   // in the cleartext and the other is behind eexec.
   for (at = 0; at < 256; ++at) {
     // `/Encoding StandardEncoding def` states the table by naming it.
-    if (type1->encoding_is_standard) {
-      const char * name = gfnt_cff_standard_encoding_name((uint8_t)at);
+    if (type1->encoding_is_standard || type1->encoding_is_latin1) {
+      const char * name = type1->encoding_is_standard
+          ? gfnt_cff_standard_encoding_name((uint8_t)at)
+          : gfnt_type1_latin1_encoding[at];
 
       if (name) {
         type1->encoding[at] = gfnt_type1_glyph_for_name(type1, base, name,

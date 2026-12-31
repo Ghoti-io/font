@@ -5265,6 +5265,11 @@ def build_woff2_stored(out):
     woff2_fixtures.build_woff2_stored(sys.modules[__name__], out)
 
 
+def build_woff2_short_loca(out):
+    import woff2_fixtures
+    woff2_fixtures.build_woff2_short_loca(sys.modules[__name__], out)
+
+
 def build_woff2_triplets(out):
     import woff2_fixtures
     woff2_fixtures.build_woff2_triplets(sys.modules[__name__], out)
@@ -5867,6 +5872,9 @@ FIXTURES = {
     "woff2-hmtx.woff2": (build_woff2_hmtx,
         "basic.ttf as a WOFF 2 whose hmtx is transformed too, written by fontTools: "
         "the bearings are kept because basic.ttf's are not its glyphs' xMin"),
+    "woff2-short-loca.woff2": (build_woff2_short_loca,
+        "A glyf of 128 glyphs of 1,022 bytes and a short loca, which reaches it "
+        "only when the glyphs are padded to two bytes and not to four"),
     "woff2-stored.woff2": (build_woff2_stored,
         "basic.ttf as a WOFF 2 with every table in its null transform - glyf and "
         "loca as version 3 - followed by a metadata block and a private block, "

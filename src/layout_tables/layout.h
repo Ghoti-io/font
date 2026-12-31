@@ -64,9 +64,15 @@ extern "C" {
 #define GFNT_LAYOUT_MAX_CONTEXT 64u
 /// How deep a lookup may nest another. HarfBuzz's HB_MAX_NESTING_LEVEL.
 #define GFNT_LAYOUT_MAX_NESTING 64u
-/// A buffer's operation budget is this times its length, but never under the minimum.
+/// A buffer's operation budget is this for each glyph (GFNT_Limits::max_ops_per_glyph
+/// where a face says otherwise, up to the most), and for so many glyphs at least.
 #define GFNT_LAYOUT_OPS_FACTOR 1024
-#define GFNT_LAYOUT_OPS_MINIMUM 16384
+#define GFNT_LAYOUT_OPS_MOST 1048576
+#define GFNT_LAYOUT_OPS_GLYPHS 16
+// The same for the subtables and rules tried, which need no operation to cost
+// time: so many for a run whatever its length, and so many more for each glyph.
+#define GFNT_LAYOUT_RULES_MINIMUM ((int64_t)1 << 21)
+#define GFNT_LAYOUT_RULES_FACTOR 65536
 /// The largest run this engine will shape. HarfBuzz's HB_BUFFER_MAX_LEN_DEFAULT.
 #define GFNT_LAYOUT_MAX_LEN 0x3FFFFFFFu
 /// A lookup may grow a run to this many times its length, but never to less than
@@ -162,6 +168,7 @@ typedef struct GFNT_LBuffer {
   size_t max_len;       ///< How long a lookup may make the run.
   bool has_attachment;
   int64_t max_ops;
+  int64_t max_rules;  ///< Subtables and rules that may still be tried; see gfnt_l_spend_rule().
   uint32_t serial;
 } GFNT_LBuffer;
 
@@ -213,8 +220,21 @@ typedef struct GFNT_LApply {
   bool is_gpos;
   bool rtl;
   bool vertical;       ///< The run is vertical: advances are y, cursive runs down.
+  uint32_t nesting_max;  ///< GFNT_Limits::max_lookup_depth, as this run has it.
   uint32_t nesting_left;
 } GFNT_LApply;
+
+/**
+ * Count one subtable or rule tried against the run's budget.
+ *
+ * Every offset in a lookup may name the same subtable, and every offset in a rule
+ * set the same rule, so a small table can ask for billions of comparisons at one
+ * glyph. A run whose budget is spent is shaped no further, as one that has spent
+ * its operations is.
+ */
+static inline bool gfnt_l_spend_rule(GFNT_LApply * c) {
+  return c->buf->max_rules-- > 0;
+}
 
 /// What a skipping iterator may do with a glyph.
 typedef enum { GFNT_SKIP_NO, GFNT_SKIP_YES, GFNT_SKIP_MAYBE } GFNT_Skip;
@@ -321,6 +341,10 @@ bool gfnt_aat_lookup(const GFNT_Reader * r, size_t lt, size_t num_glyphs,
 
 bool gfnt_lbuf_init(GFNT_LBuffer * b, const GFNT_Allocator * allocator,
     size_t length);
+
+/** The buffer's operation budget: @p per_glyph for each glyph it has now. */
+void gfnt_lbuf_set_ops(GFNT_LBuffer * b, size_t per_glyph);
+
 void gfnt_lbuf_free(GFNT_LBuffer * b);
 bool gfnt_lbuf_enlarge(GFNT_LBuffer * b, size_t size);
 /** Begin writing to the output: HarfBuzz's clear_output(). */
@@ -330,8 +354,9 @@ void gfnt_lbuf_sync(GFNT_LBuffer * b);
 bool gfnt_lbuf_move_to(GFNT_LBuffer * b, size_t i);
 bool gfnt_lbuf_next_glyph(GFNT_LBuffer * b);
 bool gfnt_lbuf_replace_glyph(GFNT_LBuffer * b, uint32_t glyph);
-/** Put @p info at index @p at, between lookups (the run has no output half). */
-bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info);
+/** Put @p count copies of @p info at index @p at, between lookups (the run has no output half). */
+bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info,
+    size_t count);
 bool gfnt_lbuf_output_glyph(GFNT_LBuffer * b, uint32_t glyph);
 bool gfnt_lbuf_skip_glyph(GFNT_LBuffer * b);
 bool gfnt_lbuf_delete_glyph(GFNT_LBuffer * b);

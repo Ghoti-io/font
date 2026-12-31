@@ -242,9 +242,12 @@ TEST(CmapFormat0, MapsSingleBytes) {
       {{1, 0, gfnttest::build_cmap_format0({{0x41, 7}, {0xFF, 9}})}}))});
 
   EXPECT_EQ(font.glyph(0x41), 7u);
-  EXPECT_EQ(font.glyph(0xFF), 9u);
+  // The subtable's bytes are Macintosh Roman's, whose 0xFF is a caron; that
+  // encoding has U+00FF too, at 0xD8, which this font does not map.
+  EXPECT_EQ(font.glyph(0x2C7), 9u);
+  EXPECT_EQ(font.glyph(0xFF), 0u);
   EXPECT_EQ(font.glyph(0x42), 0u);
-  EXPECT_EQ(font.glyph(0x100), 0u) << "the format cannot express it";
+  EXPECT_EQ(font.glyph(0x100), 0u) << "the encoding does not have it";
 }
 
 TEST(CmapFormat6, MapsATrimmedArray) {

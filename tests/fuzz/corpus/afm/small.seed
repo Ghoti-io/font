@@ -1,0 +1,34 @@
+StartFontMetrics 4.1
+FontName Seed
+FullName Seed Roman
+FamilyName Seed
+Weight Medium
+ItalicAngle -12.5
+IsFixedPitch false
+FontBBox -10 -200 1000 900
+UnderlinePosition -100
+UnderlineThickness 50
+EncodingScheme AdobeStandardEncoding
+CapHeight 700
+XHeight 450
+Ascender 750
+Descender -220
+StartCharMetrics 4
+C 32 ; WX 250 ; N space ; B 0 0 0 0 ;
+C 65 ; WX 722 ; N A ; B 15 0 706 674 ;
+C 102 ; WX 333 ; N f ; B 20 0 383 683 ; L i fi ; L l fl ;
+C -1 ; W0X 500 ; N Aacute ; B 15 0 706 890 ;
+EndCharMetrics
+StartKernData
+StartTrackKern 1
+TrackKern -1 6 0.5 72 -1.5
+EndTrackKern
+StartKernPairs 2
+KPX A f -40
+KP f A -20.5 0
+EndKernPairs
+EndKernData
+StartComposites 1
+CC Aacute 2 ; PCC A 0 0 ; PCC f 195 214 ;
+EndComposites
+EndFontMetrics

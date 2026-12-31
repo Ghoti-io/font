@@ -32,6 +32,7 @@
 #include <ghoti.io/font/macros.h>
 #include <stdio.h>
 #include <string.h>
+#include "featurevar_match.h"
 #include "../reader/reader.h"
 #include "../sfnt/sfnt.h"
 #include "../tables/tables.h"
@@ -43,6 +44,11 @@
 // a font that needs sixteen levels of and/or/not has not been seen; what the bound
 // is for is a table whose condition names itself.
 #define GFNT_FEATUREVAR_MAX_DEPTH 16u
+
+// And how many one question evaluates. Depth alone does not bound it: an and of
+// 255 conditions, each an and of the same 255, is 255 to the depth, in a table of
+// a kilobyte - and shaping asks for every run.
+#define GFNT_FEATUREVAR_MAX_CONDITIONS 65536u
 
 /** A layout table's FeatureVariations, once it has been found. */
 typedef struct GFNT_FeatureVariations {
@@ -135,6 +141,15 @@ GFNT_Result gfnt_face_feature_variations_count(const GFNT_Face * face,
   return result;
 }
 
+/** Take one condition from @p budget, and whether there was one to take. */
+static bool gfnt_condition_spend(size_t * budget) {
+  if (*budget == 0) {
+    return false;
+  }
+  *budget -= 1;
+  return true;
+}
+
 /**
  * Whether the condition at @p at in @p parent holds at the location.
  *
@@ -143,11 +158,16 @@ GFNT_Result gfnt_face_feature_variations_count(const GFNT_Face * face,
  */
 static GFNT_Result gfnt_condition_holds(const GFNT_Reader * parent,
     size_t offset, GFNT_Tag tag, const GFNT_F2Dot14 * coordinates,
-    size_t coordinate_count, unsigned depth, bool * out_holds,
+    size_t coordinate_count, unsigned depth, size_t * budget, bool * out_holds,
     GFNT_Error * error) {
   GFNT_Reader condition;
   uint16_t format = 0;
   GFNT_Result result;
+
+  if (!gfnt_condition_spend(budget)) {
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, offset, GFNT_GLYPH_NONE,
+        "more conditions than this library evaluates");
+  }
 
   if (depth > GFNT_FEATUREVAR_MAX_DEPTH) {
     return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, offset, GFNT_GLYPH_NONE,
@@ -180,16 +200,15 @@ static GFNT_Result gfnt_condition_holds(const GFNT_Reader * parent,
   }
   if (format == 3 || format == 4) {
     uint8_t count = 0;
-    bool all = true;
-    bool any = false;
 
     if (gfnt_reader_u8_at(&condition, 2, &count) != GFNT_OK) {
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, offset,
           GFNT_GLYPH_NONE, "an and/or condition cut short");
     }
-    for (size_t i = 0; i < count; ++i) {
+    // An and is settled by the first that fails, an or by the first that holds.
+    *out_holds = format == 3;
+    for (size_t i = 0; i < count && *out_holds == (format == 3); ++i) {
       uint8_t bytes[3];
-      bool holds = false;
 
       for (size_t k = 0; k < 3; ++k) {
         if (gfnt_reader_u8_at(&condition, 3u + 3u * i + k, &bytes[k])
@@ -200,14 +219,11 @@ static GFNT_Result gfnt_condition_holds(const GFNT_Reader * parent,
       }
       result = gfnt_condition_holds(&condition,
           ((size_t)bytes[0] << 16) | ((size_t)bytes[1] << 8) | bytes[2], tag,
-          coordinates, coordinate_count, depth + 1, &holds, error);
+          coordinates, coordinate_count, depth + 1, budget, out_holds, error);
       if (result != GFNT_OK) {
         return result;
       }
-      all = all && holds;
-      any = any || holds;
     }
-    *out_holds = format == 3 ? all : any;
     return GFNT_OK;
   }
   if (format == 5) {
@@ -222,7 +238,7 @@ static GFNT_Result gfnt_condition_holds(const GFNT_Reader * parent,
     }
     result = gfnt_condition_holds(&condition,
         ((size_t)bytes[0] << 16) | ((size_t)bytes[1] << 8) | bytes[2], tag,
-        coordinates, coordinate_count, depth + 1, &holds, error);
+        coordinates, coordinate_count, depth + 1, budget, &holds, error);
     if (result != GFNT_OK) {
       return result;
     }
@@ -278,6 +294,14 @@ static GFNT_Result gfnt_featurevar_condition_offset(const GFNT_Reader * set,
 GFNT_Result gfnt_face_feature_variations_match(const GFNT_Face * face,
     GFNT_Tag table, const GFNT_F2Dot14 * coordinates, size_t coordinate_count,
     size_t * out_record, GFNT_Error * error) {
+  return gfnt_featurevar_match(face, table, coordinates, coordinate_count,
+      false, out_record, error);
+}
+
+GFNT_Result gfnt_featurevar_match(const GFNT_Face * face, GFNT_Tag table,
+    const GFNT_F2Dot14 * coordinates, size_t coordinate_count, bool skip_unknown,
+    size_t * out_record, GFNT_Error * error) {
+  size_t budget = GFNT_FEATUREVAR_MAX_CONDITIONS;
   GFNT_FeatureVariations found;
   GFNT_Result result;
 
@@ -301,7 +325,12 @@ GFNT_Result gfnt_face_feature_variations_match(const GFNT_Face * face,
       result = gfnt_featurevar_condition_offset(&set, table, c, &offset, error);
       if (result == GFNT_OK) {
         result = gfnt_condition_holds(&set, offset, table, coordinates,
-            coordinate_count, 0, &holds, error);
+            coordinate_count, 0, &budget, &holds, error);
+        if (result == GFNT_ERR_UNSUPPORTED && skip_unknown) {
+          gfnt_error_clear(error);
+          holds = false;
+          result = GFNT_OK;
+        }
       }
     }
     if (result != GFNT_OK) {
@@ -482,10 +511,16 @@ GFNT_Result gfnt_face_feature_substitution_lookup(const GFNT_Face * face,
 
 /** One condition, printed as an expression; false-and-an-error on a bad table. */
 static GFNT_Result gfnt_condition_print(const GFNT_Reader * parent,
-    size_t offset, GFNT_Tag tag, unsigned depth, FILE * out, GFNT_Error * error) {
+    size_t offset, GFNT_Tag tag, unsigned depth, size_t * budget, FILE * out,
+    GFNT_Error * error) {
   GFNT_Reader condition;
   uint16_t format = 0;
   GFNT_Result result;
+
+  if (!gfnt_condition_spend(budget)) {
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, offset, GFNT_GLYPH_NONE,
+        "more conditions than this library evaluates");
+  }
 
   if (depth > GFNT_FEATUREVAR_MAX_DEPTH) {
     return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, offset, GFNT_GLYPH_NONE,
@@ -544,7 +579,7 @@ static GFNT_Result gfnt_condition_print(const GFNT_Reader * parent,
       }
       result = gfnt_condition_print(&condition,
           ((size_t)bytes[0] << 16) | ((size_t)bytes[1] << 8) | bytes[2], tag,
-          depth + 1, out, error);
+          depth + 1, budget, out, error);
       if (result != GFNT_OK) {
         return result;
       }
@@ -558,6 +593,7 @@ GFNT_Result gfnt_face_feature_variations_dump(const GFNT_Face * face,
     GFNT_Tag table, FILE * out) {
   GFNT_FeatureVariations found;
   GFNT_Result result;
+  size_t budget = GFNT_FEATUREVAR_MAX_CONDITIONS;
   char name[5];
 
   if (!out) {
@@ -602,7 +638,7 @@ GFNT_Result gfnt_face_feature_variations_dump(const GFNT_Face * face,
           || fprintf(out, "%s record %zu condition %zu: ", name, r, c) < 0) {
         return result != GFNT_OK ? result : GFNT_ERR_IO;
       }
-      result = gfnt_condition_print(&set, offset, table, 0, out, NULL);
+      result = gfnt_condition_print(&set, offset, table, 0, &budget, out, NULL);
       if (result != GFNT_OK || fputc('\n', out) == EOF) {
         return result != GFNT_OK ? result : GFNT_ERR_IO;
       }

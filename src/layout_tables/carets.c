@@ -33,7 +33,8 @@
 
 /** One `CaretValue`, in font units, or false when it says nothing. */
 static bool gfnt_caret_value(GFNT_LApply * c, const GFNT_Face * face,
-    size_t caret, uint32_t glyph, int vertical, int32_t * out) {
+    size_t caret, uint32_t glyph, int vertical, GFNT_Outline ** outline,
+    bool * loaded, int32_t * out) {
   uint32_t format = gfnt_lu16(c, caret);
 
   if (format == 1 || format == 3) {
@@ -50,23 +51,25 @@ static bool gfnt_caret_value(GFNT_LApply * c, const GFNT_Face * face,
     return true;
   }
   if (format == 2) {
-    GFNT_Outline * outline = NULL;
     GFNT_Point point;
-    bool found = false;
+    int32_t v;
 
-    if (gfnt_face_glyph_outline(face, glyph, c->variation, NULL, &outline, NULL)
-            == GFNT_OK) {
-      found = gfnt_outline_point_at(outline, gfnt_lu16(c, caret + 2), &point,
-                  NULL) == GFNT_OK;
-      if (found) {
-        // 26.6 to font units, nearest.
-        int32_t v = vertical ? point.y : point.x;
-
-        *out = (v + (v < 0 ? -32 : 32)) / 64;
+    // One load for all of the glyph's carets, not one for each.
+    if (!*loaded) {
+      *loaded = true;
+      if (gfnt_face_glyph_outline(face, glyph, c->variation, NULL, outline, NULL)
+          != GFNT_OK) {
+        *outline = NULL;
       }
     }
-    gfnt_outline_destroy(outline);
-    return found;
+    if (!*outline || gfnt_outline_point_at(*outline, gfnt_lu16(c, caret + 2),
+            &point, NULL) != GFNT_OK) {
+      return false;
+    }
+    // 26.6 to font units, nearest.
+    v = vertical ? point.y : point.x;
+    *out = (int32_t)(((int64_t)v + (v < 0 ? -32 : 32)) / 64);
+    return true;
   }
   return false;
 }
@@ -82,6 +85,8 @@ size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph,
   int32_t index;
   size_t count;
   size_t found = 0;
+  GFNT_Outline * outline = NULL;
+  bool loaded = false;
 
   if (!face) {
     return 0;
@@ -112,7 +117,8 @@ size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph,
     int32_t value = 0;
     size_t caret = gfnt_l_rel(entry, gfnt_lu16(&c, entry + 2 + 2 * i));
 
-    if (!caret || !gfnt_caret_value(&c, face, caret, glyph, vertical, &value)) {
+    if (!caret || !gfnt_caret_value(&c, face, caret, glyph, vertical,
+                      &outline, &loaded, &value)) {
       continue;
     }
     if (out && found < capacity) {
@@ -120,5 +126,6 @@ size_t gfnt_face_ligature_carets(const GFNT_Face * face, uint32_t glyph,
     }
     found++;
   }
+  gfnt_outline_destroy(outline);
   return found;
 }

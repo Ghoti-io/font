@@ -645,7 +645,7 @@ GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
         close_lookup(&c, i);
       }
     }
-    if (++rounds > limits->max_lookup_depth * 1024u + count) {
+    if (++rounds > limits->max_lookup_depth * 96u + count) {
       allocator->free_fn(allocator->ctx, c.active);
       return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, 0,
           GFNT_GLYPH_NONE, "the layout closure did not settle");

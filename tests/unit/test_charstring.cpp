@@ -1045,6 +1045,33 @@ TEST(Charstring, TypeOneFlexCollectsSevenPointsAndDrawsTwoCurves) {
   EXPECT_EQ(path[2], "cubic 350 150 400 150 450 100");
 }
 
+TEST(Charstring, AFlexPointMayBeAMoveAlongOneAxis) {
+  // hmoveto and vmoveto are rmoveto with a zero left out, in a flex as anywhere.
+  Program program;
+  program.num(0).num(600).op(kHsbw).num(100).num(100).op(kRmoveto)
+      .num(0).num(1).op2(kCallothersubr)
+      .num(50).op(kHmoveto).num(0).num(2).op2(kCallothersubr)
+      .num(50).op(kVmoveto).num(0).num(2).op2(kCallothersubr);
+  const int dx[5] = {50, 50, 50, 50, 50};
+  const int dy[5] = {-50, 0, 50, 0, -50};
+  for (int i = 0; i < 5; ++i) {
+    program.num(dx[i]).num(dy[i]).op(kRmoveto).num(0).num(2)
+        .op2(kCallothersubr);
+  }
+  program.num(50).num(400).num(100).num(3).num(0).op2(kCallothersubr)
+      .op2(kPop).op2(kPop).op2(kSetcurrentpoint).op(kEndchar);
+  GFNT_CharstringContext context = bare();
+  Drawn run;
+
+  ASSERT_EQ(run.go(program, &context, GFNT_CHARSTRING_TYPE1), GFNT_OK)
+      << run.error.message;
+  const std::vector<std::string> path = path_of(run.outline);
+  ASSERT_EQ(path.size(), 4u) << path[0];
+  EXPECT_EQ(path[0], "move 100 100");
+  EXPECT_EQ(path[1], "cubic 150 150 200 100 250 100");
+  EXPECT_EQ(path[2], "cubic 300 150 350 150 400 100");
+}
+
 TEST(Charstring, AFlexThatEndsEarlyIsCorrupt) {
   Program program;
   program.num(0).num(600).op(kHsbw).num(0).num(0).op(kRmoveto)

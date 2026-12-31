@@ -112,6 +112,10 @@ static GFNT_Result gfnt_stat_open(const GFNT_Face * face, GFNT_Reader * table,
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_STAT, 18,
         GFNT_GLYPH_NONE, "a STAT 1.1 with no room for its fallback name");
   }
+  if (header->axis_count > face->limits.max_axes) {
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, GFNT_TAG_STAT, 6,
+        GFNT_GLYPH_NONE, "a STAT with more design axes than max_axes");
+  }
   if (header->axis_count > 0 && header->axis_size < GFNT_STAT_AXIS_BYTES) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_STAT, 4,
         GFNT_GLYPH_NONE, "a STAT design axis record shorter than its fields");
@@ -279,6 +283,12 @@ static GFNT_Result gfnt_stat_value(const GFNT_Reader * table,
   }
   value.format = (GFNT_StatFormat)format;
   if (format == GFNT_STAT_MULTI) {
+    // A pair for each axis is all a place has. Values may share their bytes, so
+    // without this a small table costs its size for every one of them.
+    if (axis_or_count > header->axis_count) {
+      return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_STAT, at + 2,
+          GFNT_GLYPH_NONE, "a STAT axis value of more axes than the table has");
+    }
     value.pair_count = axis_or_count;
     // Each pair's axis is checked here, so that a value that comes back has axes
     // that exist and nobody who reads its pairs has to ask again.

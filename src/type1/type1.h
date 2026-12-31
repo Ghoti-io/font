@@ -153,6 +153,7 @@ typedef struct GFNT_Type1 {
    */
   uint32_t encoding[256];
   bool encoding_is_standard; ///< Whether it said `StandardEncoding`.
+  bool encoding_is_latin1;   ///< Whether it said `ISOLatin1Encoding`.
 
   /**
    * The Private dictionary's hint parameters: `/BlueValues` and the other zones, `/StdHW`, `/StemSnapH`,

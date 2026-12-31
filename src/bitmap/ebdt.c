@@ -388,6 +388,7 @@ typedef struct GFNT_EbdtRead {
   size_t subtable_count;
   const GFNT_Reader * data;     ///< `EBDT` from its start, including the version.
   GFNT_BitmapBuild * build;
+  size_t * placed;              ///< Components drawn so far, over the whole strike.
 } GFNT_EbdtRead;
 
 /** Whether an image format's data is a list of other glyphs rather than rows. */
@@ -605,8 +606,7 @@ static GFNT_Result gfnt_ebdt_paint(const GFNT_EbdtRead * read, uint32_t glyph,
         "an EBDT composite claiming more components than its length holds");
   }
 
-  here.parent = chain;
-  here.glyph = glyph;
+  gfnt_glyph_chain_open(&here, chain, glyph, read->placed);
   for (uint16_t index = 0; index < components; ++index) {
     uint16_t component = 0;
     int8_t dx = 0;
@@ -623,6 +623,13 @@ static GFNT_Result gfnt_ebdt_paint(const GFNT_EbdtRead * read, uint32_t glyph,
           glyph,
           "an EBDT composite that includes itself, directly or through another "
           "glyph");
+    }
+    // The whole strike is read at once, so what is bounded is all of it: a glyph
+    // is made of a few components, and sixteen each is more than any script's.
+    if ((*read->placed)++ / 16u >= read->face->limits.max_glyphs) {
+      return gfnt_error_set(error, GFNT_ERR_LIMIT, GFNT_TAG_EBDT, offset,
+          glyph, "an EBDT strike whose composites place more components than "
+          "sixteen for each glyph of max_glyphs");
     }
     result = gfnt_ebdt_paint(read, component, x + dx, y + dy, canvas,
         canvas_stride, canvas_width, canvas_height, &here, depth + 1, error);
@@ -742,6 +749,7 @@ GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
   uint32_t version = 0;
   size_t glyphs = 0;
   size_t corrupt = 0;
+  size_t placed = 0;
 
   gfnt_error_clear(&glyph_error);
 
@@ -773,6 +781,7 @@ GFNT_Result gfnt_ebdt_read_strike(const GFNT_Face * face,
   read.subtable_count = subtable_count;
   read.data = &data;
   read.build = build;
+  read.placed = &placed;
 
   // Every glyph of the face gets a record, present or not, so that a lookup is an
   // index rather than a search - the strike is sparse over the face and the

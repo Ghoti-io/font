@@ -302,6 +302,9 @@ static bool gfnt_gsub_ligature(GFNT_LApply * c, size_t sub) {
   }
   ligatures = gfnt_lu16(c, set);
   for (i = 0; i < ligatures && !c->fault.bad; i++) {
+    if (!gfnt_l_spend_rule(c)) {
+      return false;
+    }
     size_t lig = gfnt_l_rel(set, gfnt_lu16(c, set + 2 + 2 * (size_t)i));
     uint32_t lig_glyph;
     uint32_t count;
@@ -348,7 +351,7 @@ static bool gfnt_gsub_reverse_chain(GFNT_LApply * c, size_t sub) {
   GFNT_Matcher cover = {GFNT_MATCH_COVERAGE, (uint32_t)sub};
 
   // A reverse lookup cannot be called from another lookup.
-  if (c->nesting_left != GFNT_LAYOUT_MAX_NESTING) {
+  if (c->nesting_left != c->nesting_max) {
     return false;
   }
   if (gfnt_lu16(c, sub) != 1) {

@@ -30,6 +30,7 @@
 #include "../layout_tables/layout.h"
 #include "../sfnt/sfnt.h"
 #include "../tables/tables.h"
+#include "../var/featurevar_match.h"
 #include "plan.h"
 
 void * gfnt_vec_grow(const GFNT_Allocator * a, void * data, size_t * capacity,
@@ -759,8 +760,8 @@ static GFNT_Result gfnt_plan_open_table(const GFNT_Face * face, GFNT_Tag table,
     const GFNT_F2Dot14 * coords = variation ? variation->coords : NULL;
     size_t coord_count = coords ? variation->count : 0;
 
-    result = gfnt_face_feature_variations_match(face, table, coords,
-        coord_count, &found, error);
+    result = gfnt_featurevar_match(face, table, coords, coord_count, true,
+        &found, error);
     if (result != GFNT_OK) {
       return result;
     }

@@ -43,6 +43,7 @@
 #include <ghoti.io/image/raster.h>
 #include <ghoti.io/image/stream.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 #include "colorstrike.h"
 #include "eblc.h"
@@ -524,7 +525,7 @@ static GFNT_Result gfnt_color_decode(const GFNT_Face * face,
     .height = height,
     .stride = (size_t)width * 4u * sample,
     .bearing_x = image->bearing_x,
-    .bearing_y = image->origin_y + (int32_t)height,
+    .bearing_y = gfnt_add_clamp32(image->origin_y, height),
     .advance = image->advance,
     .bits_per_channel = deep ? 16 : 8,
     .premultiplied = false,

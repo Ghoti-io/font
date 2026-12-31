@@ -154,6 +154,7 @@ const std::vector<Entry> & every_fixture() {
       // source.
       {"woff2-basic.woff2", kNumGlyphs},
       {"woff2-hmtx.woff2", kNumGlyphs},
+      {"woff2-short-loca.woff2", 128},
       {"woff2-stored.woff2", kNumGlyphs},
       {"woff2-triplets.woff2", 12},
       {"woff2-triplets-source.ttf", 12},

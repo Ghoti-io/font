@@ -31,8 +31,9 @@
  *
  * What is read is the Adobe Font Metrics File Format Specification 4.1's horizontal-writing
  * data: the header's global keys, every character's code, widths, name, box and ligatures,
- * and the pair kerning (`KP`, `KPX`, `KPH`, `KPY`). Vertical writing (`StartDirection 1`),
- * track kerning, composite characters and the other global keys are accepted and skipped:
+ * and the pair kerning (`KP`, `KPX`). Vertical writing (`StartDirection 1`),
+ * pairs that move only the pen's height (`KPY`) or name their characters in hexadecimal
+ * (`KPH`), track kerning, composite characters and the other global keys are accepted and skipped:
  * a file that has them is read, and they are not offered. Like `write.h` this is not part
  * of the `font.h` umbrella.
  */

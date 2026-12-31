@@ -776,6 +776,7 @@ $(APP_DIR)/examples/%$(EXE_EXTENSION): examples/%.c $(APP_DIR)/$(STATIC_TARGET) 
 .PHONY: all-debug install-debug test-debug test-valgrind-debug test-watch-debug uninstall-debug watch-debug
 # Fuzz commands
 .PHONY: fuzz-hint fuzz-run-hint
+.PHONY: fuzz-instance fuzz-run-instance fuzz-face fuzz-run-face fuzz-afm fuzz-run-afm
 .PHONY: fuzz fuzz-clean fuzz-sfnt fuzz-cmap fuzz-glyf fuzz-raster
 .PHONY: fuzz-gvar fuzz-variation fuzz-run-gvar fuzz-run-variation
 .PHONY: fuzz-cff2 fuzz-run-cff2 fuzz-metvar fuzz-run-metvar fuzz-vartables fuzz-run-vartables
@@ -2437,8 +2438,15 @@ $(eval $(call fuzz-rule,fuzz_type1,type1))
 # input either.
 $(eval $(call fuzz-rule,fuzz_bitmap,bitmap))
 $(eval $(call fuzz-rule,fuzz_scene,scene))
+# fuzz_instance takes a location and a variable font, and checks that the static instance written loads again.
+$(eval $(call fuzz-rule,fuzz_instance,instance))
+# fuzz_face takes a whole font and asks it everything the harnesses above do not - `MATH`, `COLR`, names, codes, CIDs,
+# strike images - loaded in the ordinary way or as a damaged font, and hands it to every writer.
+$(eval $(call fuzz-rule,fuzz_face,face))
+$(eval $(call fuzz-rule,fuzz_afm,afm))
 
-FUZZERS := sfnt cmap glyf raster cff cff2 charstring type1 bitmap gvar variation metvar vartables shape subset fontset svg scene
+FUZZERS := sfnt cmap glyf raster cff cff2 charstring type1 bitmap gvar variation metvar vartables shape subset fontset svg scene \
+	hint instance face afm
 
 fuzz: ## Build and run every fuzzer for $(FUZZ_TIME) seconds each
 fuzz: $(addprefix fuzz-run-,$(FUZZERS))

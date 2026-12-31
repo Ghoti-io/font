@@ -193,6 +193,16 @@ typedef struct GFNT_CffCidMap {
   uint32_t count;    ///< One past the largest CID the charset names.
 } GFNT_CffCidMap;
 
+/** The charset a font states for itself, walked once and memoised in the face. */
+typedef struct GFNT_CffCharset {
+  uint32_t * sids;     ///< Each glyph's SID or CID, @p count of them; glyph 0's is 0.
+  uint32_t count;      ///< How many glyphs the charset reaches.
+  GFNT_Result stopped; ///< ::GFNT_OK, or why it stopped short of the rest.
+} GFNT_CffCharset;
+
+/** Release a ::GFNT_CffCharset. */
+void gfnt_cff_charset_release(const GFNT_Allocator * allocator, void * table);
+
 /**
  * The glyph a CID-keyed font draws for a CID, 0 when it has none. The caller
  * has established that the face is CID-keyed.

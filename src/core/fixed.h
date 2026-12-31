@@ -167,6 +167,20 @@ static inline int64_t gfnt_ceil_div(int64_t numerator, int64_t denominator) {
   return quotient;
 }
 
+/** Add two positions a font states, saturating: a font chooses both. */
+static inline int32_t gfnt_add_clamp32(int32_t a, int64_t b) {
+  return gfnt_saturate32((int64_t)a + gfnt_clamp64(b));
+}
+
+/**
+ * `mantissa x 10^scale` in 16.16, rounded half away from zero, its whole part
+ * saturated to an int32: a decimal number as a font program writes one.
+ *
+ * @param mantissa The digits, not negative and at most eighteen of them.
+ * @param scale The power of ten.
+ */
+int64_t gfnt_decimal_fixed(int64_t mantissa, int scale);
+
 #ifdef __cplusplus
 }
 #endif

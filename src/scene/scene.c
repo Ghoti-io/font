@@ -167,13 +167,6 @@ static GFNT_Result gfnt_scene_from(GSHSCENE_Result r) {
   }
 }
 
-static GSHSCENE_Result gfnt_scene_geometry(GSHGEOM_Result r) {
-  return r == GSHGEOM_OK ? GSHSCENE_OK
-      : r == GSHGEOM_ERR_OOM ? GSHSCENE_ERR_OOM
-      : r == GSHGEOM_ERR_LIMIT ? GSHSCENE_ERR_LIMIT
-      : GSHSCENE_ERR_INVALID;
-}
-
 // --- the scene font ---------------------------------------------------------
 
 static void gfnt_scene_font_retain(GFNT_SceneFont * font) {

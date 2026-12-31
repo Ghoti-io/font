@@ -264,6 +264,23 @@ static size_t gfnt_name_utf8(uint32_t codepoint, char * out) {
   return 4;
 }
 
+bool gfnt_name_mac_roman_byte(uint32_t codepoint, uint8_t * out_byte) {
+  // The first table is Roman; make_vectors.py puts it there.
+  const uint16_t * high = gfnt_mac_high[0];
+
+  if (codepoint < 0x80) {
+    *out_byte = (uint8_t)codepoint;
+    return true;
+  }
+  for (size_t i = 0; i < 128; ++i) {
+    if (high[i] == codepoint) {
+      *out_byte = (uint8_t)(0x80 + i);
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Decode a record's bytes, counting when @p out is NULL and writing when it is
  * not. Both passes walk the same predicate, which is why they are one

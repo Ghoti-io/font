@@ -702,6 +702,17 @@ GFNT_Result gfnt_face_glyph_in_file(const GFNT_Face * face,
     return result;
   }
 
+  // A Macintosh Roman subtable is indexed by that encoding's bytes, which are
+  // Unicode's characters only up to 0x7F.
+  if (best.platform_id == GFNT_PLATFORM_MACINTOSH && best.encoding_id == 0) {
+    uint8_t byte = 0;
+
+    if (!gfnt_name_mac_roman_byte(codepoint, &byte)) {
+      *out_glyph = 0;
+      return GFNT_OK;
+    }
+    codepoint = byte;
+  }
   result = gfnt_cmap_lookup(face, &best, codepoint, out_glyph, error);
   if (result != GFNT_OK) {
     return result;

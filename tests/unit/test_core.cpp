@@ -54,8 +54,8 @@ TEST(Limits, DefaultsAreTheDocumentedOnes) {
   EXPECT_EQ(limits.max_strikes, 256u);
   EXPECT_EQ(limits.max_name_records, 4096u);
   EXPECT_EQ(limits.max_axes, 64u);
-  EXPECT_EQ(limits.max_lookup_depth, 6u) << "matches HarfBuzz";
-  EXPECT_EQ(limits.max_ops_per_glyph, 64u);
+  EXPECT_EQ(limits.max_lookup_depth, 64u) << "matches HarfBuzz";
+  EXPECT_EQ(limits.max_ops_per_glyph, 1024u);
   EXPECT_EQ(limits.max_paint_depth, 64u);
   EXPECT_EQ(limits.max_run_bytes, (size_t)16 * 1024 * 1024);
   EXPECT_EQ(limits.max_line_length, 4096u);

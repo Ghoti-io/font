@@ -95,3 +95,46 @@ int32_t gfnt_f26dot6_ceil(GFNT_F26Dot6 value) {
   }
   return (int32_t)quotient;
 }
+
+int64_t gfnt_decimal_fixed(int64_t mantissa, int scale) {
+  int64_t divisor = 1;
+  int64_t whole;
+  int64_t rest;
+  int64_t fraction = 0;
+
+  for (; scale > 0 && mantissa != 0 && mantissa <= INT32_MAX; --scale) {
+    mantissa *= 10;
+  }
+  if (scale >= 0) {
+    return (int64_t)gfnt_saturate32(mantissa) * GFNT_F16DOT16_ONE;
+  }
+  // Ten to the eighteenth is the largest power an int64 can double, and a digit
+  // below it is too small to be seen in the result.
+  for (; scale < -18 && mantissa != 0; ++scale) {
+    mantissa /= 10;
+  }
+  if (mantissa == 0) {
+    return 0;
+  }
+  for (; scale < 0; ++scale) {
+    divisor *= 10;
+  }
+  // The whole part is saturated and the digits are not: a number with more
+  // digits than an int32 holds is still a small one when most follow the point.
+  whole = gfnt_saturate32(mantissa / divisor);
+  rest = mantissa % divisor;
+  // Sixteen steps of long division, each of which fits where `rest * 65536`
+  // does not.
+  for (int bit = 0; bit < 16; ++bit) {
+    rest *= 2;
+    fraction *= 2;
+    if (rest >= divisor) {
+      rest -= divisor;
+      fraction += 1;
+    }
+  }
+  if (rest * 2 >= divisor) {
+    fraction += 1;
+  }
+  return whole * GFNT_F16DOT16_ONE + fraction;
+}

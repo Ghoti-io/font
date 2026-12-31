@@ -337,10 +337,14 @@ typedef struct GFNT_Limits {
   size_t max_strikes;         ///< Bitmap strikes per face. 256.
   size_t max_name_records;    ///< `name` table records. 4,096.
   size_t max_axes;            ///< Variation axes. 64.
-  size_t max_lookup_depth;    ///< Nested GSUB/GPOS lookups. 6.
-  size_t max_ops_per_glyph;   ///< Substitutions at one position. 64.
+  size_t max_lookup_depth;    ///< Nested GSUB/GPOS lookups. 64.
+  /**
+   * Nested lookups and state machine steps a run may take for each of its
+   * characters, and never fewer than for sixteen of them. 1,024.
+   */
+  size_t max_ops_per_glyph;
   size_t max_paint_depth;     ///< COLR v1 paint graph depth. 64.
-  size_t max_run_bytes;       ///< Text handed to one shaping call. 16 MiB.
+  size_t max_run_bytes;       ///< Text (four bytes a character) in one shaping call. 16 MiB.
   size_t max_line_length;     ///< BDF and .hex line length. 4,096.
 } GFNT_Limits;
 

@@ -27,6 +27,7 @@
 #include <ghoti.io/font/metrics.h>
 #include <ghoti.io/font/outline.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../tables/tables.h"
 #include "fallback.h"
 
@@ -230,32 +231,32 @@ static void gfnt_position_mark(const GFNT_Face * face, GFNT_LBuffer * buf,
     case GFNT_CCC_DOUBLE_ABOVE:
       // Only in horizontal text: vertical text centres the mark like any other.
       if (ltr > 0) {
-        pos->x_offset += base->x_bearing + base->width - mark.width / 2
-            - mark.x_bearing;
+        pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing + base->width - mark.width / 2
+            - mark.x_bearing);
         break;
       }
       if (ltr < 0) {
-        pos->x_offset += base->x_bearing - mark.width / 2 - mark.x_bearing;
+        pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing - mark.width / 2 - mark.x_bearing);
         break;
       }
-      pos->x_offset += base->x_bearing + (base->width - mark.width) / 2
-          - mark.x_bearing;
+      pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing + ((int64_t)base->width - mark.width) / 2
+          - mark.x_bearing);
       break;
     case GFNT_CCC_ATTACHED_BELOW_LEFT:
     case GFNT_CCC_BELOW_LEFT:
     case GFNT_CCC_ABOVE_LEFT:
-      pos->x_offset += base->x_bearing - mark.x_bearing;
+      pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing - mark.x_bearing);
       break;
     case GFNT_CCC_ATTACHED_ABOVE_RIGHT:
     case GFNT_CCC_BELOW_RIGHT:
     case GFNT_CCC_ABOVE_RIGHT:
-      pos->x_offset += base->x_bearing + base->width - mark.width
-          - mark.x_bearing;
+      pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing + base->width - mark.width
+          - mark.x_bearing);
       break;
     default:
       // Centre it.
-      pos->x_offset += base->x_bearing + (base->width - mark.width) / 2
-          - mark.x_bearing;
+      pos->x_offset = gfnt_saturate32((int64_t)base->x_bearing + ((int64_t)base->width - mark.width) / 2
+          - mark.x_bearing);
       break;
   }
 
@@ -264,39 +265,41 @@ static void gfnt_position_mark(const GFNT_Face * face, GFNT_LBuffer * buf,
     case GFNT_CCC_BELOW_LEFT:
     case GFNT_CCC_BELOW:
     case GFNT_CCC_BELOW_RIGHT:
-      base->height -= y_gap;
+      base->height = gfnt_add_clamp32(base->height, -(int64_t)y_gap);
       // fall through
     case GFNT_CCC_ATTACHED_BELOW_LEFT:
     case GFNT_CCC_ATTACHED_BELOW:
-      pos->y_offset = base->y_bearing + base->height - mark.y_bearing;
+      pos->y_offset = gfnt_saturate32((int64_t)base->y_bearing + base->height
+          - mark.y_bearing);
       // Never shift a mark below the base up.
       if ((y_gap > 0) == (pos->y_offset > 0)) {
-        base->height -= pos->y_offset;
+        base->height = gfnt_add_clamp32(base->height, -(int64_t)pos->y_offset);
         pos->y_offset = 0;
       }
-      base->height += mark.height;
+      base->height = gfnt_add_clamp32(base->height, mark.height);
       break;
     case GFNT_CCC_DOUBLE_ABOVE:
     case GFNT_CCC_ABOVE_LEFT:
     case GFNT_CCC_ABOVE:
     case GFNT_CCC_ABOVE_RIGHT:
-      base->y_bearing += y_gap;
-      base->height -= y_gap;
+      base->y_bearing = gfnt_add_clamp32(base->y_bearing, y_gap);
+      base->height = gfnt_add_clamp32(base->height, -(int64_t)y_gap);
       // fall through
     case GFNT_CCC_ATTACHED_ABOVE:
     case GFNT_CCC_ATTACHED_ABOVE_RIGHT:
-      pos->y_offset = base->y_bearing - (mark.y_bearing + mark.height);
+      pos->y_offset = gfnt_saturate32((int64_t)base->y_bearing - mark.y_bearing
+          - mark.height);
       // Do not shift a mark above the base down too far.
       if ((y_gap > 0) != (pos->y_offset > 0)) {
         int32_t correction = -pos->y_offset / 2;
 
-        base->y_bearing += correction;
-        base->height -= correction;
-        pos->y_offset += correction;
+        base->y_bearing = gfnt_add_clamp32(base->y_bearing, correction);
+        base->height = gfnt_add_clamp32(base->height, -(int64_t)correction);
+        pos->y_offset = gfnt_add_clamp32(pos->y_offset, correction);
       }
       // The box now reaches as high as the mark does.
-      base->y_bearing -= mark.height;
-      base->height += mark.height;
+      base->y_bearing = gfnt_add_clamp32(base->y_bearing, -(int64_t)mark.height);
+      base->height = gfnt_add_clamp32(base->height, mark.height);
       break;
     default:
       break;
@@ -310,8 +313,10 @@ static void gfnt_zero_mark_advances(GFNT_LBuffer * buf, size_t start,
   for (i = start; i < end; i++) {
     if (buf->info[i].gc == 17 /* GUNI_GC_NONSPACING_MARK */) {
       if (adjust) {
-        buf->pos[i].x_offset -= buf->pos[i].x_advance;
-        buf->pos[i].y_offset -= buf->pos[i].y_advance;
+        buf->pos[i].x_offset = gfnt_add_clamp32(buf->pos[i].x_offset,
+            -(int64_t)buf->pos[i].x_advance);
+        buf->pos[i].y_offset = gfnt_add_clamp32(buf->pos[i].y_offset,
+            -(int64_t)buf->pos[i].y_advance);
       }
       buf->pos[i].x_advance = 0;
       buf->pos[i].y_advance = 0;
@@ -351,7 +356,7 @@ static void gfnt_position_around_base(const GFNT_Face * face,
     gfnt_zero_mark_advances(buf, base + 1, end, adjust);
     return;
   }
-  base_extents.y_bearing += buf->pos[base].y_offset;
+  base_extents.y_bearing = gfnt_add_clamp32(base_extents.y_bearing, buf->pos[base].y_offset);
   // The advance stands in for the width: better generally, and it works for a
   // glyph with no ink.
   (void)gfnt_shape_advance(face, info[base].glyph, variation, &advance);
@@ -361,8 +366,8 @@ static void gfnt_position_around_base(const GFNT_Face * face,
   lig_id = gfnt_l_lig_id(&info[base]);
   num_components = (int32_t)gfnt_l_lig_num_comps(&info[base]);
   if (forward) {
-    x_offset -= buf->pos[base].x_advance;
-    y_offset -= buf->pos[base].y_advance;
+    x_offset = gfnt_add_clamp32(x_offset, -(int64_t)buf->pos[base].x_advance);
+    y_offset = gfnt_add_clamp32(y_offset, -(int64_t)buf->pos[base].y_advance);
   }
   component = base_extents;
   cluster = base_extents;
@@ -403,16 +408,16 @@ static void gfnt_position_around_base(const GFNT_Face * face,
           vertical ? 0 : (forward && horizontal_ltr) ? 1 : -1);
       buf->pos[i].x_advance = 0;
       buf->pos[i].y_advance = 0;
-      buf->pos[i].x_offset += x_offset;
-      buf->pos[i].y_offset += y_offset;
+      buf->pos[i].x_offset = gfnt_add_clamp32(buf->pos[i].x_offset, x_offset);
+      buf->pos[i].y_offset = gfnt_add_clamp32(buf->pos[i].y_offset, y_offset);
     }
     else if (forward) {
-      x_offset -= buf->pos[i].x_advance;
-      y_offset -= buf->pos[i].y_advance;
+      x_offset = gfnt_add_clamp32(x_offset, -(int64_t)buf->pos[i].x_advance);
+      y_offset = gfnt_add_clamp32(y_offset, -(int64_t)buf->pos[i].y_advance);
     }
     else {
-      x_offset += buf->pos[i].x_advance;
-      y_offset += buf->pos[i].y_advance;
+      x_offset = gfnt_add_clamp32(x_offset, buf->pos[i].x_advance);
+      y_offset = gfnt_add_clamp32(y_offset, buf->pos[i].y_advance);
     }
   }
 }

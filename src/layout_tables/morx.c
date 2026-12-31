@@ -437,6 +437,7 @@ static void ligature(Driver * d, size_t entry) {
 static bool insert_glyphs(Driver * d, size_t at, size_t src_glyph_index,
     size_t count, size_t cluster_from) {
   GFNT_LBuffer * b = d->c->buf;
+  GFNT_LInfo info;
   size_t i;
 
   // All of the glyphs or none: the array must lie in the table.
@@ -453,23 +454,16 @@ static bool insert_glyphs(Driver * d, size_t at, size_t src_glyph_index,
   if (d->c->bad) {
     return false;
   }
+  // The gap is opened once for all of them: one at a time, each would move the
+  // rest of the run again.
+  info = b->info[cluster_from];
+  info.lig_props = 0;
+  if (!gfnt_lbuf_insert(b, at, &info, count)) {
+    b->oom = true;
+    return false;
+  }
   for (i = 0; i < count; i++) {
-    GFNT_LInfo info;
-    uint16_t glyph = u16(d->c, base + 2 * i);
-
-    if (d->c->bad) {
-      return false;
-    }
-    info = b->info[cluster_from];
-    info.glyph = glyph;
-    info.lig_props = 0;
-    if (!gfnt_lbuf_insert(b, at + i, &info)) {
-      b->oom = true;
-      return false;
-    }
-    if (cluster_from >= at + i) {
-      cluster_from++;
-    }
+    b->info[at + i].glyph = u16(d->c, base + 2 * i);
   }
   return true;
 }

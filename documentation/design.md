@@ -358,8 +358,8 @@ the host would be caught.
 | composite glyph nesting | 16 | `GFNT_Limits::max_composite_depth`; `maxp` is not consulted |
 | charstring subroutine depth | 10 | Type 2 specification, appendix B; `GFNT_Limits` cannot raise it |
 | charstring operand stack | 48 (Type 2), 513 (`CFF2`) | the specifications |
-| `GSUB`/`GPOS` nested lookups | 6 | `GFNT_Limits::max_lookup_depth`; matches HarfBuzz |
-| substitutions per glyph position | 64 | `GFNT_Limits::max_ops_per_glyph`, the loop guard for a recursive font |
+| `GSUB`/`GPOS` nested lookups | 64 | `GFNT_Limits::max_lookup_depth`; matches HarfBuzz |
+| nested lookups and state machine steps per character | 1,024 | `GFNT_Limits::max_ops_per_glyph`, the loop guard for a recursive font |
 | `COLR` v1 paint graph depth | 64 | `GFNT_Limits::max_paint_depth` |
 | `EBDT` composite bitmap components | 16 | as composites |
 
@@ -3296,7 +3296,7 @@ queries - a glyph's advance, a name record - allocate nothing.
 (65,536 per glyph), `max_outline_points` (65,536 per glyph), `max_contours`
 (4,096), `max_ppem` (4,096), `max_raster_bytes` (64 MiB per glyph),
 `max_strikes` (256), `max_name_records` (4,096), `max_axes` (64),
-`max_lookup_depth` (6), `max_ops_per_glyph` (64), `max_paint_depth` (64),
+`max_lookup_depth` (64), `max_ops_per_glyph` (1,024), `max_paint_depth` (64),
 `max_run_bytes` (16 MiB), `max_line_length` for BDF and `.hex` (4,096). Every
 parser takes one; `NULL` means default.
 

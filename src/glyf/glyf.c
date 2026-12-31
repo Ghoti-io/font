@@ -74,6 +74,85 @@
  */
 #define GFNT_GLYF_CUBIC 0x80u
 
+/**
+ * How many bytes the description at the start of @p glyf takes, by what it says
+ * itself: its contours, flags and coordinates, or its components, with its
+ * instructions. All that is left when it is cut short, so that whoever reads it
+ * finds that out and says so.
+ */
+static size_t gfnt_glyf_described_length(const GFNT_Reader * glyf) {
+  const size_t all = gfnt_reader_remaining(glyf);
+  GFNT_Reader r = *glyf;
+  int16_t contours = 0;
+  uint16_t instructions = 0;
+
+  r.error = NULL;
+  if (gfnt_read_s16(&r, &contours) != GFNT_OK
+      || gfnt_reader_skip(&r, GFNT_GLYF_HEADER_BYTES - 2u) != GFNT_OK) {
+    return all;
+  }
+  if (contours < 0) {
+    uint16_t flags = 0;
+
+    do {
+      size_t tail;
+
+      if (gfnt_read_u16(&r, &flags) != GFNT_OK) {
+        return all;
+      }
+      tail = 2u + ((flags & GFNT_GLYF_ARGS_ARE_WORDS) ? 4u : 2u);
+      if (flags & GFNT_GLYF_HAVE_SCALE) {
+        tail += 2u;
+      }
+      else if (flags & GFNT_GLYF_HAVE_XY_SCALE) {
+        tail += 4u;
+      }
+      else if (flags & GFNT_GLYF_HAVE_TWO_BY_TWO) {
+        tail += 8u;
+      }
+      if (gfnt_reader_skip(&r, tail) != GFNT_OK) {
+        return all;
+      }
+    } while (flags & GFNT_GLYF_MORE_COMPONENTS);
+    if ((flags & GFNT_GLYF_HAVE_INSTRUCTIONS)
+        && (gfnt_read_u16(&r, &instructions) != GFNT_OK
+            || gfnt_reader_skip(&r, instructions) != GFNT_OK)) {
+      return all;
+    }
+  }
+  else if (contours > 0) {
+    uint16_t last = 0;
+    size_t points;
+    size_t seen = 0;
+    size_t coordinates = 0;
+
+    if (gfnt_reader_skip(&r, 2u * ((size_t)contours - 1u)) != GFNT_OK
+        || gfnt_read_u16(&r, &last) != GFNT_OK
+        || gfnt_read_u16(&r, &instructions) != GFNT_OK
+        || gfnt_reader_skip(&r, instructions) != GFNT_OK) {
+      return all;
+    }
+    points = (size_t)last + 1u;
+    while (seen < points) {
+      uint8_t flag = 0;
+      uint8_t repeats = 0;
+      size_t each;
+
+      if (gfnt_read_u8(&r, &flag) != GFNT_OK
+          || ((flag & GFNT_GLYF_REPEAT) && gfnt_read_u8(&r, &repeats) != GFNT_OK)) {
+        return all;
+      }
+      each = (flag & GFNT_GLYF_X_SHORT) ? 1u : (flag & GFNT_GLYF_SAME_X) ? 0u : 2u;
+      each += (flag & GFNT_GLYF_Y_SHORT) ? 1u : (flag & GFNT_GLYF_SAME_Y) ? 0u : 2u;
+      coordinates += each * ((size_t)repeats + 1u);
+      seen += (size_t)repeats + 1u;
+    }
+    if (gfnt_reader_skip(&r, coordinates) != GFNT_OK) {
+      return all;
+    }
+  }
+  return all - gfnt_reader_remaining(&r);
+}
 GFNT_Result gfnt_loca_range(const GFNT_Face * face, uint32_t glyph,
     size_t * out_offset, size_t * out_length, GFNT_Error * error) {
   const GFNT_Head * head = NULL;
@@ -161,7 +240,16 @@ GFNT_Result gfnt_loca_range(const GFNT_Face * face, uint32_t glyph,
   // A glyph's description states its own length, so one stored out of order
   // can still be read where the caller asked for that.
   if (end < start && face->unordered_loca && start <= glyf_entry->length) {
-    end = glyf_entry->length;
+    GFNT_Reader glyf;
+
+    result = gfnt_face_table_reader(face, GFNT_TAG_GLYF, &glyf, error);
+    if (result == GFNT_OK) {
+      result = gfnt_reader_sub(&glyf, start, glyf_entry->length - start, &glyf);
+    }
+    if (result != GFNT_OK) {
+      return result;
+    }
+    end = start + gfnt_glyf_described_length(&glyf);
   }
   if (end < start) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, GFNT_TAG_LOCA, 0, glyph,
@@ -892,6 +980,11 @@ static GFNT_Result gfnt_glyf_composite(const GFNT_Face * face, uint32_t glyph,
           "a composite glyph includes itself as a component, directly or "
           "through another glyph");
     }
+    if (!gfnt_glyph_chain_place(here, face->limits.max_contours)) {
+      return gfnt_error_set(error, GFNT_ERR_LIMIT, GFNT_TAG_GLYF,
+          gfnt_reader_tell(&reader), glyph,
+          "a composite glyph places more components than max_contours allows for");
+    }
     result = gfnt_outline_create(face->allocator, &part, error);
     if (result != GFNT_OK) {
       return result;
@@ -996,6 +1089,7 @@ static GFNT_Result gfnt_glyf_load_chained(const GFNT_Face * face,
   size_t component_count = 0;
   int64_t borrowed = 0;
   bool has_borrowed = false;
+  size_t placed = 0;
   GFNT_Result result;
 
   *out_pp1 = 0;
@@ -1052,8 +1146,7 @@ static GFNT_Result gfnt_glyf_load_chained(const GFNT_Face * face,
   // and it is here because the correctness of point matching should not rest on
   // that.
   composite_base = gfnt_outline_point_count(outline);
-  here.parent = chain;
-  here.glyph = glyph;
+  gfnt_glyph_chain_open(&here, chain, glyph, &placed);
   result = gfnt_reader_seek(&reader, GFNT_GLYF_HEADER_BYTES);
   if (result != GFNT_OK) {
     return result;

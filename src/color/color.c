@@ -1147,7 +1147,6 @@ GFNT_Result gfnt_face_color_paint_walk(const GFNT_Face * face, uint32_t glyph,
     const GFNT_Variation * variation, const GFNT_PaintVisitor * visitor,
     void * user, GFNT_Error * error) {
   GFNT_PaintRef root = 0;
-  GFNT_Limits limits;
   Walk w;
   GFNT_Result r;
 
@@ -1161,7 +1160,7 @@ GFNT_Result gfnt_face_color_paint_walk(const GFNT_Face * face, uint32_t glyph,
   if (root == 0) {
     return GFNT_ERR_INVALID;
   }
-  gfnt_limits_default(&limits);
-  w = (Walk) {face, variation, visitor, user, 0, limits.max_paint_depth, error};
+  w = (Walk) {face, variation, visitor, user, 0, face->limits.max_paint_depth,
+      error};
   return walk_node(&w, root, 0);
 }

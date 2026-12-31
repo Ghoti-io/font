@@ -35,6 +35,7 @@
 
 #include <string.h>
 #include "layout.h"
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 
 #define GFNT_TAG_kerx GFNT_TAG('k', 'e', 'r', 'x')
@@ -276,12 +277,12 @@ static void kerx_format1(const GFNT_Reader * r, size_t subtable, size_t num_glyp
             b->pos[g].y_offset = KERX_DETACHED;
           }
           else if (b->pos[g].y_offset != KERX_DETACHED) {
-            b->pos[g].y_offset += v;
+            b->pos[g].y_offset = gfnt_add_clamp32(b->pos[g].y_offset, v);
           }
         }
         else if (b->info[g].mask & kern_mask) {
-          b->pos[g].x_advance += v;
-          b->pos[g].x_offset += v;
+          b->pos[g].x_advance = gfnt_add_clamp32(b->pos[g].x_advance, v);
+          b->pos[g].x_offset = gfnt_add_clamp32(b->pos[g].x_offset, v);
         }
       }
     }
@@ -496,9 +497,9 @@ static void kerx_run(const GFNT_Reader * r, size_t subtable, size_t num_glyphs,
       int32_t kern1 = kern >> 1;
       int32_t kern2 = kern - kern1;
 
-      b->pos[i].x_advance += kern1;
-      b->pos[j].x_advance += kern2;
-      b->pos[j].x_offset += kern2;
+      b->pos[i].x_advance = gfnt_add_clamp32(b->pos[i].x_advance, kern1);
+      b->pos[j].x_advance = gfnt_add_clamp32(b->pos[j].x_advance, kern2);
+      b->pos[j].x_offset = gfnt_add_clamp32(b->pos[j].x_offset, kern2);
     }
     idx = j;
   }

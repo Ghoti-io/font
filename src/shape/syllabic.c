@@ -84,7 +84,7 @@ bool gfnt_syllabic_insert_dotted_circles(GFNT_ShapeCtx * ctx,
           at = i;
         }
       }
-      if (!gfnt_lbuf_insert(buf, at, &circle)) {
+      if (!gfnt_lbuf_insert(buf, at, &circle, 1)) {
         ctx->oom = true;
         return false;
       }

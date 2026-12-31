@@ -42,6 +42,7 @@
 #include "../blob/woff2.h"
 #include "../type1/type1.h"
 #include "sfnt.h"
+#include "../tables/tables.h"
 
 /** Bytes in a TTC header before the offset array: tag, version, numFonts. */
 #define GFNT_TTC_HEADER_BYTES 12
@@ -597,6 +598,8 @@ void gfnt_face_free(GFNT_Face * face) {
   gfnt_cff_cid_map_release(allocator, &face->cid_map);
   // The characters a face's glyph names give, for a face with no cmap of its own.
   gfnt_namecmap_release(allocator, &face->name_cmap);
+  gfnt_post_names_release(allocator, &face->post_names);
+  gfnt_cff_charset_release(allocator, &face->cff_charset);
   // A bitmap container's arenas are the same kind of thing: sized from the file
   // rather than pointing into it, because the rows are normalised on the way in.
   gfnt_bitmap_release(allocator, &face->bitmap);

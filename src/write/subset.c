@@ -725,6 +725,8 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
     if (result != GFNT_OK) {
       goto done;
     }
+    // A damaged font may have been loaded with another magicNumber; what is written is not damaged.
+    gfnt_write_put32(w.bufs[B_HEAD].data + 12, 0x5F0F3CF5u);
     gfnt_write_put16(w.bufs[B_HEAD].data + 50, long_loca ? 1u : 0u);
   }
 

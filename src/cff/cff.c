@@ -246,42 +246,6 @@ GFNT_Result gfnt_cff_index_at(const GFNT_Reader * table,
       out_reader);
 }
 
-/** `mantissa x 10^scale` in 16.16, its whole part saturated to an int32. */
-static int64_t gfnt_cff_fixed(int64_t mantissa, int scale) {
-  int64_t value = mantissa;
-
-  // Saturated into int32 before the scaling, because the result is a 16.16 and
-  // an int32 is what one holds: a mantissa of eighteen digits times 65,536 is
-  // not an int64, and a real that large is not a number this format's operands
-  // mean anything as.
-  if (scale >= 0) {
-    int step;
-
-    for (step = 0; step < scale && step < 18; step++) {
-      // Saturated *before* each multiply, not after: an eighteen-digit mantissa
-      // times ten leaves int64 before anything has a chance to clamp it, which
-      // is the overflow `fuzz_cff` reported on a real whose exponent said to
-      // scale it up.
-      value = gfnt_saturate32((int64_t)gfnt_saturate32(value) * 10);
-    }
-    value = (int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE;
-  }
-  else {
-    int64_t divisor = 1;
-    int step;
-
-    // Eighteen, not nineteen: ten to the nineteenth is not an int64 either, and
-    // ten to the eighteenth already divides any operand this can hold down to
-    // nothing - which is the right answer for a real whose exponent says to.
-    for (step = 0; step < -scale && step < 18; step++) {
-      divisor *= 10;
-    }
-    value = gfnt_round_div((int64_t)gfnt_saturate32(value) * GFNT_FIXED_ONE,
-        divisor);
-  }
-  return value;
-}
-
 /**
  * A DICT real number, as a 16.16, computed on integers.
  *
@@ -297,6 +261,7 @@ static GFNT_Result gfnt_cff_real(GFNT_Reader * reader, int64_t * out_value,
   int fraction_digits = 0;
   int exponent = 0;
   int exponent_sign = 1;
+  int dropped = 0;
   bool in_exponent = false;
   bool negative = false;
   bool saw_point = false;
@@ -323,15 +288,16 @@ static GFNT_Result gfnt_cff_real(GFNT_Reader * reader, int64_t * out_value,
         }
         else if (digits < 18) {
           mantissa = mantissa * 10 + nibble;
-          digits += 1;
-          if (saw_point) {
+          // A zero before the first digit is a place and not precision.
+          digits += mantissa != 0;
+          if (saw_point && fraction_digits < 100000) {
             fraction_digits += 1;
           }
         }
-        else if (!saw_point) {
+        else if (!saw_point && dropped < 1000) {
           // Past the precision a 16.16 can carry: keep the magnitude by
-          // counting the digit as an exponent rather than dropping it.
-          exponent += 1;
+          // counting the digit as a power of ten rather than dropping it.
+          dropped += 1;
         }
         continue;
       }
@@ -349,10 +315,10 @@ static GFNT_Result gfnt_cff_real(GFNT_Reader * reader, int64_t * out_value,
     }
   }
 
-  scale = exponent_sign * exponent - fraction_digits;
-  value = gfnt_cff_fixed(mantissa, scale);
+  scale = exponent_sign * exponent + dropped - fraction_digits;
+  value = gfnt_decimal_fixed(mantissa, scale);
   *out_value = negative ? -value : value;
-  value = gfnt_saturate32(gfnt_cff_fixed(mantissa, scale + 3));
+  value = gfnt_saturate32(gfnt_decimal_fixed(mantissa, scale + 3));
   *out_fine = negative ? -value : value;
   return GFNT_OK;
 }
@@ -1005,13 +971,21 @@ static void gfnt_cff_fine_product(const int64_t * first, const int64_t * then,
     int64_t * out) {
   for (int row = 0; row < 3; row++) {
     for (int column = 0; column < 2; column++) {
-      // Each factor fits an int32, so each product fits an int64 with room.
-      int64_t sum = first[2 * row] * then[column] / 2
-          + first[2 * row + 1] * then[2 + column] / 2;
+      // A thousand times a 16.16 is up to 42 bits, so a product of two is more
+      // than an int64. The second matrix is held to an int32, as the result is,
+      // and the first is taken a whole part and a rest at a time.
+      const int64_t unit = INT64_C(65536000);
+      const int64_t across = gfnt_saturate32(then[column]);
+      const int64_t down = gfnt_saturate32(then[2 + column]);
+      const int64_t x = first[2 * row];
+      const int64_t y = first[2 * row + 1];
+      int64_t sum = x / unit * across + y / unit * down
+          + (x % unit * across + y % unit * down) / unit;
+
       if (row == 2) {
-        sum += then[4 + column] * (INT64_C(65536000) / 2);
+        sum += then[4 + column];
       }
-      out[2 * row + column] = gfnt_saturate32(sum / (INT64_C(65536000) / 2));
+      out[2 * row + column] = gfnt_saturate32(sum);
     }
   }
 }
@@ -1268,6 +1242,86 @@ bool gfnt_cff_glyph_bound(const GFNT_Face * face, size_t * out_bound) {
   return true;
 }
 
+void gfnt_cff_charset_release(const GFNT_Allocator * allocator, void * table) {
+  GFNT_CffCharset * charset = table;
+
+  if (charset) {
+    allocator->free_fn(allocator->ctx, charset->sids);
+    charset->sids = NULL;
+    charset->count = 0;
+  }
+}
+
+/**
+ * The charset a font states for itself, as far as it can be read.
+ *
+ * Every glyph's name is asked for in turn by whoever builds a map of them, and
+ * asking the charset's bytes each time is quadratic.
+ */
+static GFNT_Result gfnt_cff_charset_parse(const GFNT_Face * face, void * out,
+    void * context, GFNT_Error * error) {
+  GFNT_CffCharset * known = out;
+  const GFNT_Cff * cff = NULL;
+  GFNT_Reader table;
+  GFNT_Reader charset;
+  uint8_t format = 0;
+  uint32_t count;
+  GFNT_Result result;
+
+  (void)context;
+  *known = (GFNT_CffCharset) {0};
+  result = gfnt_face_cff(face, &cff, error);
+  if (result == GFNT_OK) {
+    result = gfnt_face_table_reader(face, GFNT_TAG_CFF, &table, error);
+  }
+  if (result == GFNT_OK) {
+    result = gfnt_reader_sub(&table, cff->charset, GFNT_READER_REST, &charset);
+  }
+  if (result == GFNT_OK) {
+    result = gfnt_read_u8(&charset, &format);
+  }
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (format > 2) {
+    return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF,
+        cff->charset, GFNT_GLYPH_NONE,
+        "a charset format the Compact Font Format does not define");
+  }
+  count = (uint32_t)cff->charstrings.count;
+  known->sids = face->allocator->calloc_fn(face->allocator->ctx,
+      (size_t)count + 1u, sizeof *known->sids);
+  if (!known->sids) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, GFNT_TAG_CFF, 0,
+        GFNT_GLYPH_NONE, "allocating the charset");
+  }
+  known->count = 1;
+  while (known->count < count) {
+    uint16_t first = 0;
+    uint16_t left = 0;
+
+    result = gfnt_read_u16(&charset, &first);
+    if (result == GFNT_OK && format == 1) {
+      uint8_t narrow = 0;
+
+      result = gfnt_read_u8(&charset, &narrow);
+      left = narrow;
+    }
+    else if (result == GFNT_OK && format == 2) {
+      result = gfnt_read_u16(&charset, &left);
+    }
+    if (result != GFNT_OK) {
+      // What it names before it ends it still names.
+      known->stopped = result;
+      break;
+    }
+    for (uint32_t step = 0; step <= left && known->count < count; step++) {
+      known->sids[known->count++] = (uint32_t)first + step;
+    }
+  }
+  return GFNT_OK;
+}
+
 /**
  * Walk the charset, answering one of the two questions it can be asked.
  *
@@ -1281,10 +1335,9 @@ bool gfnt_cff_glyph_bound(const GFNT_Face * face, size_t * out_bound) {
 static GFNT_Result gfnt_cff_charset_lookup(const GFNT_Face * face,
     const GFNT_Cff * cff, bool by_glyph, uint32_t key, uint32_t * out_value,
     GFNT_Error * error) {
-  GFNT_Reader table;
-  GFNT_Reader charset;
-  uint8_t format = 0;
-  uint32_t glyph = 1;
+  GFNT_Face * owner = (GFNT_Face *)face;
+  GFNT_CffCharset scratch;
+  uint32_t glyph;
   GFNT_Result result;
 
   // Glyph 0 is `.notdef` and SID 0 is its name, in every charset and in none of
@@ -1354,75 +1407,26 @@ static GFNT_Result gfnt_cff_charset_lookup(const GFNT_Face * face,
         GFNT_GLYPH_NONE, "no glyph of this font has that name");
   }
 
-  result = gfnt_face_table_reader(face, GFNT_TAG_CFF, &table, error);
+  result = gfnt_table_cached(face, &owner->cff_charset_state,
+      &owner->cff_charset, &scratch, sizeof scratch, gfnt_cff_charset_parse,
+      NULL, gfnt_cff_charset_release, error);
   if (result != GFNT_OK) {
     return result;
   }
-  result = gfnt_reader_sub(&table, cff->charset, GFNT_READER_REST, &charset);
-  if (result != GFNT_OK) {
-    return result;
+  if (by_glyph && key < owner->cff_charset.count) {
+    *out_value = owner->cff_charset.sids[key];
+    return GFNT_OK;
   }
-  result = gfnt_read_u8(&charset, &format);
-  if (result != GFNT_OK) {
-    return result;
+  for (glyph = 1; !by_glyph && glyph < owner->cff_charset.count; glyph++) {
+    if (owner->cff_charset.sids[glyph] == key) {
+      *out_value = glyph;
+      return GFNT_OK;
+    }
   }
-  switch (format) {
-    case 0:
-      while (glyph < cff->charstrings.count) {
-        uint16_t sid = 0;
-
-        result = gfnt_read_u16(&charset, &sid);
-        if (result != GFNT_OK) {
-          return result;
-        }
-        if (by_glyph ? (glyph == key) : (sid == key)) {
-          *out_value = by_glyph ? sid : glyph;
-          return GFNT_OK;
-        }
-        glyph += 1;
-      }
-      break;
-    case 1:
-    case 2:
-      while (glyph < cff->charstrings.count) {
-        uint16_t first = 0;
-        uint32_t left = 0;
-        uint32_t step;
-
-        result = gfnt_read_u16(&charset, &first);
-        if (result != GFNT_OK) {
-          return result;
-        }
-        if (format == 1) {
-          uint8_t narrow = 0;
-
-          result = gfnt_read_u8(&charset, &narrow);
-          left = narrow;
-        }
-        else {
-          uint16_t wide = 0;
-
-          result = gfnt_read_u16(&charset, &wide);
-          left = wide;
-        }
-        if (result != GFNT_OK) {
-          return result;
-        }
-        for (step = 0; step <= left && glyph < cff->charstrings.count;
-            step++, glyph++) {
-          uint32_t sid = (uint32_t)first + step;
-
-          if (by_glyph ? (glyph == key) : (sid == key)) {
-            *out_value = by_glyph ? sid : glyph;
-            return GFNT_OK;
-          }
-        }
-      }
-      break;
-    default:
-      return gfnt_error_set(error, GFNT_ERR_UNSUPPORTED, GFNT_TAG_CFF,
-          cff->charset, GFNT_GLYPH_NONE,
-          "a charset format the Compact Font Format does not define");
+  if (owner->cff_charset.stopped != GFNT_OK) {
+    return gfnt_error_set(error, owner->cff_charset.stopped, GFNT_TAG_CFF,
+        cff->charset, by_glyph ? key : GFNT_GLYPH_NONE,
+        "a charset that ends before the glyphs it names do");
   }
   if (by_glyph) {
     return gfnt_error_set(error, GFNT_ERR_INVALID, GFNT_TAG_CFF, cff->charset,

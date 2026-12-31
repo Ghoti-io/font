@@ -50,6 +50,7 @@
 #include <ghoti.io/cutil/safemath.h>
 #include <ghoti.io/font/macros.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 #include "bitmap.h"
 
@@ -493,7 +494,7 @@ GFNT_Result gfnt_bdf_parse(const GFNT_Face * face, void * out_font,
       state.record.height = (uint32_t)h;
       state.record.bearing_x = x;
       // The BBX's y is the bottom of the box; this library reports the top.
-      state.record.bearing_y = y + h;
+      state.record.bearing_y = gfnt_add_clamp32(y, h);
       state.have_bbx = true;
       state.stride = ((size_t)w + 7u) / 8u;
       continue;
@@ -697,14 +698,14 @@ GFNT_Result gfnt_bdf_parse(const GFNT_Face * face, void * out_font,
   // otherwise the font bounding box, whose own y *is* measured from the baseline.
   // So a BDF always states one, which is what separates it from PSF and `.hex`.
   strike->ascent = state.have_font_ascent ? state.font_ascent
-      : state.box_height + state.box_offset_y;
-  strike->descent = state.have_font_descent ? -state.font_descent
+      : gfnt_add_clamp32(state.box_height, state.box_offset_y);
+  strike->descent = state.have_font_descent ? gfnt_saturate32(-(int64_t)state.font_descent)
       : state.box_offset_y;
   if (state.have_pixel_size) {
     strike->ppem_y = (uint32_t)state.pixel_size;
   }
   else {
-    int32_t height = strike->ascent - strike->descent;
+    int32_t height = gfnt_saturate32((int64_t)strike->ascent - strike->descent);
 
     strike->ppem_y = height > 0 ? (uint32_t)height : 1u;
   }

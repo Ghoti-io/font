@@ -480,14 +480,14 @@ static GFNT_Result gfnt_hint_composite_body(GFNT_HintWalk * w, uint32_t glyph, s
   int32_t borrowed_advance = 0;
   int32_t pd0 = 0;
   int32_t pd1 = 0;
+  size_t placed = 0;
   GFNT_Result r;
 
   (void)top;
   r = gfnt_glyf_program(w->face, glyph, &program, &program_length, w->error);
   if (r == GFNT_OK) r = gfnt_hint_metrics(w->face, glyph, &x_min, &bearing, &advance, w->error);
   if (r != GFNT_OK) return r;
-  here.parent = chain;
-  here.glyph = glyph;
+  gfnt_glyph_chain_open(&here, chain, glyph, &placed);
   out->allocator = a;
   if (gfnt_hint_ctx_variation(ctx) && gfnt_face_has_table(w->face, GFNT_TAG_GVAR)) {
     /* gvar moves a composite's component offsets, and its first two phantom points. */
@@ -527,6 +527,10 @@ static GFNT_Result gfnt_hint_composite_body(GFNT_HintWalk * w, uint32_t glyph, s
     if (gfnt_glyph_chain_has(&here, c->glyph)) {
       return gfnt_error_set(w->error, GFNT_ERR_CORRUPT, GFNT_TAG('g', 'l', 'y', 'f'), 0, glyph,
           "a composite glyph includes itself as a component, directly or through another glyph");
+    }
+    if (!gfnt_glyph_chain_place(&here, w->face->limits.max_contours)) {
+      return gfnt_error_set(w->error, GFNT_ERR_LIMIT, GFNT_TAG('g', 'l', 'y', 'f'), 0, glyph,
+          "a composite glyph places more components than max_contours allows for");
     }
     r = gfnt_hint_glyph_rec(w, c->glyph, depth + 1u, &here, false, &part);
     if (r != GFNT_OK) {

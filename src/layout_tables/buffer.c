@@ -43,8 +43,9 @@ bool gfnt_lbuf_init(GFNT_LBuffer * b, const GFNT_Allocator * allocator,
   b->out_info = b->info;
   b->capacity = capacity;
   b->len = length;
-  b->max_ops = length * (size_t)GFNT_LAYOUT_OPS_FACTOR > GFNT_LAYOUT_OPS_MINIMUM
-      ? (int64_t)length * GFNT_LAYOUT_OPS_FACTOR : GFNT_LAYOUT_OPS_MINIMUM;
+  gfnt_lbuf_set_ops(b, GFNT_LAYOUT_OPS_FACTOR);
+  b->max_rules = GFNT_LAYOUT_RULES_MINIMUM
+      + (int64_t)length * GFNT_LAYOUT_RULES_FACTOR;
   // How far a lookup may grow the run: a multiple substitution of one glyph into
   // sixty-five thousand, applied to every glyph by every lookup, is how a font
   // asks for more memory than there is.
@@ -54,6 +55,16 @@ bool gfnt_lbuf_init(GFNT_LBuffer * b, const GFNT_Allocator * allocator,
     b->max_len = GFNT_LAYOUT_MAX_LEN;
   }
   return true;
+}
+
+void gfnt_lbuf_set_ops(GFNT_LBuffer * b, size_t per_glyph) {
+  const size_t glyphs = b->len > GFNT_LAYOUT_OPS_GLYPHS
+      ? b->len : GFNT_LAYOUT_OPS_GLYPHS;
+
+  if (per_glyph > GFNT_LAYOUT_OPS_MOST) {
+    per_glyph = GFNT_LAYOUT_OPS_MOST;
+  }
+  b->max_ops = (int64_t)glyphs * (int64_t)per_glyph;
 }
 
 void gfnt_lbuf_free(GFNT_LBuffer * b) {
@@ -132,17 +143,23 @@ bool gfnt_lbuf_enlarge(GFNT_LBuffer * b, size_t size) {
   return true;
 }
 
-bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info) {
-  if (!gfnt_lbuf_enlarge(b, b->len + 1)) {
+bool gfnt_lbuf_insert(GFNT_LBuffer * b, size_t at, const GFNT_LInfo * info,
+    size_t count) {
+  size_t i;
+
+  if (!gfnt_lbuf_enlarge(b, b->len + count)) {
     return false;
   }
   if (at < b->len) {
-    memmove(&b->info[at + 1], &b->info[at], (b->len - at) * sizeof b->info[0]);
-    memmove(&b->pos[at + 1], &b->pos[at], (b->len - at) * sizeof b->pos[0]);
+    memmove(&b->info[at + count], &b->info[at],
+        (b->len - at) * sizeof b->info[0]);
+    memmove(&b->pos[at + count], &b->pos[at], (b->len - at) * sizeof b->pos[0]);
   }
-  b->info[at] = *info;
-  memset(&b->pos[at], 0, sizeof b->pos[at]);
-  b->len++;
+  for (i = 0; i < count; i++) {
+    b->info[at + i] = *info;
+  }
+  memset(&b->pos[at], 0, count * sizeof b->pos[at]);
+  b->len += count;
   b->out_info = b->info;
   return true;
 }

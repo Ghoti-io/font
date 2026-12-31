@@ -416,6 +416,22 @@ static GFNT_Result gfnt_cs_emit(GFNT_CsState * state, GFNT_PointTag tag) {
   return gfnt_outline_add_point(state->outline, point, tag, state->error);
 }
 
+/** One of a Type 1 flex's seven points, which move the pen and draw nothing yet. */
+static GFNT_Result gfnt_cs_flex_point(GFNT_CsState * state, size_t offset,
+    int64_t dx, int64_t dy) {
+  if (state->flex_count >= GFNT_CS_FLEX_POINTS) {
+    return gfnt_cs_fail(state, GFNT_ERR_CORRUPT, offset,
+        "a flex collecting more than seven points");
+  }
+  state->flex_at_x = gfnt_add_clamp64(state->flex_at_x, dx);
+  state->flex_at_y = gfnt_add_clamp64(state->flex_at_y, dy);
+  state->flex_x[state->flex_count] = state->flex_at_x;
+  state->flex_y[state->flex_count] = state->flex_at_y;
+  state->flex_count += 1;
+  state->count = 0;
+  return GFNT_OK;
+}
+
 /**
  * Begin a contour at the current point.
  *
@@ -1455,16 +1471,10 @@ static GFNT_Result gfnt_cs_run_frame(GFNT_CsState * state,
               "rmoveto with fewer than two operands");
         }
         if (state->flex_active) {
-          if (state->flex_count >= GFNT_CS_FLEX_POINTS) {
-            return gfnt_cs_fail(state, GFNT_ERR_CORRUPT, cursor - 1,
-                "a flex collecting more than seven points");
+          result = gfnt_cs_flex_point(state, cursor - 1, s[0], s[1]);
+          if (result != GFNT_OK) {
+            return result;
           }
-          state->flex_at_x = gfnt_add_clamp64(state->flex_at_x, s[0]);
-          state->flex_at_y = gfnt_add_clamp64(state->flex_at_y, s[1]);
-          state->flex_x[state->flex_count] = state->flex_at_x;
-          state->flex_y[state->flex_count] = state->flex_at_y;
-          state->flex_count += 1;
-          state->count = 0;
           break;
         }
         state->x = gfnt_add_clamp64(state->x, s[0]);
@@ -1484,6 +1494,16 @@ static GFNT_Result gfnt_cs_run_frame(GFNT_CsState * state,
         if (state->count < 1) {
           return gfnt_cs_fail(state, GFNT_ERR_CORRUPT, cursor - 1,
               "a one-axis moveto with no operand");
+        }
+        if (state->flex_active) {
+          // A flex's points are moves of any kind: hmoveto and vmoveto are
+          // rmoveto with one of its numbers left out.
+          result = gfnt_cs_flex_point(state, cursor - 1,
+              op == GFNT_CS_HMOVETO ? s[0] : 0, op == GFNT_CS_HMOVETO ? 0 : s[0]);
+          if (result != GFNT_OK) {
+            return result;
+          }
+          break;
         }
         if (op == GFNT_CS_HMOVETO) {
           state->x = gfnt_add_clamp64(state->x, s[0]);

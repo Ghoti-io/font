@@ -1468,6 +1468,8 @@ GFNT_Result gfnt_write_instance(const GFNT_Face * face, const GFNT_Variation * v
             "a font without head, hhea and maxp has no instance");
     goto done;
   }
+  // A damaged font may have been loaded with another magicNumber; what is written is not damaged.
+  gfnt_write_put32(s.b[B_HEAD].data + 12, 0x5F0F3CF5u);
   (void)copy_in(&s, B_OS2, T('O', 'S', '/', '2'), 4);
   (void)copy_in(&s, B_POST, T('p', 'o', 's', 't'), 32);
   (void)copy_in(&s, B_GASP, T('g', 'a', 's', 'p'), 4);

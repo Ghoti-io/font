@@ -59,6 +59,7 @@
 #include <ghoti.io/cutil/safemath.h>
 #include <ghoti.io/font/macros.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 #include "bitmap.h"
 
@@ -997,15 +998,15 @@ GFNT_Result gfnt_pcf_parse(const GFNT_Face * face, void * out_font,
   // which is what bdftopcf computes for the accelerator table in the first place.
   if (have_accelerators) {
     strike->ascent = ascent;
-    strike->descent = -descent;
+    strike->descent = gfnt_saturate32(-(int64_t)descent);
   }
   else {
     for (size_t glyph = 0; glyph < glyph_count; ++glyph) {
       if (metrics[glyph].ascent > strike->ascent) {
         strike->ascent = metrics[glyph].ascent;
       }
-      if (-metrics[glyph].descent < strike->descent) {
-        strike->descent = -metrics[glyph].descent;
+      if (gfnt_saturate32(-(int64_t)metrics[glyph].descent) < strike->descent) {
+        strike->descent = gfnt_saturate32(-(int64_t)metrics[glyph].descent);
       }
     }
   }
@@ -1013,7 +1014,7 @@ GFNT_Result gfnt_pcf_parse(const GFNT_Face * face, void * out_font,
     strike->ppem_y = (uint32_t)pixel_size;
   }
   else {
-    int32_t height = strike->ascent - strike->descent;
+    int32_t height = gfnt_saturate32((int64_t)strike->ascent - strike->descent);
 
     strike->ppem_y = height > 0 ? (uint32_t)height : 1u;
   }

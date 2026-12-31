@@ -173,6 +173,12 @@ GFNT_Result gfnt_ivs_delta(const GFNT_Face * face, const GFNT_Reader * store,
   int64_t sum = 0;
   GFNT_Result result;
 
+  // "No variation data for this item": the pair an index map, a VarIndex table or
+  // an avar 2 axis states where a value does not vary. No store has it.
+  if (outer == 0xFFFFu && inner == 0xFFFFu) {
+    *out_delta = 0;
+    return GFNT_OK;
+  }
   reader.error = error;
   result = gfnt_face_fvar(face, &fvar, error);
   if (result != GFNT_OK) {

@@ -38,7 +38,7 @@
  * allows is ::GFNT_Limits::max_composite_depth and a fixed array would either
  * cap that a second time or need allocating. Each level's node lives in its own
  * frame, so the walk costs nothing and there is nothing to free. `static inline`
- * rather than exported: this is a two-field struct and a loop, not API.
+ * rather than exported: this is a small struct and a loop, not API.
  */
 
 #ifndef GHOTI_IO_GFNT_CHAIN_H
@@ -46,6 +46,7 @@
 
 #include <ghoti.io/font/macros.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -56,7 +57,39 @@ extern "C" {
 typedef struct GFNT_GlyphChain {
   const struct GFNT_GlyphChain * parent;
   uint32_t glyph;
+  size_t * placed; ///< Components placed so far in the whole walk; see gfnt_glyph_chain_open().
 } GFNT_GlyphChain;
+
+/**
+ * Open @p glyph as the level under @p parent.
+ *
+ * Depth does not bound the work: ten components at each of ten levels are ten
+ * thousand million, in a font of a few hundred bytes, and where they end in empty
+ * glyphs no point is ever added for `max_outline_points` to count. So the walk
+ * counts what it places, in one counter every level shares.
+ *
+ * @param here The level's own frame.
+ * @param parent The level above, or NULL at the top of a walk.
+ * @param glyph The composite being assembled.
+ * @param counter The top level's counter, zeroed; other levels take their parent's.
+ */
+static inline void gfnt_glyph_chain_open(GFNT_GlyphChain * here,
+    const GFNT_GlyphChain * parent, uint32_t glyph, size_t * counter) {
+  here->parent = parent;
+  here->glyph = glyph;
+  here->placed = parent ? parent->placed : counter;
+}
+
+/**
+ * Count one component, and whether the walk may place it.
+ *
+ * A component that draws has a contour, so a glyph within `max_contours` has no
+ * more of those than that; four times it leaves room for the composites between.
+ */
+static inline bool gfnt_glyph_chain_place(const GFNT_GlyphChain * here,
+    size_t max_contours) {
+  return (*here->placed)++ / 4u < max_contours;
+}
 
 /**
  * Whether @p glyph is already open at any level of @p chain.

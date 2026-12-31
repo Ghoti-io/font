@@ -27,6 +27,7 @@
 #include <ghoti.io/cutil/safemath.h>
 #include <ghoti.io/font/metrics.h>
 #include <string.h>
+#include "../core/fixed.h"
 #include "../sfnt/sfnt.h"
 #include "colorstrike.h"
 #include "sbix.h"
@@ -338,7 +339,7 @@ GFNT_Result gfnt_sbix_find(const GFNT_Face * face, size_t strike, uint32_t glyph
     if (type == GFNT_TYPE_PNG) {
       gfnt_png_size(bytes, out->length, &out->width, &out->height);
     }
-    out->bearing_y = origin_y + (int32_t)out->height;
+    out->bearing_y = gfnt_add_clamp32(origin_y, out->height);
     return GFNT_OK;
   }
 }

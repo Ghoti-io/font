@@ -125,6 +125,66 @@ GFNT_Result gfnt_post_dump(const GFNT_Post * post, FILE * out) {
 /** Where format 2.0's `numberOfGlyphs` sits: straight after the 32-byte header. */
 #define GFNT_POST_HEADER_BYTES 32u
 
+void gfnt_post_names_release(const GFNT_Allocator * allocator, void * table) {
+  GFNT_PostNames * names = table;
+
+  if (names) {
+    allocator->free_fn(allocator->ctx, names->offsets);
+    names->offsets = NULL;
+    names->count = 0;
+  }
+}
+
+/** Where each of format 2.0's Pascal strings begins, to the end of the table. */
+static GFNT_Result gfnt_post_names_parse(const GFNT_Face * face, void * out,
+    void * context, GFNT_Error * error) {
+  static const GFNT_Tag tag = GFNT_TAG('p', 'o', 's', 't');
+  GFNT_PostNames * names = out;
+  const GFNT_Allocator * allocator = face->allocator;
+  GFNT_Reader reader;
+  uint16_t glyphs = 0;
+  uint32_t * offsets;
+  size_t at;
+  size_t most;
+  GFNT_Result result;
+
+  (void)context;
+  *names = (GFNT_PostNames) {0};
+  result = gfnt_face_table_reader(face, tag, &reader, error);
+  if (result != GFNT_OK) {
+    return result;
+  }
+  if (gfnt_reader_u16_at(&reader, GFNT_POST_HEADER_BYTES, &glyphs) != GFNT_OK) {
+    return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, GFNT_POST_HEADER_BYTES,
+        GFNT_GLYPH_NONE, "a post format 2.0 table with no glyph count");
+  }
+  at = GFNT_POST_HEADER_BYTES + 2u + (size_t)glyphs * 2u;
+  // No index reaches past the 16-bit ones, and no string is shorter than the
+  // byte that states its length.
+  most = 0x10000u - GFNT_POST_STANDARD_NAME_COUNT;
+  if (at >= reader.length) {
+    return GFNT_OK;
+  }
+  if (most > reader.length - at) {
+    most = reader.length - at;
+  }
+  offsets = allocator->malloc_fn(allocator->ctx, most * sizeof *offsets);
+  if (!offsets) {
+    return gfnt_error_set(error, GFNT_ERR_OOM, tag, 0, GFNT_GLYPH_NONE,
+        "listing where the glyph names are");
+  }
+  while (names->count < most && at < reader.length && at <= UINT32_MAX) {
+    uint8_t length = 0;
+
+    if (gfnt_reader_u8_at(&reader, at, &length) != GFNT_OK) {
+      break;
+    }
+    offsets[names->count++] = (uint32_t)at;
+    at += (size_t)length + 1u;
+  }
+  names->offsets = offsets;
+  return GFNT_OK;
+}
 
 /**
  * One glyph's name, counted when @p out is NULL and written when it is not.
@@ -136,6 +196,8 @@ GFNT_Result gfnt_post_dump(const GFNT_Post * post, FILE * out) {
 GFNT_Result gfnt_post_name_at(const GFNT_Face * face, uint32_t glyph,
     char * out, size_t capacity, size_t * out_length, GFNT_Error * error) {
   static const GFNT_Tag tag = GFNT_TAG('p', 'o', 's', 't');
+  GFNT_Face * owner = (GFNT_Face *)face;
+  GFNT_PostNames scratch;
   const GFNT_Post * post = NULL;
   GFNT_Reader reader;
   uint16_t count = 0;
@@ -215,56 +277,44 @@ GFNT_Result gfnt_post_name_at(const GFNT_Face * face, uint32_t glyph,
     return GFNT_OK;
   }
 
-  // The Pascal strings start after the index array and are walked from there:
-  // the format gives no offset table, so the nth string is found by stepping
-  // over the n - 1 before it. Each step is bounded by the reader.
-  if (!gcu_safe_add_size(GFNT_POST_HEADER_BYTES + 2u, (size_t)count * 2u, &at)) {
-    return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, 0, glyph,
-        "the string area's offset overflowed");
+  // The Pascal strings follow the index array with no offset table, so where each
+  // begins is found by one walk and kept: a walk for every glyph is quadratic.
+  result = gfnt_table_cached(face, &owner->post_names_state, &owner->post_names,
+      &scratch, sizeof scratch, gfnt_post_names_parse, NULL,
+      gfnt_post_names_release, error);
+  if (result != GFNT_OK) {
+    return result;
   }
-  for (uint32_t skip = index - GFNT_POST_STANDARD_NAME_COUNT;; --skip) {
+  {
+    const uint32_t which = (uint32_t)index - GFNT_POST_STANDARD_NAME_COUNT;
     uint8_t length = 0;
-    size_t next;
+    const uint8_t * text = NULL;
 
-    if (gfnt_reader_u8_at(&reader, at, &length) != GFNT_OK) {
+    if (which >= owner->post_names.count
+        || gfnt_reader_u8_at(&reader, owner->post_names.offsets[which], &length)
+            != GFNT_OK) {
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, at, glyph,
           "a post format 2.0 glyph name index past the last stored name");
     }
-    if (!gcu_safe_add_size(at, (size_t)length + 1u, &next)) {
+    at = owner->post_names.offsets[which];
+    // Read even when only counting, so that a length query and a read cannot
+    // disagree about whether the name is there at all.
+    if (gfnt_reader_seek(&reader, at + 1u) != GFNT_OK
+        || gfnt_read_bytes(&reader, length, &text) != GFNT_OK) {
       return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, at, glyph,
-          "a stored glyph name's length overflowed the table");
+          "a stored glyph name that ends past the table");
     }
-    if (skip == 0) {
-      if (out) {
-        if ((size_t)length + 1u > capacity) {
-          return gfnt_error_set(error, GFNT_ERR_INVALID, tag, at, glyph,
-              "the buffer is too small for this glyph's name");
-        }
-        for (uint8_t i = 0; i < length; ++i) {
-          uint8_t byte = 0;
-
-          if (gfnt_reader_u8_at(&reader, at + 1u + i, &byte) != GFNT_OK) {
-            return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, at + 1u + i,
-                glyph, "a stored glyph name that ends past the table");
-          }
-          out[i] = (char)byte;
-        }
-        out[length] = '\0';
+    if (out) {
+      if ((size_t)length + 1u > capacity) {
+        return gfnt_error_set(error, GFNT_ERR_INVALID, tag, at, glyph,
+            "the buffer is too small for this glyph's name");
       }
-      else {
-        // Still bounded even when only counting, so that a length query and a
-        // read cannot disagree about whether the name is there at all.
-        uint8_t last = 0;
-
-        if (length > 0
-            && gfnt_reader_u8_at(&reader, next - 1u, &last) != GFNT_OK) {
-          return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, next - 1u, glyph,
-              "a stored glyph name that ends past the table");
-        }
+      if (length > 0) {
+        memcpy(out, text, length);
       }
-      *out_length = length;
-      return GFNT_OK;
+      out[length] = '\0';
     }
-    at = next;
+    *out_length = length;
+    return GFNT_OK;
   }
 }

@@ -51,6 +51,8 @@ static uint32_t be32(const uint8_t * p) {
 bool gfnt_subset_ivs_extent(const uint8_t * p, size_t avail, size_t * out_length) {
   size_t end;
   size_t data_count;
+  size_t total = 0;
+  size_t rows = 0;
   size_t i;
 
   if (avail < 8 || be16(p) != 1) {
@@ -102,6 +104,13 @@ bool gfnt_subset_ivs_extent(const uint8_t * p, size_t avail, size_t * out_length
     }
     if (stop > end) {
       end = stop;
+    }
+    // Sets may share an offset, and a row that no region varies takes no bytes; a store that
+    // states far more than it holds is not one to make a copy of.
+    total += stop - at;
+    rows += items;
+    if (total > 4 * avail + 65536u || rows > avail + ((size_t)1 << 20)) {
+      return false;
     }
   }
   *out_length = end;

@@ -645,7 +645,6 @@ static GFNT_Result write_general(const GFNT_WriteFace * in, size_t face_count,
   }
   for (f = 0; f < face_count; ++f) {
     faces[f].flavour = in[f].flavour;
-    faces[f].count = in[f].count;
     faces[f].uid = allocator->calloc_fn(allocator->ctx, in[f].count, sizeof(size_t));
     faces[f].pos = allocator->calloc_fn(allocator->ctx, in[f].count, sizeof(size_t));
     if (!faces[f].uid || !faces[f].pos) {
@@ -654,7 +653,13 @@ static GFNT_Result write_general(const GFNT_WriteFace * in, size_t face_count,
       goto done;
     }
     for (i = 0; i < in[f].count; ++i) {
-      size_t id = uid_find(u, unique, &in[f].tables[i]);
+      size_t id;
+
+      // The signature is of the bytes as they were, and `head` at least is not those any more.
+      if (in[f].tables[i].tag == GFNT_TAG('D', 'S', 'I', 'G')) {
+        continue;
+      }
+      id = uid_find(u, unique, &in[f].tables[i]);
 
       if (id == NONE) {
         id = unique++;
@@ -666,7 +671,7 @@ static GFNT_Result write_general(const GFNT_WriteFace * in, size_t face_count,
         u[id].stream = u[id].data;
         u[id].stream_length = u[id].length;
       }
-      faces[f].uid[i] = id;
+      faces[f].uid[faces[f].count++] = id;
     }
   }
   for (i = 0; i < unique; ++i) {

@@ -249,8 +249,12 @@ static const GFNT_Face * open_face(GFNT_FontFallback * f, size_t i, GFNT_Result 
     gfnt_blob_destroy(e->blob);
     e->blob = NULL;
     e->face = NULL;
-    // A file that went away or is not a font is a face that cannot help; only memory is an error.
-    if (*result != GFNT_ERR_OOM) {
+    // A file that went away or is not a font is a face that cannot help; only memory is an error,
+    // and one that says nothing about the file, so the next question opens it again.
+    if (*result == GFNT_ERR_OOM) {
+      e->tried = false;
+    }
+    else {
       *result = GFNT_OK;
     }
   }

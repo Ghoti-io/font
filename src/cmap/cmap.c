@@ -403,7 +403,12 @@ static GFNT_Result gfnt_cmap_lookup_12(GFNT_Reader * subtable,
     return GFNT_ERR_CORRUPT;
   }
 
-  for (uint32_t i = 0; i < groups; ++i) {
+  // The groups are in order of their characters, and there may be thousands.
+  uint32_t low = 0;
+  uint32_t high = groups;
+
+  while (low < high) {
+    const uint32_t i = low + (high - low) / 2;
     size_t at = 16 + (size_t)i * 12;
     uint32_t start = 0;
     uint32_t end = 0;
@@ -419,9 +424,12 @@ static GFNT_Result gfnt_cmap_lookup_12(GFNT_Reader * subtable,
           GFNT_GLYPH_NONE, "a cmap format 12 group ends before it starts");
     }
     if (codepoint < start) {
-      break;
+      high = i;
     }
-    if (codepoint <= end) {
+    else if (codepoint > end) {
+      low = i + 1;
+    }
+    else {
       // start_glyph + (codepoint - start) is computed in 64 bits: both come
       // from the file, and a group claiming a start glyph near UINT32_MAX must
       // not wrap into a low glyph index.

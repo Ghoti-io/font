@@ -56,6 +56,7 @@
 #define T_COLR GFNT_TAG('C', 'O', 'L', 'R')
 #define NO_GLYPH 0xFFFFFFFFu
 #define MAX_NODES (1u << 20)
+#define MAX_WORK ((size_t)1 << 26)
 
 typedef struct Colr {
   GFNT_Reader r;
@@ -73,6 +74,7 @@ typedef struct Colr {
   uint32_t layer_list_n;
   size_t max_depth;
   uint32_t nodes;
+  size_t work;           // layers and clips visited, against MAX_WORK
   bool bad;
 } Colr;
 
@@ -101,6 +103,13 @@ static uint32_t rd32(Colr * c, size_t at) {
     c->bad = true;
   }
   return v;
+}
+
+/* Base glyphs may share their layers and clips overlap, so their number does not bound the
+ * work; false when there is too much of it. */
+static bool spend(Colr * c, size_t amount) {
+  c->work += amount;
+  return c->work <= MAX_WORK;
 }
 
 /* An Offset24: three bytes, big-endian. */
@@ -375,6 +384,10 @@ GFNT_Result gfnt_subset_colr_closure(const GFNT_Face * face, uint8_t * keep, siz
           r = GFNT_ERR_CORRUPT;
           break;
         }
+        if (!spend(&c, n)) {
+          r = GFNT_ERR_LIMIT;
+          break;
+        }
         for (uint32_t i = 0; i < n; i++) {
           keep_glyph(&s, rd16(&c, (size_t)c.layer_rec_off + (size_t)(first + i) * 4u));
         }
@@ -399,6 +412,14 @@ GFNT_Result gfnt_subset_colr_closure(const GFNT_Face * face, uint8_t * keep, siz
 
 /* -------------------------------------------------------------- rewrite */
 
+/* A color line waiting to be written, so that the paints before it share one copy: an
+ * Offset24 is not signed, and reaches only what comes after the paint. */
+typedef struct Line {
+  size_t paint;       // the paint's place in p; the offset is at its byte 1
+  size_t source;
+  size_t length;
+} Line;
+
 typedef struct Build {
   Colr * c;
   const uint32_t * new_of_old;
@@ -406,9 +427,20 @@ typedef struct Build {
   GFNT_WBuf p;           // the paints, each child after its parent
   uint32_t * layer_pos;  // the new layer list: where each layer's paint is in p
   size_t layer_n, layer_cap;
+  Line * lines;
+  size_t line_n, line_cap;
+  size_t max_bytes;
   const GFNT_Allocator * a;
   bool oom, overflow;
 } Build;
+
+/* Whether to stop: something failed, or the table is past a limit. */
+static bool stopped(Build * b) {
+  if (b->p.length > b->max_bytes || b->layer_n > b->max_bytes / 4) {
+    b->overflow = true;
+  }
+  return b->c->bad || b->oom || b->p.oom || b->overflow || b->c->nodes > MAX_NODES;
+}
 
 static uint32_t remap(Build * b, uint32_t glyph) {
   if (glyph >= b->count || b->new_of_old[glyph] == NO_GLYPH) {
@@ -443,6 +475,57 @@ static void append_from(Build * b, size_t at, size_t length) {
   gfnt_wbuf_bytes(&b->p, bytes, length);
 }
 
+static int by_source(const void * x, const void * y) {
+  const Line * a = x;
+  const Line * b = y;
+
+  if (a->source != b->source) {
+    return a->source < b->source ? -1 : 1;
+  }
+  return a->length < b->length ? -1 : a->length > b->length;
+}
+
+/* Write each waiting color line once, behind the paints that use it. */
+static void flush_lines(Build * b) {
+  size_t pos = 0;
+
+  if (b->line_n) {
+    qsort(b->lines, b->line_n, sizeof *b->lines, by_source);
+  }
+  for (size_t i = 0; i < b->line_n && !stopped(b); i++) {
+    const Line * line = &b->lines[i];
+
+    if (i == 0 || by_source(line, line - 1) != 0) {
+      pos = b->p.length;
+      append_from(b, line->source, line->length);
+      if (stopped(b)) {
+        break;
+      }
+    }
+    put24(b, line->paint + 1, pos - line->paint);
+  }
+  b->line_n = 0;
+}
+
+static void want_line(Build * b, size_t paint, size_t source, size_t length) {
+  if (b->line_n == b->line_cap) {
+    size_t cap = b->line_cap * 2 + 64;
+    Line * grown = b->a->realloc_fn(b->a->ctx, b->lines, cap * sizeof *grown);
+
+    if (!grown) {
+      b->oom = true;
+      return;
+    }
+    b->lines = grown;
+    b->line_cap = cap;
+  }
+  b->lines[b->line_n++] = (Line){paint, source, length};
+  // Well before the first of them is out of the offset's reach.
+  if (b->p.length - b->lines[0].paint > 0x400000u) {
+    flush_lines(b);
+  }
+}
+
 /* Copy the paint at @p at, and what it reaches, into p; its position in p. */
 static size_t emit_paint(Build * b, size_t at, size_t depth) {
   Colr * c = b->c;
@@ -460,7 +543,7 @@ static size_t emit_paint(Build * b, size_t at, size_t depth) {
     return 0;
   }
   append_from(b, at, sh.size);
-  if (b->p.oom || c->bad) {
+  if (stopped(b)) {
     return 0;
   }
   if (format == 1) {
@@ -490,7 +573,7 @@ static size_t emit_paint(Build * b, size_t at, size_t depth) {
     for (uint32_t i = 0; i < n; i++) {
       size_t child = emit_paint(b, layer_paint_at(c, first + i), depth + 1);
 
-      if (c->bad || b->oom || c->nodes > MAX_NODES) {
+      if (stopped(b)) {
         return 0;
       }
       b->layer_pos[base + i] = (uint32_t)child;
@@ -503,33 +586,37 @@ static size_t emit_paint(Build * b, size_t at, size_t depth) {
   if (sh.child) {
     size_t child = emit_paint(b, at + rd24(c, at + 1), depth + 1);
 
-    if (c->bad || b->oom || c->nodes > MAX_NODES) {
+    if (stopped(b)) {
       return 0;
     }
     put24(b, pos + 1, child - pos);
   }
   if (sh.line) {
     size_t line_at = at + rd24(c, at + 1), n = line_size(c, line_at, sh.var_line);
-    size_t line_pos = b->p.length;
 
-    append_from(b, line_at, n);
-    put24(b, pos + 1, line_pos - pos);
+    want_line(b, pos, line_at, n);
+    if (stopped(b)) {
+      return 0;
+    }
   }
   if (sh.matrix) {
     size_t matrix_at = at + rd24(c, at + 4), matrix_pos = b->p.length;
 
     append_from(b, matrix_at, sh.matrix);
+    if (stopped(b)) {
+      return 0;
+    }
     put24(b, pos + 4, matrix_pos - pos);
   }
   if (format == 32) {
     size_t source = emit_paint(b, at + rd24(c, at + 1), depth + 1), backdrop;
 
-    if (c->bad || b->oom || c->nodes > MAX_NODES) {
+    if (stopped(b)) {
       return 0;
     }
     put24(b, pos + 1, source - pos);
     backdrop = emit_paint(b, at + rd24(c, at + 5), depth + 1);
-    if (c->bad || b->oom || c->nodes > MAX_NODES) {
+    if (stopped(b)) {
       return 0;
     }
     put24(b, pos + 5, backdrop - pos);
@@ -539,6 +626,7 @@ static size_t emit_paint(Build * b, size_t at, size_t depth) {
 
 typedef struct Base {
   uint32_t new_glyph;
+  uint32_t old_glyph;
   uint32_t pos;   // the root's place in p
 } Base;
 
@@ -607,6 +695,7 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
   b.new_of_old = new_of_old;
   b.count = count;
   b.a = allocator;
+  b.max_bytes = limits->max_blob_bytes < 0xFFFFFFFFu ? limits->max_blob_bytes : 0xFFFFFFFFu;
   gfnt_wbuf_init(&b.p, allocator);
   gfnt_wbuf_init(&recs, allocator);
   gfnt_wbuf_init(&layer_recs, allocator);
@@ -631,6 +720,11 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
         c.bad = true;
         break;
       }
+      // The new records' indices are 16 bits too.
+      if (layer_recs.length / 4 + n > 0xFFFFu) {
+        b.overflow = true;
+        break;
+      }
       gfnt_wbuf_u16(&recs, remap(&b, g));
       gfnt_wbuf_u16(&recs, (uint32_t)(layer_recs.length / 4));
       gfnt_wbuf_u16(&recs, n);
@@ -645,13 +739,19 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
     if (v1_base(&c, g, &root)) {
       size_t pos = emit_paint(&b, root, 0);
 
-      if (c.bad || b.oom || c.nodes > MAX_NODES) {
+      if (stopped(&b)) {
         break;
       }
       bases[nbases].new_glyph = remap(&b, g);
+      bases[nbases].old_glyph = g;
       bases[nbases].pos = (uint32_t)pos;
       ++nbases;
     }
+  }
+  flush_lines(&b);
+  if (b.oom || b.p.oom || recs.oom || layer_recs.oom) {
+    r = GFNT_ERR_OOM;
+    goto done;
   }
   if (c.nodes > MAX_NODES) {
     r = GFNT_ERR_LIMIT;
@@ -659,10 +759,6 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
   }
   if (c.bad || b.overflow) {
     r = b.overflow ? GFNT_ERR_LIMIT : GFNT_ERR_CORRUPT;
-    goto done;
-  }
-  if (b.oom || b.p.oom || recs.oom || layer_recs.oom) {
-    r = GFNT_ERR_OOM;
     goto done;
   }
   if (nv0 > 0xFFFFu || layer_recs.length / 4 > 0xFFFFu) {
@@ -690,17 +786,20 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
         size_t rec = (size_t)c.clip_list + 5 + (size_t)i * 7u;
         uint32_t lo = rd16(&c, rec), hi = rd16(&c, rec + 2), box = rd24(&c, rec + 4);
 
+        if (lo > hi || lo >= count) {
+          continue;
+        }
+        if (!spend(&c, (hi < count ? hi : count - 1) - lo + 1)) {
+          r = GFNT_ERR_LIMIT;
+          break;
+        }
         for (uint32_t g = lo; g <= hi && g < count; g++) {
           clip_of_old[g] = box + 1;   // zero means none
         }
       }
-      for (size_t i = 0; i < nbases && !c.bad; i++) {
-        uint32_t old = 0, box;
+      for (size_t i = 0; i < nbases && r == GFNT_OK && !c.bad; i++) {
+        const uint32_t box = clip_of_old[bases[i].old_glyph];
 
-        while (old < count && (!keep[old] || new_of_old[old] != bases[i].new_glyph)) {
-          ++old;
-        }
-        box = old < count ? clip_of_old[old] : 0;
         if (!box) {
           continue;
         }
@@ -712,7 +811,7 @@ GFNT_Result gfnt_subset_colr(const GFNT_Face * face, const uint8_t * keep,
           run_box[nrec++] = box;
         }
       }
-      if (nrec && !c.bad) {
+      if (nrec && r == GFNT_OK && !c.bad) {
         size_t records_end = 5 + nrec * 7u;
 
         gfnt_wbuf_u8(&clips, 1);
@@ -844,6 +943,7 @@ done:
   allocator->free_fn(allocator->ctx, bases);
   allocator->free_fn(allocator->ctx, clip_of_old);
   allocator->free_fn(allocator->ctx, b.layer_pos);
+  allocator->free_fn(allocator->ctx, b.lines);
   gfnt_wbuf_free(&b.p);
   gfnt_wbuf_free(&recs);
   gfnt_wbuf_free(&layer_recs);

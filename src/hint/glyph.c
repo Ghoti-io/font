@@ -76,6 +76,7 @@ typedef struct GFNT_HintWalk {
   bool normalised;         /* the top glyph's program made a vector from a direction */
   uint8_t * touches;       /* diagnostics: the top simple glyph's touch bytes */
   size_t touch_capacity;
+  size_t budget;           /* instructions left for the programs of every component */
 } GFNT_HintWalk;
 
 /* To the nearest whole pixel, a tie going up: (v + 32) with the fraction cut off.
@@ -275,6 +276,16 @@ static bool gfnt_hint_run_geometry(GFNT_HintWalk * w, GFNT_Result r, const GFNT_
   return true;
 }
 
+/* The components before this one used up the instructions the glyph has: it is left unhinted. */
+static void gfnt_hint_spent(GFNT_HintWalk * w) {
+  if (!w->failed) {
+    w->failed = true;
+    memset(&w->fault, 0, sizeof w->fault);
+    w->fault.failure = GFNT_HINT_FAIL_BUDGET;
+    w->fault.program = GFNT_HINT_PROGRAM_GLYPH;
+  }
+}
+
 /* A simple glyph: load it, run its program (even an empty one), read it back. */
 static GFNT_Result gfnt_hint_simple(GFNT_HintWalk * w, uint32_t glyph, bool top,
     GFNT_HintedGlyph * out) {
@@ -365,7 +376,11 @@ static GFNT_Result gfnt_hint_simple(GFNT_HintWalk * w, uint32_t glyph, bool top,
 
   /* Program present or not, the glyph goes through the same run, since that is
      where the phantom points are placed and the origin is found. */
-  if (gfnt_hint_ctx_usable(ctx) && !(ctx->instruct_control & 1u)) {
+  if (w->budget == 0) {
+    gfnt_hint_spent(w);
+  }
+  else if (gfnt_hint_ctx_usable(ctx) && !(ctx->instruct_control & 1u)) {
+    input.budget = &w->budget;
     input.point_count = n;
     input.x = x;
     input.y = y;
@@ -610,7 +625,10 @@ static GFNT_Result gfnt_hint_composite_body(GFNT_HintWalk * w, uint32_t glyph, s
   out->advance = borrowed ? borrowed_advance
       : gfnt_hint_grid(gfnt_hint_sub(out->phantom[1].x, out->phantom[0].x));
 
-  if (program_length > 0 && gfnt_hint_ctx_usable(ctx) && !(ctx->instruct_control & 1u)) {
+  if (program_length > 0 && w->budget == 0) {
+    gfnt_hint_spent(w);
+  }
+  else if (program_length > 0 && gfnt_hint_ctx_usable(ctx) && !(ctx->instruct_control & 1u)) {
     GFNT_HintGlyphInput input;
     GFNT_HintRun * run = NULL;
     size_t n = out->count + 4u;
@@ -634,6 +652,7 @@ static GFNT_Result gfnt_hint_composite_body(GFNT_HintWalk * w, uint32_t glyph, s
       y[out->count + i] = out->phantom[i].y;
       on[out->count + i] = 1;
     }
+    input.budget = &w->budget;
     input.point_count = n;
     input.x = x;
     input.y = y;
@@ -747,6 +766,8 @@ GFNT_Result gfnt_hint_glyph_outline_in(const GFNT_Face * face,
   memset(&walk, 0, sizeof walk);
   walk.face = face;
   walk.ctx = ctx;
+  // A composite may repeat its components, and each runs a program of its own.
+  walk.budget = ctx->limits.max_instructions <= SIZE_MAX / 4 ? 4 * ctx->limits.max_instructions : SIZE_MAX;
   walk.error = error;
   walk.touches = touches;
   walk.touch_capacity = touch_capacity;

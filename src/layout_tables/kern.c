@@ -449,7 +449,8 @@ static void gfnt_kern_run(const GFNT_Reader * r, GFNT_LApply * c, GFNT_LBuffer *
         gfnt_liter_init(&it, c, false);
         gfnt_liter_reset(&it, idx, 1);
         if (!gfnt_liter_next(&it)) {
-          idx++;
+          // Everything up to where the search stopped was skipped, and would search as far.
+          idx = it.idx > idx ? it.idx : idx + 1;
           continue;
         }
         j = it.idx;

@@ -88,21 +88,6 @@ GFNT_Result gfnt_subset_cmap(const uint32_t * codepoints, const uint32_t * glyph
     size_t count, GFNT_WBuf * out, GFNT_Error * error);
 
 /**
- * Add to @p keep every glyph `GSUB` can substitute for the ones already in it.
- *
- * @param keep One byte per glyph of the source face, non-zero for kept.
- * @param count The face's glyph count.
- * @param features Feature tags to restrict to, or NULL for all.
- * @param feature_count How many.
- * @return ::GFNT_OK (also when the face has no `GSUB`), ::GFNT_ERR_CORRUPT,
- *   ::GFNT_ERR_LIMIT, ::GFNT_ERR_OOM.
- */
-GFNT_Result gfnt_subset_gsub_closure(const GFNT_Face * face, uint8_t * keep,
-    size_t count, const GFNT_Tag * features, size_t feature_count,
-    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
-    GFNT_Error * error);
-
-/**
  * Build `hmtx` or `vmtx` for a new numbering: the long metrics, then the side
  * bearings, the trailing advance folded.
  *
@@ -139,7 +124,7 @@ GFNT_Result gfnt_subset_kern(const GFNT_Face * face, const uint8_t * shape,
  */
 GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
     uint8_t * keep, size_t count, bool grow, const GFNT_Tag * features,
-    size_t feature_count, const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    size_t feature_count, const GFNT_Allocator * allocator,
     uint8_t ** out_active, uint32_t * out_count, GFNT_Error * error);
 
 /**

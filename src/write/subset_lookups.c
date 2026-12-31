@@ -153,6 +153,7 @@ static void parts_emit(GFNT_RW * rw, const Parts * p, GFNT_WBuf * out) {
 
     if (v > 0xFFFFu) {
       rw->overflow = true;
+      rw->whole = true;
       v = 0;
     }
     gfnt_wbuf_u16(out, (uint32_t)v);
@@ -257,12 +258,24 @@ static bool gsub_single(GFNT_RW * rw, size_t st, GFNT_WBuf * out) {
 
 enum { SET_SEQUENCE, SET_ALTERNATE, SET_LIGATURE };
 
+/**
+ * Whether a set can take another part. One that starts past what 16 bits reach cannot be
+ * named, and a set belongs to one glyph or one class, so splitting the subtable does not help.
+ */
+static bool parts_room(GFNT_RW * rw, const Parts * p) {
+  if (p->body.length > 0xFFFFu) {
+    rw->overflow = true;
+    rw->whole = true;
+  }
+  return healthy(rw) && !p->body.oom;
+}
+
 /** One entry's child table; false when nothing of it remains. */
 static bool set_child(GFNT_RW * rw, int kind, size_t at, GFNT_WBuf * blob) {
   uint16_t n = gfnt_rw_u16(rw, at);
   uint16_t i;
 
-  if (rw->bad) {
+  if (rw->bad || !gfnt_rw_spend(rw, n)) {
     return false;
   }
   if (kind == SET_SEQUENCE) {
@@ -299,7 +312,7 @@ static bool set_child(GFNT_RW * rw, int kind, size_t at, GFNT_WBuf * blob) {
     uint16_t k;
 
     parts_init(rw, &p, n);
-    for (i = 0; i < n && !rw->bad; ++i) {
+    for (i = 0; i < n && parts_room(rw, &p); ++i) {
       size_t lig = at + gfnt_rw_u16(rw, at + 2 + 2 * (size_t)i);
       uint32_t out_glyph = gfnt_rw_u16(rw, lig);
       uint16_t comps = gfnt_rw_u16(rw, lig + 2);
@@ -311,7 +324,7 @@ static bool set_child(GFNT_RW * rw, int kind, size_t at, GFNT_WBuf * blob) {
 
         all = !rw->bad && gfnt_rw_kept(rw, g);
       }
-      if (!all) {
+      if (!all || !gfnt_rw_spend(rw, 4 + 2 * (size_t)comps)) {
         continue;
       }
       start = parts_begin(&p);
@@ -322,12 +335,12 @@ static bool set_child(GFNT_RW * rw, int kind, size_t at, GFNT_WBuf * blob) {
       }
       parts_commit(&p, start);
     }
-    if (p.n && !rw->bad) {
+    if (p.n && healthy(rw)) {
       parts_emit(rw, &p, blob);
     }
     k = (uint16_t)p.n;
     parts_free(rw, &p);
-    return k > 0 && !rw->bad;
+    return k > 0 && healthy(rw);
   }
 }
 
@@ -358,7 +371,7 @@ static bool gsub_sets(GFNT_RW * rw, int kind, size_t st, GFNT_WBuf * out) {
     xfree(rw, ents);
     return false;
   }
-  for (i = 0; i < n && !rw->bad; ++i) {
+  for (i = 0; i < n && healthy(rw); ++i) {
     uint32_t g = ents[i].glyph;
     uint16_t off;
 
@@ -607,18 +620,19 @@ static bool rule_set(GFNT_RW * rw, size_t set, bool chain, bool glyphs, GFNT_WBu
     return false;
   }
   parts_init(rw, &p, rules);
-  for (k = 0; k < rules && !rw->bad && !rw->oom; ++k) {
+  for (k = 0; k < rules && parts_room(rw, &p); ++k) {
     size_t rule = set + gfnt_rw_u16(rw, set + 2 + 2 * (size_t)k);
     size_t start = parts_begin(&p);
+    const bool made = rule_body(rw, rule, chain, glyphs, &p.body);
 
-    if (rule_body(rw, rule, chain, glyphs, &p.body)) {
+    if (gfnt_rw_spend(rw, 4 + p.body.length - start) && made) {
       parts_commit(&p, start);
     }
     else {
       parts_cancel(&p, start);
     }
   }
-  any = p.n > 0 && !rw->bad;
+  any = p.n > 0 && healthy(rw);
   if (any) {
     parts_emit(rw, &p, blob);
   }
@@ -649,7 +663,7 @@ static bool context_format1(GFNT_RW * rw, size_t st, bool chain, GFNT_WBuf * out
     xfree(rw, ents);
     return false;
   }
-  for (i = 0; i < n && !rw->bad && !rw->oom; ++i) {
+  for (i = 0; i < n && healthy(rw); ++i) {
     uint32_t g = ents[i].glyph;
     uint16_t off;
 

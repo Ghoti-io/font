@@ -182,6 +182,19 @@ void gfnt_lout_child16(GFNT_LOut * o, size_t field, size_t origin, const GFNT_WB
 
 /* --- reading the source -------------------------------------------------- */
 
+#define REWRITE_BUDGET ((size_t)1 << 27)
+
+bool gfnt_rw_spend(GFNT_RW * rw, size_t amount) {
+  if (amount > REWRITE_BUDGET - rw->spent) {
+    rw->spent = REWRITE_BUDGET;
+    rw->overflow = true;
+    rw->whole = true;
+    return false;
+  }
+  rw->spent += amount;
+  return true;
+}
+
 uint16_t gfnt_rw_u16(GFNT_RW * rw, size_t offset) {
   return gfnt_lr_u16(rw->r, offset, &rw->bad);
 }
@@ -242,7 +255,7 @@ GFNT_CovEnt * gfnt_rw_cov_read(GFNT_RW * rw, size_t coverage, size_t * n) {
     rw->bad = true;
     return NULL;
   }
-  if (total == 0) {
+  if (total == 0 || !gfnt_rw_spend(rw, total + count)) {
     return NULL;
   }
   out = rw->a->calloc_fn(rw->a->ctx, total, sizeof *out);
@@ -359,6 +372,9 @@ void gfnt_rw_classdef(GFNT_RW * rw, size_t source, const uint16_t * map,
   size_t total = olds ? n : rw->new_count;
   size_t i;
 
+  if (!gfnt_rw_spend(rw, total)) {
+    return;
+  }
   ids = rw->a->calloc_fn(rw->a->ctx, total + 1, sizeof *ids);
   cls = rw->a->calloc_fn(rw->a->ctx, total + 1, sizeof *cls);
   if (!ids || !cls) {
@@ -432,6 +448,9 @@ size_t gfnt_rw_records(GFNT_RW * rw, size_t at, uint16_t count, GFNT_WBuf * out)
   size_t written = 0;
   uint16_t i;
 
+  if (!gfnt_rw_spend(rw, count)) {
+    return 0;
+  }
   for (i = 0; i < count && !rw->bad; ++i) {
     uint16_t sequence = gfnt_rw_u16(rw, at + 4 * (size_t)i);
     uint16_t lookup = gfnt_rw_u16(rw, at + 4 * (size_t)i + 2);

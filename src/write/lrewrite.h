@@ -73,7 +73,9 @@ typedef struct GFNT_RW {
   GFNT_IvsMap * ivs;  ///< Where a variation index in a device table is renumbered, or NULL to copy it.
   bool bad;       ///< The source table could not be read.
   bool oom;
-  bool overflow;  ///< A 16-bit offset did not fit.
+  bool overflow;  ///< A 16-bit offset did not fit, or the table is past its budget.
+  bool whole;     ///< And no split of the glyphs would make it fit.
+  size_t spent;   ///< Work done, against gfnt_rw_spend()'s budget.
   bool unsupported; ///< A structure this does not rewrite.
   uint32_t win_lo;  ///< Only entries whose first glyph is in [win_lo, win_hi) are written:
   uint32_t win_hi;  ///< how a subtable too big for 16-bit offsets is split in two.
@@ -121,6 +123,12 @@ void gfnt_lout_link32(GFNT_LOut * o, size_t field, size_t origin, size_t pos);
 /** Add a child and link it in one step. Empty children are not added (offset 0). */
 void gfnt_lout_child16(GFNT_LOut * o, size_t field, size_t origin, const GFNT_WBuf * child);
 
+/**
+ * Charge @p amount - bytes built, or entries read - to the table's budget. Offsets that
+ * name one structure many times each cost its whole size, so what a table asks for is not
+ * bounded by its length. false, with `overflow` and `whole` set, once the budget is gone.
+ */
+bool gfnt_rw_spend(GFNT_RW * rw, size_t amount);
 uint16_t gfnt_rw_u16(GFNT_RW * rw, size_t offset);
 uint32_t gfnt_rw_u32(GFNT_RW * rw, size_t offset);
 /** Whether the text can reach this old glyph. */

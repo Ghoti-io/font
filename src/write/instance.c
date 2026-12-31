@@ -593,7 +593,9 @@ static GFNT_Result cs_glyph(Instance * s, uint32_t glyph, const GFNT_Outline * o
   size_t c;
   bool fits = true;
 
-  cs_number(out, (int32_t)((int64_t)advance * 65536));   // the width, under the first operator
+  // The width, under the first operator. A charstring's number ends at 32767; `hmtx` has the
+  // advance whole, and is what is read.
+  cs_number(out, (int32_t)((int64_t)(advance > 32767 ? 32767 : advance) * 65536));
   if (hinted) {
     fits = cs_stems(out, h, masked);
   }
@@ -889,9 +891,16 @@ static GFNT_Result build_cff(Instance * s) {
     any_box = true;
   }
 
-  if (gfnt_face_name(s->face, 6, GFNT_LANGUAGE_ANY, a, &name, &name_length, NULL) != GFNT_OK
-      || !name_length || name_length > 63) {
-    name_length = 0;
+  {
+    const GFNT_Result named = gfnt_face_name(s->face, 6, GFNT_LANGUAGE_ANY, a, &name, &name_length, NULL);
+
+    if (named == GFNT_ERR_OOM) {
+      result = fail(s, named, GFNT_TAG_CFF2, GFNT_GLYPH_NONE, "reading the font's name");
+      goto done;
+    }
+    if (named != GFNT_OK || !name_length || name_length > 63) {
+      name_length = 0;
+    }
   }
   // FDSelect format 3: a range wherever the Font DICT changes.
   gfnt_wbuf_u8(&fdselect, 3);

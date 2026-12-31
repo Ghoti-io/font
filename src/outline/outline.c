@@ -677,8 +677,10 @@ static void gfnt_bound_quadratic(GFNT_F26Dot6 p0, GFNT_F26Dot6 p1,
     GFNT_F26Dot6 p2, GFNT_F26Dot6 * out_min, GFNT_F26Dot6 * out_max) {
   int64_t den = (int64_t)p0 - 2 * (int64_t)p1 + (int64_t)p2;
   int64_t num = (int64_t)p0 - (int64_t)p1;
-  int64_t delta = (int64_t)p1 - (int64_t)p0;
-  int64_t square = delta * delta;
+  // Up to 2^32 - 1, whose square is past an int64 and in a uint64.
+  const uint64_t delta = (uint64_t)(num < 0 ? -num : num);
+  const uint64_t across = (uint64_t)(den < 0 ? -den : den);
+  int64_t past;
   int64_t value;
 
   if (den == 0) {
@@ -692,14 +694,15 @@ static void gfnt_bound_quadratic(GFNT_F26Dot6 p0, GFNT_F26Dot6 p1,
   if ((num < 0 ? -num : num) >= (den < 0 ? -den : den)) {
     return;
   }
+  past = (int64_t)(delta * delta / across + (delta * delta % across != 0));
   if (den > 0) {
-    value = (int64_t)p0 - gfnt_ceil_div(square, den);
+    value = (int64_t)p0 - past;
     if (value < *out_min) {
       *out_min = gfnt_saturate32(value);
     }
   }
   else {
-    value = (int64_t)p0 + gfnt_ceil_div(square, -den);
+    value = (int64_t)p0 + past;
     if (value > *out_max) {
       *out_max = gfnt_saturate32(value);
     }

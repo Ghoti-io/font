@@ -173,8 +173,8 @@ static void gfnt_fallback_spaces(const GFNT_Face * face, GFNT_LBuffer * buf,
                   == GFNT_OK && glyph
               && (vertical
                   ? gfnt_vertical_advance(face, glyph, variation, &advance)
-                  : gfnt_shape_advance(face, glyph, variation, &advance))
-              == GFNT_OK) {
+                  : gfnt_shape_advance(face, glyph, variation, &advance)
+                      == GFNT_OK)) {
             if (vertical) {
               pos->y_advance = advance;
             }
@@ -406,6 +406,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   uint32_t space = 0;
   GFNT_LInfo * chars = NULL;
   uint8_t * unsafe_cut = NULL;
+  const size_t text_count = count;   // what the clusters go on counting once characters compose
   bool blanket;
   size_t chars_len = 0;
   size_t chars_capacity = 0;
@@ -662,6 +663,11 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
       for (stage = 0; stage < plan.gsub_stages; stage++) {
         if (plan.pause[stage]) {
           plan.pause[stage](&ctx);
+          if (ctx.oom) {
+            result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
+                "no memory in a shaper's step");
+            goto done;
+          }
         }
       }
     }
@@ -844,7 +850,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
   // glyphs whose neighbour before them (in the order they ran in, which is the text's) they read, and a mark
   // is flagged for what it is placed against. The glyph that begins the later of the two clusters is the one that
   // says so, in whichever order the run is drawn in.
-  unsafe_cut = allocator->calloc_fn(allocator->ctx, count + 1, 1);
+  unsafe_cut = allocator->calloc_fn(allocator->ctx, text_count + 1, 1);
   if (!unsafe_cut) {
     result = gfnt_error_set(error, GFNT_ERR_OOM, 0, 0, GFNT_GLYPH_NONE,
         "no memory for the shaped run");
@@ -863,7 +869,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
             || (buf.info[i].props & GFNT_PROP_MARK))) {
       const uint32_t cut = a > b ? a : b;
 
-      if (cut <= count) {
+      if (cut <= text_count) {
         unsafe_cut[cut] = 1;
       }
     }
@@ -935,7 +941,7 @@ GFNT_Result gfnt_face_shape_core(const GFNT_Face * face,
     run.glyphs[i] = (GFNT_ShapedGlyph){buf.info[i].glyph, buf.info[i].cluster,
         buf.pos[i].x_advance, buf.pos[i].y_advance, buf.pos[i].x_offset,
         buf.pos[i].y_offset, 0,
-        (uint8_t)(buf.info[i].cluster <= count && unsafe_cut[buf.info[i].cluster]
+        (uint8_t)(buf.info[i].cluster <= text_count && unsafe_cut[buf.info[i].cluster]
                 ? GFNT_GLYPH_UNSAFE_TO_BREAK : 0)};
   }
   run.count = buf.len;

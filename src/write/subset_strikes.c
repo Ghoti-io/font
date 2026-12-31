@@ -421,6 +421,10 @@ static GFNT_Result carry_sbix(const GFNT_Face * face, const uint32_t * new_of_ol
       const uint8_t * rec = NULL;
       size_t len = 0;
 
+      // Records may overlap, so the table's length does not bound what they add up to.
+      if (records.oom || records.length > limits->max_blob_bytes) {
+        break;
+      }
       gfnt_wbuf_u32(&body, offset);
       if (old == NO_GLYPH || old >= count
           || !sbix_record(&table, start, old, &rec, &len)) {
@@ -466,6 +470,12 @@ static GFNT_Result carry_sbix(const GFNT_Face * face, const uint32_t * new_of_ol
     gfnt_wbuf_u32(&body, offset);
     if (records.oom) {
       body.oom = true;
+    }
+    if (records.oom || records.length > limits->max_blob_bytes) {
+      result = gfnt_error_set(error, records.oom ? GFNT_ERR_OOM : GFNT_ERR_LIMIT,
+          GFNT_TAG_SBIX, 0, GFNT_GLYPH_NONE, "building sbix");
+      gfnt_wbuf_free(&records);
+      break;
     }
     // The offsets were written before their records; the records follow them.
     gfnt_wbuf_append(&body, &records);

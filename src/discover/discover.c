@@ -51,6 +51,8 @@
 
 /** `fonts.dir` / `fonts.alias` larger than this are a skip, not a read. */
 #define GFNT_DISCOVER_INDEX_BYTES (1u << 20)
+/** The most text the instances of one face may have; they can all share one long name. */
+#define GFNT_DISCOVER_INSTANCE_BYTES ((size_t)1 << 20)
 
 typedef struct DiscoverFace {
   GFNT_FontRecord rec;
@@ -67,6 +69,8 @@ struct GFNT_FontSet {
   GFNT_FontAlias * aliases;
   size_t alias_count;
   size_t alias_cap;
+  size_t * alias_slots;       ///< Open addressing over the names: an index into @p aliases, plus one.
+  size_t alias_slot_count;    ///< A power of two, or 0 before the first.
   GFNT_FontSkip * skips;
   size_t skip_count;
   size_t skip_cap;
@@ -210,17 +214,51 @@ static GFNT_Result discover_add_skip(GFNT_FontSet * set, const char * path,
   return GFNT_OK;
 }
 
-static bool discover_alias_has(const GFNT_FontSet * set, const char * name,
+/** The slot of the alias called @p name, or the empty one it would take. */
+static size_t discover_alias_slot(const GFNT_FontSet * set, const char * name,
     size_t length) {
+  uint64_t hash = 14695981039346656037u;
   size_t i;
 
-  for (i = 0; i < set->alias_count; i++) {
-    if (strlen(set->aliases[i].name) == length
-        && memcmp(set->aliases[i].name, name, length) == 0) {
-      return true;
+  for (i = 0; i < length; i++) {
+    hash = (hash ^ (uint8_t)name[i]) * 1099511628211u;
+  }
+  for (i = (size_t)hash;; i++) {
+    const size_t slot = i & (set->alias_slot_count - 1);
+    const char * held;
+
+    if (!set->alias_slots[slot]) {
+      return slot;
+    }
+    held = set->aliases[set->alias_slots[slot] - 1].name;
+    if (strlen(held) == length && memcmp(held, name, length) == 0) {
+      return slot;
     }
   }
-  return false;
+}
+
+/** Room in the slots for one more alias; false when there is no memory for it. */
+static bool discover_alias_room(GFNT_FontSet * set) {
+  size_t * old = set->alias_slots;
+  size_t i;
+
+  if (set->alias_slot_count > 2 * (set->alias_count + 1)) {
+    return true;
+  }
+  set->alias_slots = set->allocator->calloc_fn(set->allocator->ctx,
+      set->alias_slot_count ? 2 * set->alias_slot_count : 64, sizeof *set->alias_slots);
+  if (!set->alias_slots) {
+    set->alias_slots = old;
+    return false;
+  }
+  set->alias_slot_count = set->alias_slot_count ? 2 * set->alias_slot_count : 64;
+  discover_free(set->allocator, old);
+  for (i = 0; i < set->alias_count; i++) {
+    const char * name = set->aliases[i].name;
+
+    set->alias_slots[discover_alias_slot(set, name, strlen(name))] = i + 1;
+  }
+  return true;
 }
 
 static bool discover_normalize(const char * text, size_t length, char * out,
@@ -426,7 +464,10 @@ static GFNT_Result discover_add_alias(GFNT_FontSet * set, const char * name,
   char * name_copy;
   char * target_copy;
 
-  if (discover_alias_has(set, name, name_len)) {
+  if (!discover_alias_room(set)) {
+    return GFNT_ERR_OOM;
+  }
+  if (set->alias_slots[discover_alias_slot(set, name, name_len)]) {
     return GFNT_OK;
   }
   name_copy = discover_dup(set->allocator, name, name_len);
@@ -446,6 +487,7 @@ static GFNT_Result discover_add_alias(GFNT_FontSet * set, const char * name,
   set->aliases = grown;
   set->aliases[set->alias_count].name = name_copy;
   set->aliases[set->alias_count].target = target_copy;
+  set->alias_slots[discover_alias_slot(set, name, name_len)] = set->alias_count + 1;
   set->alias_count++;
   return GFNT_OK;
 }
@@ -772,7 +814,7 @@ static GFNT_Result discover_read_axes(const GFNT_Face * face, GFNT_FontRecord * 
     return result;
   }
   if (result == GFNT_OK && post && post->italic_angle != 0) {
-    rec->oblique_angle = -post->italic_angle;
+    rec->oblique_angle = post->italic_angle == INT32_MIN ? INT32_MAX : -post->italic_angle;
   }
   return GFNT_OK;
 }
@@ -829,7 +871,8 @@ static size_t discover_put_axis_value(char * out, GFNT_F16Dot16 value) {
 
 /**
  * The named instances of a variable face. A name that cannot be read leaves the style empty; a
- * face whose axes or instances cannot be read has none (the face itself is still listed).
+ * face whose axes or instances cannot be read, or whose names come to more than
+ * ::GFNT_DISCOVER_INSTANCE_BYTES, has none (the face itself is still listed).
  */
 static GFNT_Result discover_read_instances(const GFNT_Allocator * allocator,
     const GFNT_Face * face, const char * family, GFNT_FontRecord * rec, GFNT_Error * error) {
@@ -837,6 +880,7 @@ static GFNT_Result discover_read_instances(const GFNT_Allocator * allocator,
   size_t count = 0;
   size_t i;
   size_t k;
+  size_t text = 0;
   char * prefix = NULL;
   bool found = false;
   GFNT_Result result;
@@ -966,6 +1010,11 @@ static GFNT_Result discover_read_instances(const GFNT_Allocator * allocator,
     strcpy(full + fl + 1, style);
     out->full_name = full;
     rec->instance_count = i + 1;
+    text += strlen(style) + strlen(ps) + strlen(full);
+    if (text > GFNT_DISCOVER_INSTANCE_BYTES) {
+      discover_free_instances(allocator, rec);
+      break;
+    }
     continue;
 fail:
     out->style = style;
@@ -981,7 +1030,7 @@ fail:
 }
 
 static GFNT_Result discover_fill_face(GFNT_FontSet * set, const char * path,
-    GFNT_Face * face, GFNT_Error * error) {
+    const GCU_File_Info * info, GFNT_Face * face, GFNT_Error * error) {
   DiscoverFace built;
   DiscoverFace * grown;
   char * family = NULL;
@@ -1112,13 +1161,9 @@ static GFNT_Result discover_fill_face(GFNT_FontSet * set, const char * path,
     discover_free(set->allocator, style);
     return GFNT_ERR_OOM;
   }
-  {
-    GCU_File_Info info;
-
-    if (gcu_file_stat(path, &info) == GCU_FILE_OK) {
-      built.rec.file_size = info.size;
-      built.rec.file_mtime_ns = info.mtime_ns;
-    }
+  if (info) {
+    built.rec.file_size = info->size;
+    built.rec.file_mtime_ns = info->mtime_ns;
   }
   built.rec.path = path_copy;
   built.rec.family = family;
@@ -1166,6 +1211,8 @@ static GFNT_Result discover_consider_file(GFNT_FontSet * set, const char * path,
   size_t count = 0;
   size_t index;
   GCU_Path_Result canon_result;
+  GCU_File_Info info;
+  bool known;
 
   canon_result = gcu_path_canonicalize(path, set->allocator, &canon);
   if (canon_result == GCU_PATH_ERR_OOM) {
@@ -1184,6 +1231,8 @@ static GFNT_Result discover_consider_file(GFNT_FontSet * set, const char * path,
     return result;
   }
 
+  // Before the file is read: one replaced after that is then out of date, and not the reverse.
+  known = gcu_file_stat(path, &info) == GCU_FILE_OK;
   result = gfnt_blob_create_file(path, NULL, set->allocator, &blob, error);
   if (result != GFNT_OK) {
     if (result == GFNT_ERR_OOM) {
@@ -1225,7 +1274,7 @@ static GFNT_Result discover_consider_file(GFNT_FontSet * set, const char * path,
       }
       continue;
     }
-    result = discover_fill_face(set, path, face, error);
+    result = discover_fill_face(set, path, known ? &info : NULL, face, error);
     gfnt_face_free(face);
     if (result == GFNT_ERR_OOM) {
       gfnt_blob_destroy(blob);
@@ -2028,6 +2077,9 @@ GFNT_Result gfnt_fontset_deserialize(const uint8_t * data, size_t length,
       axes[k]->present = present == 1;
       axes[k]->min = (GFNT_F16Dot16)(int32_t)(uint32_t)sr_u(&r, 4);
       axes[k]->max = (GFNT_F16Dot16)(int32_t)(uint32_t)sr_u(&r, 4);
+      if (axes[k]->present && axes[k]->min > axes[k]->max) {
+        r.bad = true;
+      }
     }
     f.rec.file_size = sr_u(&r, 8);
     f.rec.file_mtime_ns = (int64_t)sr_u(&r, 8);
@@ -2151,6 +2203,7 @@ void gfnt_fontset_free(GFNT_FontSet * set) {
     discover_free(allocator, (void *)set->aliases[i].target);
   }
   discover_free(allocator, set->aliases);
+  discover_free(allocator, set->alias_slots);
   for (i = 0; i < set->skip_count; i++) {
     discover_free(allocator, (void *)set->skips[i].path);
   }

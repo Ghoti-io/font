@@ -269,8 +269,8 @@ GFNT_Result gfnt_coverage_dump_art(const GFNT_Coverage * coverage,
  * pixel and only one of them puts the top row at row zero. The flip is its own
  * inverse about the same edge, which is how ::gfnt_raster_view() uses it.
  */
-static int32_t gfnt_raster_flip(int32_t edge, int32_t value) {
-  return edge - value;
+static int32_t gfnt_raster_flip(int64_t edge, int64_t value) {
+  return gfnt_add_clamp32(0, edge - value);
 }
 
 /**
@@ -286,9 +286,11 @@ static GFNT_Point gfnt_raster_place(const GFNT_Raster * raster,
   // extent was computed from the same shifted box. Shifting only the extent
   // moves the bitmap and leaves the glyph where it was - which the trim then
   // hides, because the column the shift added has nothing in it.
-  out.x = point.x + raster->origin_x - raster->left * GFNT_ONE_PIXEL;
-  out.y = gfnt_raster_flip(raster->top * GFNT_ONE_PIXEL,
-      point.y + raster->origin_y);
+  // A point can be anywhere in 26.6, and so can the edge, so their difference may be out of it.
+  out.x = gfnt_add_clamp32(point.x,
+      (int64_t)raster->origin_x - (int64_t)raster->left * GFNT_ONE_PIXEL);
+  out.y = gfnt_raster_flip((int64_t)raster->top * GFNT_ONE_PIXEL,
+      (int64_t)point.y + raster->origin_y);
   return out;
 }
 

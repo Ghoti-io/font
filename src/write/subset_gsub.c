@@ -50,11 +50,31 @@ typedef struct GFNT_Closure {
   uint32_t lookup_count;
   bool changed;
   bool bad;
+  bool tired;              ///< `bad` because the budget ran out, not the table.
+  size_t spent;            ///< Values read and glyphs visited, against ::CLOSURE_BUDGET.
   bool grow;               ///< Add substituted glyphs (the closure); off: only find lookups.
   bool is_gpos;            ///< `GPOS`: only its contextual lookups call others.
 } GFNT_Closure;
 
+/**
+ * Every round of the closure can read the whole table again, and a table that names one
+ * structure many times reads it as often, so the work is counted and not the rounds.
+ */
+#define CLOSURE_BUDGET ((size_t)1 << 28)
+
+static bool spend(GFNT_Closure * c, size_t amount) {
+  c->spent += amount;
+  if (c->spent > CLOSURE_BUDGET) {
+    c->tired = true;
+    c->bad = true;
+  }
+  return !c->tired;
+}
+
 static uint16_t cu16(GFNT_Closure * c, size_t offset) {
+  if (!spend(c, 1)) {
+    return 0;
+  }
   return gfnt_lr_u16(c->r, offset, &c->bad);
 }
 
@@ -112,7 +132,7 @@ static void coverage_each(GFNT_Closure * c, size_t coverage,
       uint16_t first = cu16(c, at + 4);
       uint32_t g;
 
-      if (c->bad) {
+      if (c->bad || (end >= start && !spend(c, (size_t)end - start))) {
         return;
       }
       for (g = start; g <= end; ++g) {
@@ -594,12 +614,11 @@ static void activate_features(GFNT_Closure * c, const GFNT_LayoutTable * lt,
 
 GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
     uint8_t * keep, size_t count, bool grow, const GFNT_Tag * features,
-    size_t feature_count, const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    size_t feature_count, const GFNT_Allocator * allocator,
     uint8_t ** out_active, uint32_t * out_count, GFNT_Error * error) {
   GFNT_LayoutTable lt;
   GFNT_Closure c;
   GFNT_Result result;
-  size_t rounds = 0;
   uint32_t i;
 
   if (out_active) {
@@ -637,7 +656,7 @@ GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
   }
   activate_features(&c, &lt, features, feature_count);
   // Every round either adds a glyph or activates a lookup, both bounded, so this
-  // ends; the cap is for the time a hostile table could make it take.
+  // ends; the budget is for the time a hostile table could make it take.
   do {
     c.changed = false;
     for (i = 0; i < c.lookup_count && !c.bad; ++i) {
@@ -645,16 +664,12 @@ GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
         close_lookup(&c, i);
       }
     }
-    if (++rounds > limits->max_lookup_depth * 96u + count) {
-      allocator->free_fn(allocator->ctx, c.active);
-      return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, 0,
-          GFNT_GLYPH_NONE, "the layout closure did not settle");
-    }
   } while (c.changed && !c.bad);
   if (c.bad) {
     allocator->free_fn(allocator->ctx, c.active);
-    return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, 0,
-        GFNT_GLYPH_NONE, "a layout subtable cannot be read");
+    return gfnt_error_set(error, c.tired ? GFNT_ERR_LIMIT : GFNT_ERR_CORRUPT, tag, 0,
+        GFNT_GLYPH_NONE, c.tired ? "the layout closure is too much work"
+                                 : "a layout subtable cannot be read");
   }
   if (out_active) {
     *out_active = c.active;
@@ -666,12 +681,4 @@ GFNT_Result gfnt_subset_layout_scan(const GFNT_Face * face, GFNT_Tag tag,
     allocator->free_fn(allocator->ctx, c.active);
   }
   return GFNT_OK;
-}
-
-GFNT_Result gfnt_subset_gsub_closure(const GFNT_Face * face, uint8_t * keep,
-    size_t count, const GFNT_Tag * features, size_t feature_count,
-    const GFNT_Limits * limits, const GFNT_Allocator * allocator,
-    GFNT_Error * error) {
-  return gfnt_subset_layout_scan(face, GFNT_TAG_GSUB, keep, count, true, features,
-      feature_count, limits, allocator, NULL, NULL, error);
 }

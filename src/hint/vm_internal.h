@@ -133,6 +133,8 @@ struct GFNT_HintRun {
   int32_t scale;                  ///< 16.16 pixels per font unit for the original coordinates.
   bool iup_called[2];             ///< Whether IUP has run along y, along x.
   GFNT_HintPoint start_pp[4];     ///< The phantom points as the program began.
+  size_t work;                    ///< Points and elements the last instruction moved, not yet charged.
+  size_t * budget;                ///< The count shared with other programs, or NULL.
   size_t soft_count;              ///< Invalid things carried on past (a tolerant run).
   GFNT_HintFault soft;            ///< The first of them.
   size_t at;                      ///< The offset of the instruction being executed...

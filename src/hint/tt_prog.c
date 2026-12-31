@@ -339,6 +339,16 @@ GFNT_Result gfnt_hint_run_glyph(const GFNT_HintContext * ctx,
   if (input) {
     GFNT_HintZone * z = &run->zone[1];
 
+    run->budget = input->budget;
+    if (run->budget) {
+      /* The run began by copying the context's arrays, which a composite of many small
+         components does as often as it has any. An instruction buys sixteen bytes. */
+      const size_t copied = (run->stack_capacity + run->storage_count + run->cvt_count) * sizeof(int32_t)
+          + run->zone[0].capacity * (3 * sizeof(GFNT_HintPoint) + 1);
+      const size_t cost = copied / 16;
+
+      *run->budget -= cost < *run->budget ? cost : *run->budget;
+    }
     if (input->point_count > ctx->limits.max_points
         || gfnt_hint_zone_alloc(run->allocator, z, input->point_count,
             input->contour_count) != GFNT_OK) {

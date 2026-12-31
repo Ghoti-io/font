@@ -230,7 +230,8 @@ static int32_t gfnt_hint_delta_amount(unsigned nibble, int32_t shift) {
     ip = (function_)->start; \
   } while (0)
 
-GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
+static GFNT_HintFailure gfnt_hint_exec_within(GFNT_HintRun * run, GFNT_HintProgram program,
+    size_t * left) {
   GFNT_HintContext * ctx = run->ctx;
   const GFNT_HintLimits * limits = &ctx->limits;
   const uint8_t * code;
@@ -238,7 +239,7 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
   const uint8_t * boundary;
   size_t ip = 0;
   size_t call_depth = 0;
-  size_t budget = limits->max_instructions;
+  size_t budget = *left;
   GFNT_HintFailure failure = GFNT_HINT_OK;
   GFNT_HintProgram current = program;
   GFNT_HintInsn insn;
@@ -263,10 +264,12 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
     if (gfnt_hint_decode(code, length, ip, &insn) != GFNT_OK) {
       FAIL(GFNT_HINT_FAIL_TRUNCATED);
     }
-    if (budget == 0) {
+    if (run->work >= budget) {
+      budget = 0;
       FAIL(GFNT_HINT_FAIL_BUDGET);
     }
-    --budget;
+    budget -= run->work + 1u;
+    run->work = 0;
     op = insn.opcode;
     ip += insn.length;
     run->at = op_offset;
@@ -342,6 +345,7 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
           LENIENT(GFNT_HINT_FAIL_BAD_INDEX);
           break;
         }
+        run->work = (size_t)k / 16u;
         moved = run->stack[run->depth - (size_t)k];
         memmove(&run->stack[run->depth - (size_t)k],
             &run->stack[run->depth - (size_t)k + 1u],
@@ -603,7 +607,7 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
       /* ---- DELTAC ----------------------------------------------------- */
       case 0x73: case 0x74: case 0x75: {
         int32_t n;
-        int32_t first_ppem = run->gs.delta_base + 16 * (int32_t)(op - 0x73u);
+        int32_t first_ppem = gfnt_hint_add(run->gs.delta_base, 16 * (int32_t)(op - 0x73u));
         NEED(1);
         n = POP();
         if (n < 0) FAIL(GFNT_HINT_FAIL_BAD_ARGUMENT);
@@ -616,7 +620,7 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
           }
           index = POP();
           arg = POP();
-          int32_t wanted = first_ppem + ((arg >> 4) & 15);
+          int32_t wanted = gfnt_hint_add(first_ppem, (arg >> 4) & 15);
 
           if (index < 0 || (size_t)index >= run->cvt_count) {
             LENIENT(GFNT_HINT_FAIL_BAD_INDEX);
@@ -782,12 +786,28 @@ GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
       }
     }
   }
+  *left = budget;
   return GFNT_HINT_OK;
 
 fault:
+  *left = budget;
   run->fault.failure = failure;
   run->fault.program = current;
   run->fault.offset = op_offset;
   run->fault.opcode = op;
+  return failure;
+}
+
+GFNT_HintFailure gfnt_hint_exec(GFNT_HintRun * run, GFNT_HintProgram program) {
+  const size_t most = run->ctx->limits.max_instructions;
+  const size_t given = run->budget && *run->budget < most ? *run->budget : most;
+  size_t left = given;
+  GFNT_HintFailure failure;
+
+  run->work = 0;
+  failure = gfnt_hint_exec_within(run, program, &left);
+  if (run->budget) {
+    *run->budget -= given - left;
+  }
   return failure;
 }

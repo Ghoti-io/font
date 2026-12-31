@@ -582,6 +582,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
         z2 = &run->zone[1];       /* the glyph's own points, whatever zp2 says */
       }
       if (!gfnt_hint_frozen(run)) {
+        run->work = z2->count;
         gfnt_hint_iup(z2, (op & 1) != 0);
       }
       run->iup_called[op & 1u] = true;
@@ -643,6 +644,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
         LENIENT(GFNT_HINT_FAIL_BAD_INDEX);
         break;
       }
+      run->work = last >= first ? last - first : 0;
       for (size_t i = first; i <= last; ++i) {
         if (rz == z2 && i == rp) continue;
         gfnt_hint_displace(run, z2, i, dx, dy);
@@ -673,6 +675,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
       z = ZONE(2);
       limit = gs->zp[2] == 0 ? z->count : (z->contour_count ? z->ends[z->contour_count - 1] + 1u : 0);
       if (limit > z->count) limit = z->count;
+      run->work = limit;
       for (size_t i = 0; i < limit; ++i) {
         if (rz == z && i == rp) continue;
         /* The zone shift moves the point without marking it touched. */
@@ -849,6 +852,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
       low = POP();
       CHECK_POINT_OR(z0, high, break);
       CHECK_POINT_OR(z0, low, break);
+      run->work = high >= low ? (size_t)(high - low) : 0;
       for (int32_t i = low; i <= high; ++i) {
         if (op == 0x81) z0->flags[i] |= GFNT_HINT_ON_CURVE;
         else z0->flags[i] &= (uint8_t)~GFNT_HINT_ON_CURVE;
@@ -858,7 +862,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
     case 0x5D: case 0x71: case 0x72: { /* DELTAP1-3 */
       GFNT_HintZone * z0 = ZONE(0);
       int32_t n;
-      int32_t first_ppem = gs->delta_base + 16 * (int32_t)(op == 0x5D ? 0 : op - 0x70);
+      int32_t first_ppem = gfnt_hint_add(gs->delta_base, 16 * (int32_t)(op == 0x5D ? 0 : op - 0x70));
       NEED(1);
       n = POP();
       if (n < 0) FAIL(GFNT_HINT_FAIL_BAD_ARGUMENT);
@@ -877,7 +881,7 @@ GFNT_HintFailure gfnt_hint_point_op(GFNT_HintRun * run, uint8_t op,
         if (gfnt_hint_compat(run) && !run->composite && !(z0->flags[p] & GFNT_HINT_TOUCH_Y)) {
           continue;
         }
-        if ((int32_t)ctx->params.ppem == first_ppem + ((arg >> 4) & 15)) {
+        if ((int32_t)ctx->params.ppem == gfnt_hint_add(first_ppem, (arg >> 4) & 15)) {
           gfnt_hint_move(run, z0, (size_t)p,
               gfnt_hint_delta_step((unsigned)(arg & 15), gs->delta_shift));
         }

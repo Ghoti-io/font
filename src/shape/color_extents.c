@@ -376,15 +376,20 @@ static void leave(void * user, const GFNT_ColorPaint * p, size_t depth) {
   }
 }
 
+/* Nested transforms reach further than an int32 holds, and a cast from there is undefined. */
+static int32_t whole(double v) {
+  return v >= 2147483647.0 ? INT32_MAX : v <= -2147483648.0 ? INT32_MIN : v == v ? (int32_t)v : 0;
+}
+
 /* The box as HarfBuzz states it: truncated toward zero, not floored and ceiled,
  * so a box that is 868.8 high is 868 and -99.5 is -99. */
 static bool finish(CBox b, GFNT_Extents * out, bool * handled) {
   memset(out, 0, sizeof *out);
   if (!box_empty(&b)) {
-    out->x_bearing = (int32_t)b.x0;
-    out->y_bearing = (int32_t)b.y1;
-    out->width = (int32_t)(b.x1 - b.x0);
-    out->height = (int32_t)(b.y0 - b.y1);
+    out->x_bearing = whole(b.x0);
+    out->y_bearing = whole(b.y1);
+    out->width = whole(b.x1 - b.x0);
+    out->height = whole(b.y0 - b.y1);
   }
   *handled = true;
   return true;

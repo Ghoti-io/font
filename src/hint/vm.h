@@ -59,7 +59,8 @@ typedef struct GFNT_HintLimits {
   size_t max_functions;    ///< Function numbers. 65,536.
   size_t max_idefs;        ///< Instruction definitions. 256.
   size_t max_call_depth;   ///< Nested calls. 64.
-  size_t max_instructions; ///< Instructions one program may execute. 4,000,000.
+  size_t max_instructions; ///< Instructions one program may execute, a point an instruction moves
+                           ///< with its zone or contour counting as one more. 4,000,000.
   size_t max_loop;         ///< The `SLOOP` count. 65,535.
   size_t max_program;      ///< Bytes in one program. 1 MiB.
   size_t max_points;       ///< Points in a zone, twilight or glyph. 65,540.
@@ -177,6 +178,8 @@ typedef struct GFNT_HintGlyphInput {
                              ///< and the originals are the positions given.
   const int32_t * org_x;     ///< Optional: the points' original positions in 26.6 where they are not
   const int32_t * org_y;     ///< the plain scaling of @p x and @p y (a variable font's fractional deltas).
+  size_t * budget;           ///< Optional: instructions left for this program and others that share the
+                             ///< count, each still held to `max_instructions`; lowered by what this one used.
 } GFNT_HintGlyphInput;
 
 typedef struct GFNT_HintRun GFNT_HintRun;

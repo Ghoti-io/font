@@ -260,6 +260,10 @@ static void build_condition(GFNT_RW * rw, size_t cond, unsigned depth, GFNT_WBuf
     rw->bad = true;
     return;
   }
+  // Conditions that share one below them each write it out, so a tree is not bounded by its depth.
+  if (!gfnt_rw_spend(rw, 4096)) {
+    return;
+  }
   if (format == 1) {
     gfnt_wbuf_u16(out, 1);
     gfnt_wbuf_u16(out, gfnt_rw_u16(rw, cond + 2));
@@ -563,7 +567,7 @@ static void build_windowed(GFNT_RW * rw, bool is_gpos, uint16_t type, size_t st,
   rw->win_hi = hi;
   gfnt_wbuf_init(&blob, rw->a);
   made = gfnt_rw_subtable(rw, is_gpos, type, st, &blob);
-  if (rw->overflow && !rw->bad && !rw->oom && hi - lo > 1 && depth < 17) {
+  if (rw->overflow && !rw->whole && !rw->bad && !rw->oom && hi - lo > 1 && depth < 17) {
     uint32_t mid = lo + (hi - lo) / 2;
 
     rw->overflow = false;
@@ -574,7 +578,7 @@ static void build_windowed(GFNT_RW * rw, bool is_gpos, uint16_t type, size_t st,
     }
     return;
   }
-  if (made && healthy(rw)) {
+  if (made && healthy(rw) && gfnt_rw_spend(rw, blob.length)) {
     push_sub(rw, b, &blob);
   }
   else {
@@ -743,7 +747,7 @@ done:
   }
   if (rw.overflow) {
     return gfnt_error_set(error, GFNT_ERR_LIMIT, tag, 0, GFNT_GLYPH_NONE,
-        "a layout table does not fit in 16-bit offsets once rewritten");
+        "a layout table does not fit in 16-bit offsets once rewritten, or is too much work");
   }
   if (rw.bad) {
     return gfnt_error_set(error, GFNT_ERR_CORRUPT, tag, 0, GFNT_GLYPH_NONE,

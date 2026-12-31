@@ -369,7 +369,7 @@ static void work_free(GFNT_SubsetWork * w) {
  * @param grew Receives whether the kept set grew.
  */
 static GFNT_Result math_round(const GFNT_Face * face, const GFNT_SubsetOptions * options,
-    uint8_t * keep, size_t count, const GFNT_Limits * limits, const GFNT_Allocator * allocator,
+    uint8_t * keep, size_t count, const GFNT_Allocator * allocator,
     bool * grew, GFNT_Error * error) {
   size_t before = 0;
   size_t after = 0;
@@ -384,7 +384,7 @@ static GFNT_Result math_round(const GFNT_Face * face, const GFNT_SubsetOptions *
   result = gfnt_subset_math_closure(face, keep, count, allocator, &changed, error);
   if (result == GFNT_OK && changed && !options->no_gsub_closure) {
     result = gfnt_subset_layout_scan(face, T_GSUB, keep, count, true, options->features,
-        options->feature_count, limits, allocator, NULL, NULL, error);
+        options->feature_count, allocator, NULL, NULL, error);
   }
   for (g = 0; g < count; ++g) {
     after += keep[g];
@@ -570,7 +570,7 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
     bool grew;
 
     do {
-      result = math_round(face, options, w.keep, count, limits, allocator, &grew, error);
+      result = math_round(face, options, w.keep, count, allocator, &grew, error);
     } while (result == GFNT_OK && grew);
     if (result != GFNT_OK) {
       goto done;
@@ -581,7 +581,7 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
   rewrite_layout = !retain && !options->drop_layout;
   if (!options->no_gsub_closure || rewrite_layout) {
     result = gfnt_subset_layout_scan(face, T_GSUB, w.keep, count,
-        !options->no_gsub_closure, options->features, options->feature_count, limits,
+        !options->no_gsub_closure, options->features, options->feature_count,
         allocator, rewrite_layout ? &w.gsub_active : NULL, &w.gsub_count, error);
     if (result != GFNT_OK) {
       goto done;
@@ -589,7 +589,7 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
   }
   if (rewrite_layout) {
     result = gfnt_subset_layout_scan(face, T_GPOS, w.keep, count, false, NULL, 0,
-        limits, allocator, &w.gpos_active, &w.gpos_count, error);
+        allocator, &w.gpos_active, &w.gpos_count, error);
     if (result != GFNT_OK) {
       goto done;
     }
@@ -645,7 +645,7 @@ GFNT_Result gfnt_subset(const GFNT_Face * face, const GFNT_SubsetOptions * optio
       }
     }
     if (math) {
-      result = math_round(face, options, w.keep, count, limits, allocator, &math_grew, error);
+      result = math_round(face, options, w.keep, count, allocator, &math_grew, error);
       if (result != GFNT_OK) {
         goto done;
       }

@@ -61,6 +61,8 @@ typedef struct Model {
   size_t count;
   Pair * pairs;
   size_t pair_count;
+  size_t * pairs_of;      ///< Where each glyph's codepoints begin in @p codes; one more ends them.
+  uint32_t * codes;       ///< The pairs' codepoints by glyph, ascending within one.
   bool states_encoding;
   uint32_t px;            ///< Pixel size for BDF's SIZE and PCF's PIXEL_SIZE.
 } Model;
@@ -89,6 +91,8 @@ static void model_free(Model * m) {
   }
   m->allocator->free_fn(m->allocator->ctx, m->glyphs);
   m->allocator->free_fn(m->allocator->ctx, m->pairs);
+  m->allocator->free_fn(m->allocator->ctx, m->pairs_of);
+  m->allocator->free_fn(m->allocator->ctx, m->codes);
 }
 
 static GFNT_Result model_build(Model * m, const GFNT_Face * face, size_t strike) {
@@ -216,6 +220,23 @@ static GFNT_Result model_build(Model * m, const GFNT_Face * face, size_t strike)
       return fail(m, GFNT_ERR_CORRUPT, "an encoding names a glyph that is not there");
     }
   }
+  // The pairs once more, by glyph: a counting sort, which keeps their order.
+  m->pairs_of = m->allocator->calloc_fn(m->allocator->ctx, count + 2, sizeof *m->pairs_of);
+  m->codes = m->allocator->calloc_fn(m->allocator->ctx, m->pair_count ? m->pair_count : 1,
+      sizeof *m->codes);
+  if (!m->pairs_of || !m->codes) {
+    return fail(m, GFNT_ERR_OOM, "allocating the encoding");
+  }
+  for (i = 0; i < m->pair_count; ++i) {
+    ++m->pairs_of[m->pairs[i].glyph + 2];
+  }
+  for (i = 2; i < count + 2; ++i) {
+    m->pairs_of[i] += m->pairs_of[i - 1];
+  }
+  // Each start is one place late, and filling the glyph moves it to its end, the next one's start.
+  for (i = 0; i < m->pair_count; ++i) {
+    m->codes[m->pairs_of[m->pairs[i].glyph + 1]++] = m->pairs[i].codepoint;
+  }
   return GFNT_OK;
 }
 
@@ -226,6 +247,7 @@ static void put_le32(GFNT_WBuf * b, uint32_t v) {
   gfnt_wbuf_u8(b, (v >> 24) & 0xFF);
 }
 
+/** A short line; what has no bound on its length is written with gfnt_wbuf_bytes(). */
 static void text(GFNT_WBuf * b, const char * format, ...) {
   char line[512];
   va_list ap;
@@ -250,18 +272,6 @@ static const char * glyph_name(const Model * m, size_t i, char * scratch,
   return scratch;
 }
 
-/** The first codepoint that names @p glyph, or -1; @p more counts the others. */
-static int64_t first_codepoint(const Model * m, size_t glyph) {
-  size_t i;
-
-  for (i = 0; i < m->pair_count; ++i) {
-    if (m->pairs[i].glyph == glyph) {
-      return m->pairs[i].codepoint;
-    }
-  }
-  return -1;
-}
-
 /* ---- BDF ------------------------------------------------------------------ */
 
 static void write_bdf(const Model * m, GFNT_WBuf * b) {
@@ -276,12 +286,7 @@ static void write_bdf(const Model * m, GFNT_WBuf * b) {
     if (!g->present) {
       continue;
     }
-    chars += 1;
-    for (k = 0; k < m->pair_count; ++k) {
-      if (m->pairs[k].glyph == i && m->pairs[k].codepoint != (uint32_t)first_codepoint(m, i)) {
-        chars += 1;
-      }
-    }
+    chars += m->pairs_of[i + 1] > m->pairs_of[i] ? m->pairs_of[i + 1] - m->pairs_of[i] : 1;
     if (g->width && g->height) {
       int32_t x0 = g->bearing_x, x1 = g->bearing_x + (int32_t)g->width;
       int32_t y0 = g->bearing_y - (int32_t)g->height, y1 = g->bearing_y;
@@ -308,29 +313,21 @@ static void write_bdf(const Model * m, GFNT_WBuf * b) {
   text(b, "CHARS %zu\n", chars);
   for (i = 0; i < m->count; ++i) {
     const BGlyph * g = &m->glyphs[i];
-    int64_t own = first_codepoint(m, i);
-    size_t emitted = 0;
+    const size_t end = m->pairs_of[i + 1];
 
     if (!g->present) {
       continue;
     }
-    for (k = 0; k <= m->pair_count; ++k) {
-      int64_t encoding;
+    // A glyph with no codepoint is written once, encoded as -1.
+    k = m->pairs_of[i];
+    do {
+      const int64_t encoding = k < end ? (int64_t)m->codes[k] : -1;
+      const char * name = glyph_name(m, i, scratch, sizeof scratch);
       size_t row;
 
-      if (k < m->pair_count) {
-        if (m->pairs[k].glyph != i) {
-          continue;
-        }
-        encoding = m->pairs[k].codepoint;
-      }
-      else if (emitted == 0) {
-        encoding = -1;
-      }
-      else {
-        break;
-      }
-      text(b, "STARTCHAR %s\n", glyph_name(m, i, scratch, sizeof scratch));
+      text(b, "STARTCHAR ");
+      gfnt_wbuf_bytes(b, (const uint8_t *)name, strlen(name));
+      text(b, "\n");
       text(b, "ENCODING %lld\n", (long long)encoding);
       text(b, "SWIDTH %d 0\nDWIDTH %d 0\n",
           m->px ? (int)((int64_t)g->advance * 1000 / (int64_t)m->px) : 0, g->advance);
@@ -353,9 +350,7 @@ static void write_bdf(const Model * m, GFNT_WBuf * b) {
         }
       }
       text(b, "ENDCHAR\n");
-      ++emitted;
-      (void)own;
-    }
+    } while (++k < end);
   }
   text(b, "ENDFONT\n");
 }
@@ -419,6 +414,15 @@ static GFNT_Result write_pcf(const Model * m, GFNT_WBuf * out) {
     int32_t ascent = g->present && g->height ? g->bearing_y : 0;
     int32_t descent = g->present && g->height ? (int32_t)g->height - g->bearing_y : 0;
 
+    if (lsb < INT16_MIN || rsb > INT16_MAX || width < INT16_MIN || width > INT16_MAX
+        || ascent < INT16_MIN || ascent > INT16_MAX || descent < INT16_MIN || descent > INT16_MAX
+        || lsb > INT16_MAX || rsb < INT16_MIN) {
+      for (i = 0; i < 8; ++i) {
+        gfnt_wbuf_free(&tables[i].body);
+      }
+      return fail(m, GFNT_ERR_UNSUPPORTED,
+          "a PCF states a glyph's metrics in 16 bits; this strike has larger ones");
+    }
     if (first || lsb < min_lsb) min_lsb = lsb;
     if (first || rsb < min_rsb) min_rsb = rsb;
     if (first || width < min_w) min_w = width;
@@ -761,19 +765,22 @@ static GFNT_Result write_psf(const Model * m, GFNT_WBuf * b, bool version2) {
   m->allocator->free_fn(m->allocator->ctx, cells);
   if (table) {
     for (i = 0; i < glyphs; ++i) {
-      for (k = 0; k < m->pair_count; ++k) {
-        if (m->pairs[k].glyph != i) {
-          continue;
+      // A PSF 1 may hold more cells than the face has glyphs.
+      for (k = i < m->count ? m->pairs_of[i] : 0; i < m->count && k < m->pairs_of[i + 1]; ++k) {
+        const uint32_t code = m->codes[k];
+
+        if (version2 ? code > 0x10FFFFu || (code >= 0xD800u && code <= 0xDFFFu)
+                     : code >= 0xFFFEu) {
+          return fail(m, GFNT_ERR_UNSUPPORTED, version2
+              ? "a PSF 2 table is UTF-8, which has no surrogates and ends at U+10FFFF"
+              : "a PSF 1 table is UCS-2, and ends a glyph with 0xFFFF and begins a sequence with 0xFFFE");
         }
         if (version2) {
-          put_utf8(b, m->pairs[k].codepoint);
-        }
-        else if (m->pairs[k].codepoint > 0xFFFEu) {
-          return fail(m, GFNT_ERR_UNSUPPORTED, "a PSF 1 table holds UCS-2 only");
+          put_utf8(b, code);
         }
         else {
-          gfnt_wbuf_u8(b, m->pairs[k].codepoint & 0xFF);
-          gfnt_wbuf_u8(b, m->pairs[k].codepoint >> 8);
+          gfnt_wbuf_u8(b, code & 0xFF);
+          gfnt_wbuf_u8(b, code >> 8);
         }
       }
       if (version2) {
@@ -828,10 +835,15 @@ static GFNT_Result write_hex(const Model * m, GFNT_WBuf * b) {
       size_t k;
       uint32_t cp = m->pairs[i].codepoint;
       uint32_t row_bytes = 1;
-      /* Each glyph is as wide as its own advance rounds up to, per the format. */
+      /* Each glyph is as wide as its own advance rounds up to, per the format - or as its
+         ink, which the row would otherwise cut. */
       uint32_t w = (uint32_t)(m->glyphs[g].advance > 0 ? m->glyphs[g].advance : 8);
 
       if (!m->glyphs[g].present) continue;
+      if (m->glyphs[g].width && m->glyphs[g].bearing_x >= 0
+          && (uint32_t)m->glyphs[g].bearing_x + m->glyphs[g].width > w) {
+        w = (uint32_t)m->glyphs[g].bearing_x + m->glyphs[g].width;
+      }
       row_bytes = (w + 7u) / 8u;
       if (row_bytes < 1) row_bytes = 1;
       if (row_bytes > stride) row_bytes = (uint32_t)stride;

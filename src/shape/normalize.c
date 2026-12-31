@@ -63,11 +63,12 @@ void gfnt_merge_clusters(GFNT_LInfo * info, size_t len, size_t start,
     }
   }
   // A cluster is never split: whatever shares a value with the edge of the range
-  // is in the range.
-  while (end < len && info[end - 1].cluster == info[end].cluster) {
+  // is in the range. Where that value is the one being given out there is nothing to
+  // do past the edge, and in a run that merges glyph by glyph that is most of it.
+  while (info[end - 1].cluster != cluster && end < len && info[end - 1].cluster == info[end].cluster) {
     end++;
   }
-  while (start > 0 && info[start - 1].cluster == info[start].cluster) {
+  while (info[start].cluster != cluster && start > 0 && info[start - 1].cluster == info[start].cluster) {
     start--;
   }
   for (i = start; i < end; i++) {

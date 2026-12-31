@@ -66,6 +66,9 @@ static void close_construction(GFNT_RW * rw, uint8_t * keep, size_t at, bool * g
   uint16_t variants = gfnt_rw_u16(rw, at + 2);
   size_t i;
 
+  if (!gfnt_rw_spend(rw, 2 + (size_t)variants)) {
+    return;
+  }
   for (i = 0; i < variants && !rw->bad; ++i) {
     add_glyph(rw, keep, gfnt_rw_u16(rw, at + 4 + 4 * i), grew);
   }
@@ -73,6 +76,9 @@ static void close_construction(GFNT_RW * rw, uint8_t * keep, size_t at, bool * g
     size_t a = at + assembly;
     uint16_t parts = gfnt_rw_u16(rw, a + 4);
 
+    if (!gfnt_rw_spend(rw, parts)) {
+      return;
+    }
     for (i = 0; i < parts && !rw->bad; ++i) {
       add_glyph(rw, keep, gfnt_rw_u16(rw, a + 6 + 10 * i), grew);
     }
@@ -90,7 +96,7 @@ static void close_direction(GFNT_RW * rw, uint8_t * keep, size_t variants, size_
     return;
   }
   ents = gfnt_rw_cov_read(rw, variants + coverage, &n);
-  for (i = 0; i < n && !rw->bad; ++i) {
+  for (i = 0; i < n && healthy(rw); ++i) {
     uint16_t offset;
 
     if (ents[i].glyph >= rw->count || !keep[ents[i].glyph]) {
@@ -150,6 +156,10 @@ GFNT_Result gfnt_subset_math_closure(const GFNT_Face * face, uint8_t * keep, siz
   if (rw.oom) {
     return gfnt_error_set(error, GFNT_ERR_OOM, T_MATH, 0, GFNT_GLYPH_NONE,
         "closing over MATH constructions");
+  }
+  if (rw.overflow) {
+    return gfnt_error_set(error, GFNT_ERR_LIMIT, T_MATH, 0, GFNT_GLYPH_NONE,
+        "the MATH closure is too much work");
   }
   // A table that cannot be read says nothing here, and is left out when the tables are written.
   return GFNT_OK;

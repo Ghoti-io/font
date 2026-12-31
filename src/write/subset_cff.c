@@ -620,6 +620,10 @@ static GFNT_Result flat_run(Flat * f, const uint8_t * b, size_t n, size_t level)
         }
         f->width_checked = true;
         masklen = (f->nstems + 7) / 8;
+        if (masklen > 255) {
+          // The length of each mask is kept in a byte; the format allows 96 stems.
+          return flat_fail(f, GFNT_ERR_LIMIT, "more stem hints than a charstring can mask");
+        }
         if (i + 1 + masklen > n) {
           return flat_fail(f, GFNT_ERR_CORRUPT, "a hint mask that runs off the charstring");
         }

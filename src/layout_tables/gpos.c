@@ -373,17 +373,31 @@ static bool gfnt_gpos_pair(GFNT_LApply * c, size_t sub) {
   return false;
 }
 
+/** A glyph on the chain that is being walked; clear on every glyph between walks. */
+#define GFNT_ATTACH_WALKING 0x80u
+
+/** Give glyph @p j the opposite of glyph @p i's cross-direction offset. */
+static void gfnt_gpos_oppose(GFNT_LPos * pos, size_t j, size_t i, bool vertical) {
+  if (vertical) {
+    pos[j].x_offset = gfnt_saturate32(-(int64_t)pos[i].x_offset);
+  }
+  else {
+    pos[j].y_offset = gfnt_saturate32(-(int64_t)pos[i].y_offset);
+  }
+}
+
 /**
  * Undo the links of a cursive chain that is about to be re-parented: each glyph
  * comes to hang from the one that hung from it, at the opposite offset.
  *
- * A loop and not a recursion, since a chain is as long as the run.
+ * Not a recursion, since a chain is as long as the run. The far end is turned
+ * first: a chain can come back to a glyph already on it, and there the order
+ * decides the offsets. The link each glyph is left with is the way back.
  */
 static void gfnt_gpos_reverse_cursive(GFNT_LPos * pos, size_t i,
     size_t new_parent, bool vertical) {
   int32_t chain = pos[i].attach_chain;
   uint8_t type = pos[i].attach_type;
-  int32_t offset = vertical ? pos[i].x_offset : pos[i].y_offset;
 
   if (!chain || !(type & GFNT_ATTACH_CURSIVE)) {
     return;
@@ -391,26 +405,30 @@ static void gfnt_gpos_reverse_cursive(GFNT_LPos * pos, size_t i,
   pos[i].attach_chain = 0;
   while (chain && (type & GFNT_ATTACH_CURSIVE)) {
     size_t j = (size_t)((int64_t)i + chain);
-    GFNT_LPos next;
+    int32_t next = pos[j].attach_chain;
 
     // Stop when the new parent is met on the old chain.
     if (j == new_parent) {
-      return;
+      break;
     }
-    next = pos[j];
-    if (vertical) {
-      pos[j].x_offset = gfnt_saturate32(-(int64_t)offset);
+    pos[i].attach_type |= GFNT_ATTACH_WALKING;
+    if (pos[j].attach_type & GFNT_ATTACH_WALKING) {
+      gfnt_gpos_oppose(pos, j, i, vertical);
+      break;
     }
-    else {
-      pos[j].y_offset = gfnt_saturate32(-(int64_t)offset);
-    }
+    type = pos[j].attach_type;
     pos[j].attach_chain = -chain;
-    pos[j].attach_type = type;
-    offset = vertical ? next.x_offset : next.y_offset;
-    chain = next.attach_chain;
-    type = next.attach_type;
+    chain = next;
     i = j;
   }
+  while (pos[i].attach_chain) {
+    size_t from = (size_t)((int64_t)i + pos[i].attach_chain);
+
+    gfnt_gpos_oppose(pos, i, from, vertical);
+    pos[i].attach_type = GFNT_ATTACH_CURSIVE;
+    i = from;
+  }
+  pos[i].attach_type &= (uint8_t)~GFNT_ATTACH_WALKING;
 }
 
 static bool gfnt_gpos_cursive(GFNT_LApply * c, size_t sub) {
@@ -834,9 +852,6 @@ static void gfnt_gpos_place(GFNT_LPos * pos, size_t i, size_t j, uint8_t type,
     }
   }
 }
-
-/** A glyph on the chain gfnt_gpos_propagate() is walking; set nowhere else. */
-#define GFNT_ATTACH_WALKING 0x80u
 
 /**
  * Make an attachment's offset absolute: add the offset of the glyph it hangs

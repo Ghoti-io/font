@@ -63,8 +63,11 @@ void try_load(GFNT_Blob * blob) {
   gfnt_blob_destroy(blob);
 }
 
-/** A blob a writer made: a face again, with @p glyphs glyphs when that is not zero. */
-void reload(GFNT_Blob * blob, size_t glyphs) {
+/**
+ * A blob a writer made: a face again, with @p glyphs glyphs when that is not zero, and an em
+ * when @p from has one.
+ */
+void reload(GFNT_Blob * blob, const GFNT_Face * from, size_t glyphs) {
   GFNT_Face * again = nullptr;
   size_t count = 0;
   GFNT_Error error = {};
@@ -75,7 +78,8 @@ void reload(GFNT_Blob * blob, size_t glyphs) {
   if (glyphs) {
     require(gfnt_face_num_glyphs(again, &count, nullptr) == GFNT_OK && count == glyphs);
     uint16_t units = 0;
-    require(gfnt_face_units_per_em(again, &units, nullptr) == GFNT_OK);
+    require(gfnt_face_units_per_em(again, &units, nullptr) == GFNT_OK
+        || gfnt_face_units_per_em(from, &units, nullptr) != GFNT_OK);
   }
   gfnt_face_free(again);
   gfnt_blob_destroy(blob);
@@ -298,13 +302,13 @@ void write_back(const GFNT_Face * face, const GFNT_Variation * v, uint8_t choice
   case 4:
     if (gfnt_write_type1(face, static_cast<GFNT_Type1Format>((choice >> 3) & 1u), limits, nullptr, &out, nullptr) ==
         GFNT_OK) {
-      reload(out, glyphs);
+      reload(out, face, glyphs);
     }
     return;
   case 5:
     if (gfnt_write_bitmap_font(face, 0, static_cast<GFNT_BitmapFormat>((choice >> 3) % GFNT_BITMAP_FORMAT_COUNT),
             limits, nullptr, &out, nullptr) == GFNT_OK) {
-      reload(out, 0);
+      reload(out, face, 0);
     }
     return;
   case 6:
@@ -318,7 +322,7 @@ void write_back(const GFNT_Face * face, const GFNT_Variation * v, uint8_t choice
     return;
   default:
     if (gfnt_write_instance(face, v, limits, nullptr, &out, nullptr) == GFNT_OK) {
-      reload(out, glyphs);
+      reload(out, face, glyphs);
     }
     return;
   }

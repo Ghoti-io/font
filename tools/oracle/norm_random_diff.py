@@ -25,6 +25,7 @@ import os
 import random
 import subprocess
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import oracle_env
@@ -63,6 +64,27 @@ SETS = {
 }
 
 
+def drawn_as_one(text, cmap, hb, ours):
+    """Whether every cluster that differs is one HarfBuzz draws with .notdef and this draws whole.
+
+    A letter and its marks are drawn as the character they are equivalent to where the font
+    has that character and not all of the parts, which HarfBuzz does not look for.
+    """
+    clusters = sorted({g["cl"] for g in hb})
+    if clusters != sorted({g["cl"] for g in ours}):
+        return False
+    whole = {unicodedata.normalize("NFD", chr(c)): g for c, g in cmap.items()}
+    for cl, end in zip(clusters, clusters[1:] + [len(text)]):
+        theirs = [g for g in hb if g["cl"] == cl]
+        here = [g for g in ours if g["cl"] == cl]
+        if theirs == here:
+            continue
+        glyph = whole.get(unicodedata.normalize("NFD", text[cl:end]))
+        if not (glyph and any(g["g"] == 0 for g in theirs) and [g["g"] for g in here] == [glyph]):
+            return False
+    return True
+
+
 def main(argv):
     seeds, first, driver, scratch, script = 200, 0, G.DRIVER, SCRATCH, "latn"
     for i, a in enumerate(argv):
@@ -74,6 +96,7 @@ def main(argv):
     iso, ot, chars = SETS[script]
     os.makedirs(scratch, exist_ok=True)
     lines = []
+    cmaps = {}
     for seed in range(first, first + seeds):
         r = random.Random(seed)
         font = os.path.join(scratch, "s%d.ttf" % seed)
@@ -83,7 +106,7 @@ def main(argv):
             if must not in keep:
                 keep.append(must)
         r.shuffle(keep)
-        cmap = {c: i + 1 for i, c in enumerate(keep)}
+        cmap = cmaps[seed] = {c: i + 1 for i, c in enumerate(keep)}
         with open(font, "wb") as h:
             h.write(base_font(nglyphs=len(keep) + 2, cmap_map=cmap))
         rr = random.Random(seed * 7 + 1)
@@ -101,7 +124,7 @@ def main(argv):
     if ref.returncode not in (0, 1):
         sys.stderr.write("hb-shape failed: %s\n" % ref.stderr[-300:])
         return 2
-    bad = compared = skipped = 0
+    bad = compared = skipped = whole = 0
     keys = ("g", "cl", "ax", "ay", "dx", "dy")
     norm = lambda g: [tuple(x.get(k) for k in keys) for x in g]
     shown = 0
@@ -125,13 +148,17 @@ def main(argv):
         for i, (a, b) in enumerate(zip(hb, mine)):
             compared += 1
             if norm(a) != norm(b):
+                if drawn_as_one(txt[i], cmaps[seed], a, b):
+                    whole += 1
+                    continue
                 bad += 1
                 if shown < 6 and "-v" in argv:
                     shown += 1
                     print("seed", seed, ' '.join('%X' % ord(ch) for ch in txt[i]),
                           "\n  hb ", norm(a), "\n  our", norm(b))
-    print("norm_random_diff: %s, %d seeds from %d, %d strings, %d differ, %d skipped"
-          % (script, seeds, first, compared, bad, skipped))
+    print("norm_random_diff: %s, %d seeds from %d, %d strings, %d differ, %d skipped, "
+          "%d drawn whole where HarfBuzz has .notdef"
+          % (script, seeds, first, compared, bad, skipped, whole))
     return 1 if bad else 0
 
 

@@ -108,7 +108,10 @@ def main():
             ['--seeds', '6', '--direction', 'rtl'], ['--seeds', '6', '--direction', 'ttb', '--with-vmtx']]
     gsub += [['--seeds', '4', '--script', s] for s in sorted(gsub_random_diff.OTHER)]
     runs = [(gsub_random_diff, a) for a in gsub]
-    runs += [(gpos_random_diff, ['--seeds', '24']), (morx_random_diff, ['--seeds', '24']),
+    runs += [(gpos_random_diff, ['--seeds', '24']),
+             # A cursive chain that comes back to a glyph already on it.
+             (gpos_random_diff, ['--first', '228', '--seeds', '1']),
+             (morx_random_diff, ['--seeds', '24']),
              (morx_random_diff, ['--mort', '--seeds', '8']), (kerx_random_diff, ['--seeds', '24'])]
     runs += [(indic_random_diff, ['--strict', '--seeds', '96']),
              (indic_random_diff, ['--strict', '--seeds', '32', '--old', '1']),

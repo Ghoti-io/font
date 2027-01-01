@@ -56,6 +56,11 @@ TEST(HintOps, EveryOpcodeHasARowAndTheDefinedOnesAreTheSpecifications) {
     ASSERT_NE(row->name, nullptr);
     if (row->defined) {
       ++defined;
+      // The row starts at this opcode, or is the one of the opcode before.
+      if (row->first != op) {
+        ASSERT_GT(op, 0u);
+        EXPECT_EQ(row, gfnt_hint_op((uint8_t)(op - 1))) << op;
+      }
     }
   }
   // 0x00-0x27, 0x29-0x7A, 0x7C-0x82, 0x85-0x8E, 0x91, 0xB0-0xFF.

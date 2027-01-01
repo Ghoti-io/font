@@ -170,14 +170,30 @@ static const GFNT_HintOp gfnt_hint_undefined = {
   "INSTR", 0, 0, 0, GFNT_HINT_DATA_NONE, false, 0
 };
 
+// Where each opcode is in gfnt_hint_ranges, from one, and 0 where it is undefined.
+// The interpreter asks for every instruction it runs, and a walk of the ranges
+// was most of the time a program took.
+static const uint8_t gfnt_hint_range_of[256] = {
+  1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 9, 10, 11,  // 0x00
+  12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,  // 0x10
+  28, 29, 30, 31, 32, 33, 34, 35, 0, 36, 37, 38, 39, 40, 41, 41,  // 0x20
+  42, 42, 43, 43, 44, 44, 45, 45, 46, 47, 48, 48, 49, 50, 51, 51,  // 0x30
+  52, 53, 54, 55, 56, 57, 58, 58, 59, 60, 60, 61, 62, 63, 64, 65,  // 0x40
+  66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,  // 0x50
+  82, 83, 84, 85, 86, 87, 88, 89, 90, 90, 90, 90, 91, 91, 91, 91,  // 0x60
+  92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 0, 103, 104, 105, 106,  // 0x70
+  107, 108, 109, 0, 0, 110, 111, 111, 112, 113, 114, 115, 116, 117, 118, 0,  // 0x80
+  0, 119, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 0x90
+  0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  // 0xA0
+  120, 120, 120, 120, 120, 120, 120, 120, 121, 121, 121, 121, 121, 121, 121, 121,  // 0xB0
+  122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122,  // 0xC0
+  122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122, 122,  // 0xD0
+  123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123,  // 0xE0
+  123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123, 123,  // 0xF0
+};
+
 const GFNT_HintOp * gfnt_hint_op(uint8_t opcode) {
-  for (size_t i = 0; i < sizeof gfnt_hint_ranges / sizeof gfnt_hint_ranges[0]; ++i) {
-    if (opcode < gfnt_hint_ranges[i].first) {
-      break;
-    }
-    if (opcode <= gfnt_hint_ranges[i].last) {
-      return &gfnt_hint_ranges[i].op;
-    }
-  }
-  return &gfnt_hint_undefined;
+  const uint8_t at = gfnt_hint_range_of[opcode];
+
+  return at ? &gfnt_hint_ranges[at - 1u].op : &gfnt_hint_undefined;
 }
